@@ -419,7 +419,142 @@ cancel_install() {
   exit 0
 }
 
+# ---------------------------------------------------------------------------
+# 核取方塊選單：↑↓ 移動、空白鍵勾選、Enter 確認、q／Esc 取消
+# bash 3.2 只用 read -rsn1 與 ANSI 游標控制；TERM 為 dumb 時退回輸入編號
+# ---------------------------------------------------------------------------
+
+MENU_LABELS=()
+MENU_STATE=()
+MENU_PICKED=""        # 勾選的編號（1 起算，空白分隔）
+MENU_STTY=""
+
+can_draw_menu() {
+  case "${TERM:-dumb}" in
+    dumb) return 1 ;;
+  esac
+  return 0
+}
+
+# 恢復游標與終端機設定；結束選單、取消或 Ctrl-C 時都要呼叫
+menu_restore() {
+  printf '\033[?25h' >/dev/tty
+  [ -z "$MENU_STTY" ] || stty "$MENU_STTY" </dev/tty 2>/dev/null || true
+  trap - INT TERM
+}
+
+# menu_cancel [結束碼]：q／Esc 為 0，Ctrl-C 為 130
+menu_cancel() {
+  menu_restore
+  printf '\r\033[2K' >/dev/tty # 取消訊息蓋掉按鍵提示那一行
+  [ "${1:-0}" != 0 ] || cancel_install
+  info "已取消安裝，沒有寫入任何檔案。"
+  exit "$1"
+}
+
+# menu_draw <游標位置，-1 表示不顯示> <狀態列文字>
+menu_draw() {
+  local cur=$1 msg=$2 n=${#MENU_LABELS[@]} i=0 pointer mark
+  while [ "$i" -lt "$n" ]; do
+    pointer="  "
+    [ "$i" != "$cur" ] || pointer="❯ "
+    mark=" "
+    [ "${MENU_STATE[$i]}" != 1 ] || mark="x"
+    printf '\r\033[2K %s[%s] %s\n' "$pointer" "$mark" "${MENU_LABELS[$i]}" >/dev/tty
+    i=$((i + 1))
+  done
+  printf '\r\033[2K%s' "$msg" >/dev/tty
+}
+
+# checkbox_menu [沒勾任何項目時的提示]：給了提示就表示至少要勾一項。
+# 選項與預設勾選放在 MENU_LABELS、MENU_STATE，結果放在 MENU_PICKED。
+checkbox_menu() {
+  local require_msg=${1:-} n=${#MENU_LABELS[@]} cur=0 key k2 k3 msg i
+  local hint="  ↑↓ 移動　空白鍵 勾選　Enter 確認　q 取消"
+  MENU_STTY=$(stty -g </dev/tty 2>/dev/null || true)
+  trap 'menu_cancel 130' INT TERM
+  printf '\033[?25l' >/dev/tty
+  msg=$hint
+  menu_draw "$cur" "$msg"
+  while :; do
+    key=""
+    IFS= read -rsn1 key </dev/tty || key=q # 讀不到輸入就當作取消
+    msg=$hint
+    case "$key" in
+      $'\033')
+        # 方向鍵是 ESC [ A／ESC [ B；單按 Esc 時 1 秒內沒有後續字元就取消
+        k2=""
+        IFS= read -rsn1 -t 1 k2 </dev/tty || k2=""
+        case "$k2" in
+          "[" | O)
+            k3=""
+            IFS= read -rsn1 -t 1 k3 </dev/tty || k3=""
+            case "$k3" in
+              A) cur=$(((cur + n - 1) % n)) ;;
+              B) cur=$(((cur + 1) % n)) ;;
+            esac
+            ;;
+          *) menu_cancel 0 ;;
+        esac
+        ;;
+      k | K) cur=$(((cur + n - 1) % n)) ;;
+      j | J) cur=$(((cur + 1) % n)) ;;
+      [1-9])
+        if [ "$key" -le "$n" ]; then
+          cur=$((key - 1))
+          MENU_STATE[$cur]=$((1 - MENU_STATE[$cur]))
+        fi
+        ;;
+      " ") MENU_STATE[$cur]=$((1 - MENU_STATE[$cur])) ;;
+      q | Q) menu_cancel 0 ;;
+      "")
+        MENU_PICKED=""
+        i=0
+        while [ "$i" -lt "$n" ]; do
+          [ "${MENU_STATE[$i]}" != 1 ] || MENU_PICKED="${MENU_PICKED:+$MENU_PICKED }$((i + 1))"
+          i=$((i + 1))
+        done
+        if [ -n "$MENU_PICKED" ] || [ -z "$require_msg" ]; then
+          printf '\r\033[%dA' "$n" >/dev/tty
+          menu_draw -1 ""
+          menu_restore
+          return 0
+        fi
+        msg="  ⚠️  $require_msg"
+        ;;
+    esac
+    printf '\r\033[%dA' "$n" >/dev/tty
+    menu_draw "$cur" "$msg"
+  done
+}
+
 tool_menu() {
+  local t i=0
+  can_draw_menu || {
+    tool_menu_text
+    return 0
+  }
+  info "要安裝到哪些 AI 工具？"
+  MENU_LABELS=()
+  MENU_STATE=()
+  for t in $ALL_TOOLS; do
+    if is_detected "$t"; then
+      MENU_LABELS[$i]="$(printf '%-12s' "$(tool_label "$t")") ✅ 已偵測到"
+      MENU_STATE[$i]=1
+    else
+      MENU_LABELS[$i]="$(printf '%-12s' "$(tool_label "$t")") ⚪ 未安裝"
+      MENU_STATE[$i]=0
+    fi
+    i=$((i + 1))
+  done
+  checkbox_menu "至少要勾選一個工具"
+  resolve_choices "$MENU_PICKED" "$ALL_TOOLS" 1
+  SELECTED_TOOLS=$CHOICES
+  info ""
+}
+
+# 退回用：輸入編號
+tool_menu_text() {
   local t i=0 reply
   info "要安裝到哪些 AI 工具？"
   for t in $ALL_TOOLS; do
@@ -481,6 +616,27 @@ select_tools() {
 }
 
 skills_menu() {
+  local s i=0
+  can_draw_menu || {
+    skills_menu_text
+    return 0
+  }
+  info "必裝 Skills 會自動安裝：/init-project、/diff-review"
+  info "選用 Skills（不需要就直接按 Enter 跳過）："
+  MENU_LABELS=()
+  MENU_STATE=()
+  for s in $OPTIONAL_SKILLS; do
+    MENU_LABELS[$i]="$(printf '%-12s' "/$s") $(skill_desc "$s")"
+    MENU_STATE[$i]=0
+    i=$((i + 1))
+  done
+  checkbox_menu
+  resolve_choices "$MENU_PICKED" "$OPTIONAL_SKILLS" 1
+  info ""
+}
+
+# 退回用：輸入編號
+skills_menu_text() {
   local s i=0 reply
   info "必裝 Skills 會自動安裝：/init-project、/diff-review"
   info "選用 Skills："
