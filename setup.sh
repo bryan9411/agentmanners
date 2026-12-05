@@ -40,14 +40,78 @@ OLD_VERSION=""
 # 訊息
 # ---------------------------------------------------------------------------
 
-info() { printf '%s\n' "$*"; }
+# 顏色碼：setup_colors 只在該輸出是終端機、沒設 NO_COLOR、TERM 不是 dumb 時填入，否則維持空字串。
+# C_* 給 stdout，E_* 給 stderr（兩者可能一個導向檔案、一個仍是終端機）
+C_RESET=""
+C_BOLD=""
+C_DIM=""
+C_RED=""
+C_GREEN=""
+C_YELLOW=""
+C_CYAN=""
+E_RESET=""
+E_RED=""
+E_YELLOW=""
 
-warn() { printf '⚠️  %s\n' "$*" >&2; }
+color_ok() {
+  [ -t "$1" ] && [ -z "${NO_COLOR:-}" ] && [ "${TERM:-dumb}" != dumb ]
+}
+
+setup_colors() {
+  local esc
+  esc=$(printf '\033')
+  if color_ok 1; then
+    C_RESET="$esc[0m"
+    C_BOLD="$esc[1m"
+    C_DIM="$esc[2m"
+    C_RED="$esc[31m"
+    C_GREEN="$esc[32m"
+    C_YELLOW="$esc[33m"
+    C_CYAN="$esc[36m"
+  fi
+  if color_ok 2; then
+    E_RESET="$esc[0m"
+    E_RED="$esc[31m"
+    E_YELLOW="$esc[33m"
+  fi
+}
+
+# 上一行 info 是否為空行；gap／step 用來避免連續兩行空行
+LAST_BLANK=1
+
+info() {
+  printf '%s\n' "$*"
+  if [ -z "$*" ]; then LAST_BLANK=1; else LAST_BLANK=0; fi
+}
+
+# 補一行空行（上一行已是空行就不補）
+gap() {
+  [ "$LAST_BLANK" = 1 ] || info ""
+}
+
+warn() { printf '%s⚠️  %s%s\n' "$E_YELLOW" "$*" "$E_RESET" >&2; }
+
+# err <訊息>：印出錯誤但不結束（die 與多行錯誤訊息共用）
+err() { printf '%s❌ %s%s\n' "$E_RED" "$*" "$E_RESET" >&2; }
 
 die() {
-  printf '❌ %s\n' "$*" >&2
+  err "$*"
   exit 1
 }
+
+banner() {
+  info "${C_BOLD}${C_CYAN}╭─ my-ai-workflow ${VERSION} ─╮${C_RESET}"
+  info "${C_DIM}  低 Token 全端 AI 工作流${C_RESET}"
+}
+
+# step <目前> <總數> <標題>
+step() {
+  gap
+  info "${C_BOLD}${C_CYAN}[$1/$2]${C_RESET} ${C_BOLD}$3${C_RESET}"
+}
+
+# ok <訊息>：步驟內的成功訊息
+ok() { info "  ${C_GREEN}✔${C_RESET} $*"; }
 
 # 把 $HOME 開頭的路徑顯示成 ~
 pretty_path() {
@@ -86,10 +150,28 @@ EOF
 # 檔案系統共用函式：所有寫檔、建目錄、刪檔都必須經過這裡（供 --dry-run 攔截）
 # ---------------------------------------------------------------------------
 
-# log_action <標籤> <路徑> [附註]
+# log_group <標題>：檔案紀錄的分組標題（工具名稱等），之後的動作多縮排一層
+LOG_INDENT="  "
+
+log_group() {
+  info "  ${C_BOLD}$1${C_RESET}"
+  LOG_INDENT="    "
+}
+
+# log_action <標籤> <路徑> [附註]：標籤用 [新增] 等原始寫法，這裡換成符號與顏色
 log_action() {
-  local label=$1 target=$2 note=${3:-}
-  printf '  %s %s%s\n' "$label" "$(pretty_path "$target")" "$note"
+  local label=$1 target=$2 note=${3:-} color=""
+  case "$label" in
+    "[新增]") label="+ 新增" color=$C_GREEN ;;
+    "[修改]") label="~ 修改" color=$C_YELLOW ;;
+    "[刪除]") label="- 刪除" color=$C_RED ;;
+    "[備份]") label="* 備份" color=$C_CYAN ;;
+    "[搬移]") label="> 搬移" color=$C_CYAN ;;
+    "[詢問]") label="? 詢問" color=$C_YELLOW ;;
+    "[略過]") label="= 略過" color=$C_DIM ;;
+  esac
+  [ -z "$note" ] || note="${C_DIM}${note}${C_RESET}"
+  info "${LOG_INDENT}${color}${label}${C_RESET} $(pretty_path "$target")${note}"
 }
 
 # 拒絕對空路徑、根目錄、家目錄做破壞性操作
@@ -129,7 +211,6 @@ $p/"*) return 0 ;;
 fs_mkdir() {
   local dir=$1
   path_exists "$dir" && return 0
-  log_action "[建立目錄]" "$dir/"
   if [ "$DRY_RUN" = 1 ]; then
     dry_record "$dir"
     return 0
@@ -359,11 +440,11 @@ detect_tools() {
 
 print_detection() {
   local t
-  info "偵測 AI 工具："
+  info "  偵測 AI 工具："
   for t in $ALL_TOOLS; do
     case " $DETECTED_TOOLS " in
-      *" $t "*) info "  ✅ $(tool_label "$t")（已偵測到）" ;;
-      *) info "  ⚪ $(tool_label "$t")（未安裝）" ;;
+      *" $t "*) info "    ${C_GREEN}✔${C_RESET} $(tool_label "$t")" ;;
+      *) info "    ${C_DIM}○ $(tool_label "$t")（未安裝）${C_RESET}" ;;
     esac
   done
 }
@@ -454,13 +535,13 @@ menu_cancel() {
 
 # menu_draw <游標位置，-1 表示不顯示> <狀態列文字>
 menu_draw() {
-  local cur=$1 msg=$2 n=${#MENU_LABELS[@]} i=0 pointer mark
+  local cur=$1 msg=$2 n=${#MENU_LABELS[@]} i=0 pointer box
   while [ "$i" -lt "$n" ]; do
     pointer="  "
-    [ "$i" != "$cur" ] || pointer="❯ "
-    mark=" "
-    [ "${MENU_STATE[$i]}" != 1 ] || mark="x"
-    printf '\r\033[2K %s[%s] %s\n' "$pointer" "$mark" "${MENU_LABELS[$i]}" >/dev/tty
+    [ "$i" != "$cur" ] || pointer="${C_CYAN}❯${C_RESET} "
+    box="[ ]"
+    [ "${MENU_STATE[$i]}" != 1 ] || box="${C_GREEN}[x]${C_RESET}"
+    printf '\r\033[2K  %s%s %s\n' "$pointer" "$box" "${MENU_LABELS[$i]}" >/dev/tty
     i=$((i + 1))
   done
   printf '\r\033[2K%s' "$msg" >/dev/tty
@@ -470,7 +551,7 @@ menu_draw() {
 # 選項與預設勾選放在 MENU_LABELS、MENU_STATE，結果放在 MENU_PICKED。
 checkbox_menu() {
   local require_msg=${1:-} n=${#MENU_LABELS[@]} cur=0 key k2 k3 msg i
-  local hint="  ↑↓ 移動　空白鍵 勾選　Enter 確認　q 取消"
+  local hint="${C_DIM}  ↑↓ 移動　空白鍵 勾選　Enter 確認　q 取消${C_RESET}"
   MENU_STTY=$(stty -g </dev/tty 2>/dev/null || true)
   trap 'menu_cancel 130' INT TERM
   printf '\033[?25l' >/dev/tty
@@ -520,7 +601,7 @@ checkbox_menu() {
           menu_restore
           return 0
         fi
-        msg="  ⚠️  $require_msg"
+        msg="${C_YELLOW}  ⚠️  $require_msg${C_RESET}"
         ;;
     esac
     printf '\r\033[%dA' "$n" >/dev/tty
@@ -534,15 +615,15 @@ tool_menu() {
     tool_menu_text
     return 0
   }
-  info "要安裝到哪些 AI 工具？"
+  info "  要安裝到哪些 AI 工具？"
   MENU_LABELS=()
   MENU_STATE=()
   for t in $ALL_TOOLS; do
     if is_detected "$t"; then
-      MENU_LABELS[$i]="$(printf '%-12s' "$(tool_label "$t")") ✅ 已偵測到"
+      MENU_LABELS[$i]="$(printf '%-12s' "$(tool_label "$t")") ${C_GREEN}✔ 已偵測到${C_RESET}"
       MENU_STATE[$i]=1
     else
-      MENU_LABELS[$i]="$(printf '%-12s' "$(tool_label "$t")") ⚪ 未安裝"
+      MENU_LABELS[$i]="$(printf '%-12s' "$(tool_label "$t")") ${C_DIM}○ 未安裝${C_RESET}"
       MENU_STATE[$i]=0
     fi
     i=$((i + 1))
@@ -556,13 +637,13 @@ tool_menu() {
 # 退回用：輸入編號
 tool_menu_text() {
   local t i=0 reply
-  info "要安裝到哪些 AI 工具？"
+  info "  要安裝到哪些 AI 工具？"
   for t in $ALL_TOOLS; do
     i=$((i + 1))
     if is_detected "$t"; then
-      info "  [$i] $(tool_label "$t")  ✅ 已偵測到"
+      info "  [$i] $(tool_label "$t")  ${C_GREEN}✔ 已偵測到${C_RESET}"
     else
-      info "  [$i] $(tool_label "$t")  ⚪ 未安裝"
+      info "  [$i] $(tool_label "$t")  ${C_DIM}○ 未安裝${C_RESET}"
     fi
   done
   while :; do
@@ -593,7 +674,7 @@ tool_menu_text() {
 select_tools() {
   local t
   if [ -z "$DETECTED_TOOLS" ] && [ "$FORCE" != 1 ]; then
-    printf '❌ %s\n' "沒有偵測到 Claude Code、Antigravity 或 Codex，已中止安裝。" >&2
+    err "沒有偵測到 Claude Code、Antigravity 或 Codex，已中止安裝。"
     printf '   %s\n' "請先安裝至少一個工具並開啟過一次；若要先預裝，請加上 --force（可搭配 --tools=claude,codex 指定）。" >&2
     exit 1
   fi
@@ -621,12 +702,13 @@ skills_menu() {
     skills_menu_text
     return 0
   }
-  info "必裝 Skills 會自動安裝：/init-project、/diff-review"
-  info "選用 Skills（不需要就直接按 Enter 跳過）："
+  gap
+  info "  必裝 Skills 會自動安裝：/init-project、/diff-review"
+  info "  選用 Skills（不需要就直接按 Enter 跳過）："
   MENU_LABELS=()
   MENU_STATE=()
   for s in $OPTIONAL_SKILLS; do
-    MENU_LABELS[$i]="$(printf '%-12s' "/$s") $(skill_desc "$s")"
+    MENU_LABELS[$i]="$(printf '%-12s' "/$s") ${C_DIM}$(skill_desc "$s")${C_RESET}"
     MENU_STATE[$i]=0
     i=$((i + 1))
   done
@@ -638,8 +720,9 @@ skills_menu() {
 # 退回用：輸入編號
 skills_menu_text() {
   local s i=0 reply
-  info "必裝 Skills 會自動安裝：/init-project、/diff-review"
-  info "選用 Skills："
+  gap
+  info "  必裝 Skills 會自動安裝：/init-project、/diff-review"
+  info "  選用 Skills："
   for s in $OPTIONAL_SKILLS; do
     i=$((i + 1))
     info "  [$i] /$s  $(skill_desc "$s")"
@@ -682,15 +765,13 @@ select_skills() {
 print_selection() {
   local t s tools="" skills=""
   for t in $SELECTED_TOOLS; do tools="${tools:+${tools}、}$(tool_label "$t")"; done
-  for s in $SELECTED_SKILLS; do skills="${skills:+${skills}、}/$s"; done
+  for s in $SELECTED_SKILLS; do skills="${skills:+${skills} }/$s"; done
+  # 標題由 main 的 step 印出；欄名用固定寬度對齊（中文字佔 2 欄）
   if [ "$MODE" = update ]; then
-    info "更新內容（沿用上次的選擇）："
-    info "  版本：$OLD_VERSION → $VERSION"
-  else
-    info "安裝內容："
+    info "  ${C_DIM}版本${C_RESET}    $OLD_VERSION → $VERSION"
   fi
-  info "  工具：$tools"
-  info "  Skills：$skills"
+  info "  ${C_DIM}工具${C_RESET}    $tools"
+  info "  ${C_DIM}Skills${C_RESET}  $skills"
 }
 
 # ---------------------------------------------------------------------------
@@ -726,7 +807,8 @@ fetch_file() {
     curl -fsSL "$src" -o "$dest" 2>/dev/null || true
   fi
   if [ ! -s "$dest" ]; then
-    printf '❌ 下載失敗：%s\n   來源：%s\n' "$rel" "$src" >&2
+    err "下載失敗：$rel"
+    printf '   來源：%s\n' "$src" >&2
     die "尚未修改任何檔案。請確認網路連線（或 WORKFLOW_LOCAL_DIR 路徑）後重新執行。"
   fi
 }
@@ -776,9 +858,9 @@ stage_files() {
   RENDER_DIR="$TMP_DIR/rendered"
 
   if [ -n "${WORKFLOW_LOCAL_DIR:-}" ]; then
-    info "從本機讀取檔案：$(pretty_path "$WORKFLOW_LOCAL_DIR")"
+    info "  ${C_DIM}從本機讀取檔案：$(pretty_path "$WORKFLOW_LOCAL_DIR")${C_RESET}"
   else
-    info "下載檔案（${VERSION}）…"
+    info "  ${C_DIM}下載檔案（${VERSION}）…${C_RESET}"
   fi
   fetch_file "global-rules.en.md"
   for s in $SELECTED_SKILLS; do
@@ -793,7 +875,7 @@ stage_files() {
       count=$((count + 1))
     done
   done
-  info "✅ 已準備 $count 個檔案。"
+  ok "已準備 $count 個檔案"
 }
 
 # ---------------------------------------------------------------------------
@@ -829,11 +911,11 @@ check_rule_files() {
     state=$(marker_state "$file")
     case "$state" in
       corrupt)
-        printf '❌ WORKFLOW 標記損毀：%s\n' "$(pretty_path "$file")" >&2
+        err "WORKFLOW 標記損毀：$(pretty_path "$file")"
         bad=1
         ;;
       unreadable)
-        printf '❌ 無法讀取：%s\n' "$(pretty_path "$file")" >&2
+        err "無法讀取：$(pretty_path "$file")"
         bad=1
         ;;
     esac
@@ -1098,16 +1180,16 @@ skill_names_for() {
 
 print_summary() {
   local t s list skipped
-  info ""
+  gap
   if [ "$DRY_RUN" = 1 ]; then
-    info "預演結束，沒有寫入任何檔案。正式執行後的結果："
+    info "${C_BOLD}預演結束，沒有寫入任何檔案。${C_RESET}正式執行後的結果："
   elif [ "$MODE" = update ]; then
-    info "✅ 更新完成"
+    info "${C_BOLD}${C_GREEN}✔ 更新完成${C_RESET}"
   else
-    info "✅ 安裝完成"
+    info "${C_BOLD}${C_GREEN}✔ 安裝完成${C_RESET}"
   fi
   if [ "$MODE" = update ]; then
-    info "  版本：$OLD_VERSION → $VERSION"
+    info "  ${C_DIM}版本${C_RESET}         $OLD_VERSION → $VERSION" # 與下方 11 欄寬的工具名稱對齊
   fi
   for t in $SELECTED_TOOLS; do
     skipped=$(skill_names_for "$LOG_SKIPPED$LOG_ABSENT" "$t")
@@ -1125,12 +1207,12 @@ $s
         *) list="${list:+${list}、}/$s" ;;
       esac
     done
-    info "  $(tool_label "$t")：${list:-（沒有可更新的項目）}"
+    info "  ${C_BOLD}$(printf '%-11s' "$(tool_label "$t")")${C_RESET}  ${list:-（沒有可更新的項目）}"
   done
 
   if [ -n "$LOG_SKIPPED" ]; then
     info ""
-    info "跳過的 Skills："
+    info "${C_YELLOW}跳過的 Skills：${C_RESET}"
     printf '%s' "$LOG_SKIPPED" | while IFS='|' read -r t s reason; do
       [ -n "$t" ] || continue
       info "  ⏭️  /${s}（$(tool_label "$t")）：$reason"
@@ -1139,7 +1221,7 @@ $s
 
   if [ -n "$LOG_BACKUPS" ]; then
     info ""
-    info "原有的同名 Skills 已備份到："
+    info "${C_CYAN}原有的同名 Skills 已備份到：${C_RESET}"
     printf '%s' "$LOG_BACKUPS" | while IFS='|' read -r t s path; do
       [ -n "$t" ] || continue
       info "  📦 /${s}（$(tool_label "$t")）→ $(pretty_path "$path")/"
@@ -1148,25 +1230,26 @@ $s
 
   info ""
   if [ "$DRY_RUN" = 1 ]; then
-    info "如要執行，請拿掉 --dry-run 再跑一次"
+    info "${C_YELLOW}如要執行，請拿掉 --dry-run 再跑一次${C_RESET}"
   elif [ "$MODE" = update ]; then
-    info "下一步：開新對話，新版規則與 Skills 就會生效"
+    info "${C_BOLD}下一步：${C_RESET}開新對話，新版規則與 Skills 就會生效"
   else
-    info "下一步：開新對話，在專案中輸入 /init-project（Codex 請輸入 \$init-project）"
+    info "${C_BOLD}下一步：${C_RESET}開新對話，在專案中輸入 /init-project（Codex 請輸入 \$init-project）"
   fi
 }
 
 install_files() {
-  local t s
+  local t s title
   check_rule_files
-  if [ "$DRY_RUN" = 1 ]; then
-    info "將執行的動作："
-  else
-    info "寫入檔案："
-  fi
+  if [ "$DRY_RUN" = 1 ]; then title="將執行的動作"; else title="寫入檔案"; fi
+  if [ "$MODE" = update ]; then step 2 2 "$title"; else step 3 3 "$title"; fi
   # 更新模式的 manifest 已有完整紀錄，只在最後改版號
-  [ "$MODE" = update ] || manifest_begin
+  if [ "$MODE" != update ]; then
+    log_group "安裝紀錄"
+    manifest_begin
+  fi
   for t in $SELECTED_TOOLS; do
+    log_group "$(tool_label "$t")"
     write_rule_block "$t"
     for s in $SELECTED_SKILLS; do
       if [ "$MODE" = update ]; then
@@ -1176,7 +1259,10 @@ install_files() {
       fi
     done
   done
-  [ "$MODE" != update ] || manifest_set_version
+  if [ "$MODE" = update ]; then
+    log_group "安裝紀錄"
+    manifest_set_version
+  fi
   print_summary
 }
 
@@ -1261,17 +1347,17 @@ scan_uninstall_targets() {
 confirm_scan_targets() {
   local t item reply
   if [ -z "$SELECTED_TOOLS" ] && [ -z "$UNINST_SKILLS" ] && [ ! -d "$CONFIG_DIR" ]; then
-    info "找不到安裝紀錄，也沒有在已知位置找到本工作流的規則區塊或 Skills，不需要移除。"
+    info "  找不到安裝紀錄，也沒有在已知位置找到本工作流的規則區塊或 Skills，不需要移除。"
     exit 0
   fi
-  info "找不到安裝紀錄，改為掃描已知位置，找到以下本工作流的項目："
+  info "  找不到安裝紀錄，改為掃描已知位置，找到以下本工作流的項目："
   for t in $SELECTED_TOOLS; do
-    info "  規則檔：$(pretty_path "$(tool_rule_file "$t")")（WORKFLOW 區塊）"
+    info "    規則檔：$(pretty_path "$(tool_rule_file "$t")")（WORKFLOW 區塊）"
   done
   for item in $UNINST_SKILLS; do
-    info "  Skill：$(pretty_path "$(tool_skills_dir "${item%%:*}")/${item#*:}")/"
+    info "    Skill：$(pretty_path "$(tool_skills_dir "${item%%:*}")/${item#*:}")/"
   done
-  [ ! -d "$CONFIG_DIR" ] || info "  設定資料夾：$(pretty_path "$CONFIG_DIR")/"
+  [ ! -d "$CONFIG_DIR" ] || info "    設定資料夾：$(pretty_path "$CONFIG_DIR")/"
   info ""
   [ "$DRY_RUN" = 1 ] && return 0
   if [ "$INTERACTIVE" != 1 ]; then
@@ -1459,16 +1545,16 @@ EOF
 
 print_uninstall_summary() {
   local t s reason
-  info ""
+  gap
   if [ "$DRY_RUN" = 1 ]; then
-    info "預演結束，沒有修改任何檔案。"
+    info "${C_BOLD}預演結束，沒有修改任何檔案。${C_RESET}"
   else
-    info "✅ 移除完成"
+    info "${C_BOLD}${C_GREEN}✔ 移除完成${C_RESET}"
   fi
 
   if [ -n "$LOG_SKIPPED" ]; then
     info ""
-    info "保留的 Skills："
+    info "${C_YELLOW}保留的 Skills：${C_RESET}"
     while IFS='|' read -r t s reason; do
       [ -n "$t" ] || continue
       info "  ⏭️  /${s}（$(tool_label "$t")）：$reason"
@@ -1479,34 +1565,34 @@ EOF
 
   if [ -n "$KEPT_ORIG" ]; then
     info ""
-    info "安裝前的規則檔備份保留在（確認不需要後可自行刪除）："
+    info "${C_CYAN}安裝前的規則檔備份保留在（確認不需要後可自行刪除）：${C_RESET}"
     print_paths "$KEPT_ORIG" "📦"
   fi
 
   if [ -n "$KEPT_BACKUPS" ]; then
     info ""
-    info "撞名時備份的 Skills 沒有搬回，保留在（設定資料夾因此保留）："
+    info "${C_CYAN}撞名時備份的 Skills 沒有搬回，保留在（設定資料夾因此保留）：${C_RESET}"
     print_paths "$KEPT_BACKUPS" "📦"
   fi
 
   info ""
   if [ "$DRY_RUN" = 1 ]; then
-    info "如要執行，請拿掉 --dry-run 再跑一次"
+    info "${C_YELLOW}如要執行，請拿掉 --dry-run 再跑一次${C_RESET}"
   else
-    info "下一步：開新對話，本工作流的規則與 Skills 就不會再載入"
+    info "${C_BOLD}下一步：${C_RESET}開新對話，本工作流的規則與 Skills 就不會再載入"
   fi
 }
 
 run_uninstall() {
-  local item
+  local t item title
+  step 1 2 "找出要移除的項目"
   if [ -n "$OPT_TOOLS" ] || [ -n "$OPT_SKILLS" ]; then
     warn "移除模式依安裝紀錄移除，--tools、--skills 不會生效。"
   fi
   make_tmp_dir
 
   if [ -f "$MANIFEST_FILE" ]; then
-    info "依安裝紀錄移除（$(pretty_path "$MANIFEST_FILE")）"
-    info ""
+    ok "依安裝紀錄移除（$(pretty_path "$MANIFEST_FILE")）"
     load_uninstall_manifest
   else
     scan_uninstall_targets
@@ -1515,19 +1601,28 @@ run_uninstall() {
 
   # 先檢查所有規則檔的標記，任何一個損毀就在寫入前中止
   check_rule_files
-  if [ "$DRY_RUN" = 1 ]; then
-    info "將執行的動作："
-  else
-    info "移除檔案："
+  if [ "$DRY_RUN" = 1 ]; then title="將執行的動作"; else title="移除檔案"; fi
+  step 2 2 "$title"
+  # 依工具分組：先規則區塊，再該工具的 Skills
+  for t in $ALL_TOOLS; do
+    case " $SELECTED_TOOLS $UNINST_SKILLS " in
+      *" $t "* | *" $t:"*) ;;
+      *) continue ;;
+    esac
+    log_group "$(tool_label "$t")"
+    case " $SELECTED_TOOLS " in
+      *" $t "*) remove_rule_block "$t" ;;
+    esac
+    for item in $UNINST_SKILLS; do
+      [ "${item%%:*}" = "$t" ] || continue
+      remove_skill "$t" "${item#*:}"
+    done
+  done
+  if [ -d "$CONFIG_DIR" ]; then
+    log_group "安裝紀錄與備份"
+    restore_backups
+    cleanup_config_dir
   fi
-  for item in $SELECTED_TOOLS; do
-    remove_rule_block "$item"
-  done
-  for item in $UNINST_SKILLS; do
-    remove_skill "${item%%:*}" "${item#*:}"
-  done
-  restore_backups
-  cleanup_config_dir
   print_uninstall_summary
 }
 
@@ -1550,7 +1645,8 @@ parse_args() {
         exit 0
         ;;
       *)
-        printf '❌ 不認得的參數：%s\n\n' "$1" >&2
+        err "不認得的參數：$1"
+        printf '\n' >&2
         usage >&2
         exit 1
         ;;
@@ -1567,39 +1663,39 @@ main() {
   check_platform
   parse_args "$@"
   detect_tty
+  setup_colors
 
-  info "my-ai-workflow 安裝程式 $VERSION"
-  info ""
+  banner
   if [ "$DRY_RUN" = 1 ]; then
-    info "🔍 預演模式：以下動作都不會真的執行"
-    info ""
+    info "  ${C_YELLOW}🔍 預演模式：以下動作都不會真的執行${C_RESET}"
   fi
 
+  # 步驟：安裝 [1/3] 偵測與選擇 → [2/3] 安裝內容 → [3/3] 寫入；更新 [1/2] 更新內容 → [2/2] 寫入
   case "$MODE" in
     uninstall)
       run_uninstall
       return 0
       ;;
     update)
+      step 1 2 "更新內容（沿用上次的選擇）"
       load_manifest
       ;;
     *)
+      step 1 3 "偵測與選擇"
       detect_tools
       # 互動選單本身會列出偵測狀態，其他情況才另外印
       if [ "$INTERACTIVE" != 1 ] || [ -n "$OPT_TOOLS" ] || { [ -z "$DETECTED_TOOLS" ] && [ "$FORCE" != 1 ]; }; then
         print_detection
-        info ""
       fi
       select_tools
       select_skills
+      step 2 3 "安裝內容"
       ;;
   esac
   print_selection
-  info ""
 
   # 階段 1：全部下載並渲染成功，才進入階段 2 寫入
   stage_files
-  info ""
   install_files
 }
 
