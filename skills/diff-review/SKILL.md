@@ -1,0 +1,45 @@
+---
+name: diff-review
+description: Review the current uncommitted changes before a commit for security, edge cases, and frontend/backend contract consistency. Use only when the user explicitly invokes /diff-review.
+disable-model-invocation: true
+metadata:
+  installed-by: my-ai-workflow
+---
+
+# /diff-review
+
+Talk to the user in Traditional Chinese (Taiwan).
+Do not edit any files. This is a read-only review; report findings only.
+Intended for a fresh conversation right before a commit: judge the change by the diff itself, not by earlier conversation context.
+Never read or print `.env*`, secret/credential files, or env vars, even if they appear as changed or untracked.
+
+## Step 1: Collect the change
+
+1. Run `git diff HEAD` (covers both staged and unstaged changes).
+2. Run `git status --porcelain` and read each untracked (`??`) file. Skip binaries, lockfiles, and generated output.
+3. Do not read any other file in full. The only exception is the contract check in Step 3.
+
+## Step 2: Review the diff
+
+Check these three areas:
+
+1. **Permissions and security**: missing auth/authorization checks, injection (SQL, command, XSS), unsafe input handling, secrets in code, overly broad access.
+2. **Edge cases**: null/empty/undefined, empty lists, boundaries and off-by-one, error and timeout paths, concurrency, missing validation.
+3. **Frontend/backend contract consistency**: changed API routes, request/response shapes, types, and function signatures that callers may no longer match.
+
+## Step 3: Contract check (targeted caller search)
+
+For each API, type, or function signature changed in the diff:
+
+1. Search for all call sites and list only `path:line` (cheap; do not open files yet).
+2. Read at most 5 call sites per changed API/type, at most 30 lines around each. Prefer call sites that cross the frontend/backend boundary.
+3. Record coverage, e.g. "`getUser` 共 23 處呼叫，已檢查 5 處，建議人工確認其餘".
+
+## Report
+
+Write the report in Traditional Chinese (Taiwan):
+
+- Sort findings by severity: 高 → 中 → 低.
+- Each finding: `file:line`, the problem in one sentence, and a suggested fix.
+- End with a contract coverage section listing each changed API/type with its coverage line.
+- If nothing is found in an area, say so in one line. Do not pad the report.
