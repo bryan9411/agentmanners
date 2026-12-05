@@ -1,0 +1,51 @@
+---
+name: quick-fix
+description: Debug fast from the last 10 lines of an error message, state the root cause in one sentence, and apply the smallest possible fix. Use only when the user explicitly invokes /quick-fix.
+disable-model-invocation: true
+metadata:
+  installed-by: my-ai-workflow
+---
+
+# /quick-fix
+
+Talk to the user in Traditional Chinese (Taiwan).
+Argument: the last 10 lines of an error message or failing output.
+Do not read whole files. Do not refactor or touch code unrelated to the error.
+Never read or print `.env*`, secret/credential files, or env vars.
+
+## Step 1: Find the root cause
+
+1. Extract the file paths and line numbers from the error. Skip frames inside `node_modules`, the standard library, or other third-party code.
+2. Read only 30 lines above and below the reported line.
+3. If the root cause is not there, follow the stack trace upward, at most 3 more frames. For each frame, again read only 30 lines above and below.
+4. If the cause is still unclear after 3 frames, stop and report what you read and your best guess. Do not edit.
+
+## Step 2: State the root cause
+
+Before editing, write one sentence in Traditional Chinese (Taiwan): `根因：<cause>`.
+
+## Step 3: Apply the smallest fix
+
+- Change only the lines needed to fix the root cause.
+- Never use `as any`, `@ts-ignore`, `@ts-expect-error`, `eslint-disable`, or similar suppressions.
+- Never delete, skip, or weaken tests or assertions to make them pass.
+- If the fix needs a DB schema change, a new dependency, deleting files, or changing an existing API field or shared type, stop and ask with a ≤5-line plan instead.
+
+## Step 4: Verify
+
+1. Re-run the command that originally failed. If it is not known from the error output or the project rule file's Commands section, ask the user once.
+2. Read only the last 50 lines of its output.
+3. A new, different error is a new problem: report it, and fix it only if it is directly caused by your change.
+
+## Stop rule
+
+If the same error (same message and same cause; new follow-on errors do not count) still occurs after 2 fix attempts, stop. Do not try a third time.
+Report both attempts (what you changed and the result) and the suspected root cause.
+
+## Report
+
+In Traditional Chinese (Taiwan), at most 5 lines:
+
+- `根因：` one sentence.
+- Changed files as `path:line`.
+- The verification command and whether it passed.
