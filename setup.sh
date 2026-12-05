@@ -9,6 +9,8 @@ REPO_RAW_BASE="https://raw.githubusercontent.com/OWNER/my-ai-workflow"
 CONFIG_DIR="$HOME/.config/my-ai-workflow"
 
 ALL_TOOLS="claude antigravity codex"
+REQUIRED_SKILLS="init-project diff-review"
+OPTIONAL_SKILLS="locate quick-fix mvp-spec"
 
 # 參數解析結果（之後的 Commit 會用到）
 MODE="install"        # install | update | uninstall
@@ -18,6 +20,11 @@ FORCE=0
 OPT_TOOLS=""          # --tools=a,b
 OPT_SKILLS=""         # --skills=a,b
 INTERACTIVE=0
+
+# 選單結果：以空白分隔
+DETECTED_TOOLS=""
+SELECTED_TOOLS=""
+SELECTED_SKILLS=""    # 含必裝的 init-project、diff-review
 
 # ---------------------------------------------------------------------------
 # 訊息
@@ -228,6 +235,16 @@ tool_local_rule_line() {
   esac
 }
 
+# 選用 Skill 的一句話說明（選單用）
+skill_desc() {
+  case "$1" in
+    locate) echo "先搜 CodeGraph 或關鍵字，只列路徑不改碼" ;;
+    quick-fix) echo "貼報錯極速定位根因並最小修復" ;;
+    mvp-spec) echo "新專案 50 行 MVP 藍圖與分階段施工清單" ;;
+    *) echo "" ;;
+  esac
+}
+
 # ---------------------------------------------------------------------------
 # 環境偵測
 # ---------------------------------------------------------------------------
@@ -272,6 +289,170 @@ print_detection() {
       *) info "  ⚪ $(tool_label "$t")（未安裝）" ;;
     esac
   done
+}
+
+# ---------------------------------------------------------------------------
+# 工具與 Skills 選擇
+# ---------------------------------------------------------------------------
+
+# resolve_choices <輸入> <合法清單> <可用編號 0|1>
+# 輸入以空白或逗號分隔；可用編號時 1、2、3… 對應合法清單的第 N 項。
+# 結果放在 CHOICES（依合法清單順序、去重）；不合法的項目放在 INVALID_CHOICES。
+resolve_choices() {
+  local input=$1 allowed=$2 by_number=$3 tok item picked=" " i
+  CHOICES=""
+  INVALID_CHOICES=""
+  set -f # 避免使用者輸入 * 之類的字被展開成檔名
+  for tok in $(printf '%s' "$input" | tr ',' ' '); do
+    item=""
+    case " $allowed " in
+      *" $tok "*) item=$tok ;;
+    esac
+    if [ -z "$item" ] && [ "$by_number" = 1 ]; then
+      i=0
+      for item in $allowed; do
+        i=$((i + 1))
+        [ "$tok" = "$i" ] && break
+        item=""
+      done
+    fi
+    if [ -n "$item" ]; then
+      picked="$picked$item "
+    else
+      INVALID_CHOICES="${INVALID_CHOICES:+$INVALID_CHOICES }$tok"
+    fi
+  done
+  set +f
+  for item in $allowed; do
+    case "$picked" in
+      *" $item "*) CHOICES="${CHOICES:+$CHOICES }$item" ;;
+    esac
+  done
+}
+
+is_detected() {
+  case " $DETECTED_TOOLS " in
+    *" $1 "*) return 0 ;;
+  esac
+  return 1
+}
+
+cancel_install() {
+  info "已取消安裝，沒有寫入任何檔案。"
+  exit 0
+}
+
+tool_menu() {
+  local t i=0 reply
+  info "要安裝到哪些 AI 工具？"
+  for t in $ALL_TOOLS; do
+    i=$((i + 1))
+    if is_detected "$t"; then
+      info "  [$i] $(tool_label "$t")  ✅ 已偵測到"
+    else
+      info "  [$i] $(tool_label "$t")  ⚪ 未安裝"
+    fi
+  done
+  while :; do
+    reply=$(ask "輸入編號（可多選，以空白或逗號分隔），直接按 Enter 安裝所有已偵測到的，q 取消：" "")
+    case "$reply" in
+      q | Q) cancel_install ;;
+      "")
+        if [ -n "$DETECTED_TOOLS" ]; then
+          SELECTED_TOOLS=$DETECTED_TOOLS
+          info ""
+          return 0
+        fi
+        warn "沒有偵測到任何工具，請輸入要安裝的編號。"
+        continue
+        ;;
+    esac
+    resolve_choices "$reply" "$ALL_TOOLS" 1
+    if [ -n "$INVALID_CHOICES" ] || [ -z "$CHOICES" ]; then
+      warn "看不懂「$reply」，請輸入 1 到 3 的編號，例如：1 3"
+      continue
+    fi
+    SELECTED_TOOLS=$CHOICES
+    info ""
+    return 0
+  done
+}
+
+select_tools() {
+  local t
+  if [ -z "$DETECTED_TOOLS" ] && [ "$FORCE" != 1 ]; then
+    printf '❌ %s\n' "沒有偵測到 Claude Code、Antigravity 或 Codex，已中止安裝。" >&2
+    printf '   %s\n' "請先安裝至少一個工具並開啟過一次；若要先預裝，請加上 --force（可搭配 --tools=claude,codex 指定）。" >&2
+    exit 1
+  fi
+
+  if [ -n "$OPT_TOOLS" ]; then
+    resolve_choices "$OPT_TOOLS" "$ALL_TOOLS" 0
+    [ -z "$INVALID_CHOICES" ] || die "--tools 有不認得的工具：$INVALID_CHOICES。可用的有：claude、antigravity、codex。"
+    [ -n "$CHOICES" ] || die "--tools 沒有指定任何工具。可用的有：claude、antigravity、codex。"
+    SELECTED_TOOLS=$CHOICES
+  elif [ "$INTERACTIVE" = 1 ]; then
+    tool_menu
+  else
+    [ -n "$DETECTED_TOOLS" ] || die "沒有偵測到任何工具，非互動模式請用 --tools=claude,antigravity,codex 指定要安裝的工具。"
+    SELECTED_TOOLS=$DETECTED_TOOLS
+  fi
+
+  for t in $SELECTED_TOOLS; do
+    is_detected "$t" || warn "沒有偵測到 $(tool_label "$t")，仍會照指定安裝。"
+  done
+}
+
+skills_menu() {
+  local s i=0 reply
+  info "必裝 Skills 會自動安裝：/init-project、/diff-review"
+  info "選用 Skills："
+  for s in $OPTIONAL_SKILLS; do
+    i=$((i + 1))
+    info "  [$i] /$s  $(skill_desc "$s")"
+  done
+  while :; do
+    reply=$(ask "輸入編號（可多選，以空白或逗號分隔），直接按 Enter 全部跳過，q 取消：" "")
+    case "$reply" in
+      q | Q) cancel_install ;;
+      "")
+        CHOICES=""
+        info ""
+        return 0
+        ;;
+    esac
+    resolve_choices "$reply" "$OPTIONAL_SKILLS" 1
+    if [ -n "$INVALID_CHOICES" ] || [ -z "$CHOICES" ]; then
+      warn "看不懂「$reply」，請輸入 1 到 3 的編號，例如：1 2"
+      continue
+    fi
+    info ""
+    return 0
+  done
+}
+
+select_skills() {
+  local all="$REQUIRED_SKILLS $OPTIONAL_SKILLS"
+  if [ -n "$OPT_SKILLS" ]; then
+    resolve_choices "$OPT_SKILLS" "$all" 0
+    [ -z "$INVALID_CHOICES" ] || die "--skills 有不認得的 Skill：$INVALID_CHOICES。可用的有：locate、quick-fix、mvp-spec。"
+  elif [ "$INTERACTIVE" = 1 ]; then
+    skills_menu
+  else
+    CHOICES=""
+  fi
+  # 必裝兩個一定在前面，再依固定順序接上選用的
+  resolve_choices "$REQUIRED_SKILLS $CHOICES" "$all" 0
+  SELECTED_SKILLS=$CHOICES
+}
+
+print_selection() {
+  local t s tools="" skills=""
+  for t in $SELECTED_TOOLS; do tools="${tools:+$tools、}$(tool_label "$t")"; done
+  for s in $SELECTED_SKILLS; do skills="${skills:+$skills、}/$s"; done
+  info "安裝內容："
+  info "  工具：$tools"
+  info "  Skills：$skills"
 }
 
 # ---------------------------------------------------------------------------
@@ -321,7 +502,14 @@ main() {
   esac
 
   detect_tools
-  print_detection
+  # 互動選單本身會列出偵測狀態，其他情況才另外印
+  if [ "$INTERACTIVE" != 1 ] || [ -n "$OPT_TOOLS" ] || { [ -z "$DETECTED_TOOLS" ] && [ "$FORCE" != 1 ]; }; then
+    print_detection
+    info ""
+  fi
+  select_tools
+  select_skills
+  print_selection
 }
 
 if [ "${WORKFLOW_SOURCE_ONLY:-}" != 1 ]; then
