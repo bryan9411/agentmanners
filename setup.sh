@@ -33,6 +33,9 @@ SELECTED_SKILLS=""    # 含必裝的 init-project、diff-review
 TMP_DIR=""
 RENDER_DIR=""
 
+# --update：manifest 記錄的舊版號
+OLD_VERSION=""
+
 # ---------------------------------------------------------------------------
 # 訊息
 # ---------------------------------------------------------------------------
@@ -524,7 +527,12 @@ print_selection() {
   local t s tools="" skills=""
   for t in $SELECTED_TOOLS; do tools="${tools:+$tools、}$(tool_label "$t")"; done
   for s in $SELECTED_SKILLS; do skills="${skills:+$skills、}/$s"; done
-  info "安裝內容："
+  if [ "$MODE" = update ]; then
+    info "更新內容（沿用上次的選擇）："
+    info "  版本：$OLD_VERSION → $VERSION"
+  else
+    info "安裝內容："
+  fi
   info "  工具：$tools"
   info "  Skills：$skills"
 }
@@ -710,6 +718,13 @@ write_rule_block() {
   state=$(marker_state "$file")
   merged="$TMP_DIR/merged-$tool.md"
 
+  # 更新模式只替換既有區塊；檔案或區塊不見了代表使用者自己拿掉，不重新加入、也不備份
+  if [ "$MODE" = update ] && [ "$state" != replace ]; then
+    warn "$(pretty_path "$file") 找不到 WORKFLOW 區塊，沒有更新（如要重新加入，請改用一般安裝）。"
+    LOG_RULE_SKIPPED="$LOG_RULE_SKIPPED $tool"
+    return 0
+  fi
+
   # 只備份還沒有 WORKFLOW 區塊的原檔；已有區塊代表是本工作流寫過的，不算原始內容
   if [ "$state" = append ] && [ ! -e "$file.bak.orig" ]; then
     fs_copy "$file" "$file.bak.orig" "[備份]"
@@ -769,6 +784,40 @@ $line
 EOF
 }
 
+# manifest_field <欄位>：印出 manifest header 的值（第一筆）
+manifest_field() {
+  awk -v k="$1=" 'index($0, k) == 1 { print substr($0, length(k) + 1); exit }' "$MANIFEST_FILE"
+}
+
+# --update：沿用 manifest 的工具與 Skills，不跳選單
+load_manifest() {
+  [ -f "$MANIFEST_FILE" ] ||
+    die "找不到安裝紀錄（$(pretty_path "$MANIFEST_FILE")），請改用一般安裝：拿掉 --update 再跑一次。"
+  OLD_VERSION=$(manifest_field version)
+  [ -n "$OLD_VERSION" ] || OLD_VERSION="（未知版本）"
+
+  resolve_choices "$(manifest_field tools)" "$ALL_TOOLS" 0
+  [ -z "$INVALID_CHOICES" ] || warn "安裝紀錄有不認得的工具，已略過：$INVALID_CHOICES"
+  [ -n "$CHOICES" ] || die "安裝紀錄裡沒有任何工具，請改用一般安裝：拿掉 --update 再跑一次。"
+  SELECTED_TOOLS=$CHOICES
+
+  resolve_choices "$(manifest_field skills)" "$REQUIRED_SKILLS $OPTIONAL_SKILLS" 0
+  [ -z "$INVALID_CHOICES" ] || warn "安裝紀錄有不認得的 Skill，已略過：$INVALID_CHOICES"
+  SELECTED_SKILLS=$CHOICES
+
+  if [ -n "$OPT_TOOLS" ] || [ -n "$OPT_SKILLS" ]; then
+    warn "更新模式沿用上次的選擇，--tools、--skills 不會生效。"
+  fi
+}
+
+# 更新完成後才改 version，中途失敗時 manifest 仍是舊版號
+manifest_set_version() {
+  awk -v v="$VERSION" '!done && index($0, "version=") == 1 { print "version=" v; done = 1; next } { print }
+    END { if (!done) print "version=" v }' \
+    "$MANIFEST_FILE" >"$TMP_DIR/manifest.new"
+  fs_write "$MANIFEST_FILE" "（版本 $OLD_VERSION → $VERSION）" <"$TMP_DIR/manifest.new"
+}
+
 # ---------------------------------------------------------------------------
 # 階段 2：Skills 安裝與撞名檢查
 # ---------------------------------------------------------------------------
@@ -788,6 +837,8 @@ skill_state() {
 # 摘要紀錄（一行一筆，欄位以 | 分隔）
 LOG_SKIPPED=""   # <工具>|<name>|<原因>
 LOG_BACKUPS=""   # <工具>|<name>|<備份路徑>
+LOG_ABSENT=""    # <工具>|<name>：--update 時這個工具本來就沒裝，不列入摘要
+LOG_RULE_SKIPPED="" # --update 時找不到 WORKFLOW 區塊的工具（以空白分隔）
 
 log_skipped() { LOG_SKIPPED="$LOG_SKIPPED$1|$2|$3
 "; }
@@ -848,11 +899,40 @@ install_skill() {
       ;;
   esac
 
+  write_skill "$tool" "$name" "$dir"
+}
+
+write_skill() {
+  local tool=$1 name=$2 dir=$3
   fs_write "$dir/SKILL.md" <"$(rendered_skill "$tool" "$name")"
   manifest_add "skill|$tool|$dir"
   if [ "$tool" = codex ]; then
     write_codex_policy "$dir"
   fi
+}
+
+# --update：只更新這個工具實際裝過、而且還帶本工作流標記的 Skill；不新增、不備份、不詢問
+update_skill() {
+  local tool=$1 name=$2 dir
+  dir="$(tool_skills_dir "$tool")/$name"
+
+  # skills= 是所有工具的聯集，這個工具沒裝過的就安靜略過
+  if ! grep -qxF -- "skill|$tool|$dir" "$MANIFEST_FILE" 2>/dev/null; then
+    LOG_ABSENT="$LOG_ABSENT$tool|$name
+"
+    return 0
+  fi
+
+  case "$(skill_state "$dir")" in
+    ours) write_skill "$tool" "$name" "$dir" ;;
+    foreign)
+      warn "$(pretty_path "$dir")/ 已沒有本工作流標記，視為你自己的 Skill，沒有更新。"
+      log_skipped "$tool" "$name" "已沒有本工作流標記（可能換成你自己的版本），沒有更新"
+      ;;
+    none)
+      log_skipped "$tool" "$name" "資料夾已不存在，更新不會重新安裝（如要重新安裝，請改用一般安裝）"
+      ;;
+  esac
 }
 
 # 列出某工具在摘要紀錄中的項目：skill_names_for <紀錄> <工具>
@@ -865,12 +945,20 @@ print_summary() {
   info ""
   if [ "$DRY_RUN" = 1 ]; then
     info "預演結束，沒有寫入任何檔案。正式執行後的結果："
+  elif [ "$MODE" = update ]; then
+    info "✅ 更新完成"
   else
     info "✅ 安裝完成"
   fi
+  if [ "$MODE" = update ]; then
+    info "  版本：$OLD_VERSION → $VERSION"
+  fi
   for t in $SELECTED_TOOLS; do
-    skipped=$(skill_names_for "$LOG_SKIPPED" "$t")
-    list="全域規則"
+    skipped=$(skill_names_for "$LOG_SKIPPED$LOG_ABSENT" "$t")
+    case " $LOG_RULE_SKIPPED " in
+      *" $t "*) list="" ;;
+      *) list="全域規則" ;;
+    esac
     for s in $SELECTED_SKILLS; do
       case "
 $skipped
@@ -878,10 +966,10 @@ $skipped
         *"
 $s
 "*) ;;
-        *) list="$list、/$s" ;;
+        *) list="${list:+$list、}/$s" ;;
       esac
     done
-    info "  $(tool_label "$t")：$list"
+    info "  $(tool_label "$t")：${list:-（沒有可更新的項目）}"
   done
 
   if [ -n "$LOG_SKIPPED" ]; then
@@ -905,6 +993,8 @@ $s
   info ""
   if [ "$DRY_RUN" = 1 ]; then
     info "如要執行，請拿掉 --dry-run 再跑一次"
+  elif [ "$MODE" = update ]; then
+    info "下一步：開新對話，新版規則與 Skills 就會生效"
   else
     info "下一步：開新對話，在專案中輸入 /init-project（Codex 請輸入 \$init-project）"
   fi
@@ -918,13 +1008,19 @@ install_files() {
   else
     info "寫入檔案："
   fi
-  manifest_begin
+  # 更新模式的 manifest 已有完整紀錄，只在最後改版號
+  [ "$MODE" = update ] || manifest_begin
   for t in $SELECTED_TOOLS; do
     write_rule_block "$t"
     for s in $SELECTED_SKILLS; do
-      install_skill "$t" "$s"
+      if [ "$MODE" = update ]; then
+        update_skill "$t" "$s"
+      else
+        install_skill "$t" "$s"
+      fi
     done
   done
+  [ "$MODE" != update ] || manifest_set_version
   print_summary
 }
 
@@ -973,19 +1069,23 @@ main() {
   fi
 
   case "$MODE" in
-    update | uninstall)
+    uninstall)
       die "--$MODE 尚未實作，請先使用一般安裝。"
       ;;
+    update)
+      load_manifest
+      ;;
+    *)
+      detect_tools
+      # 互動選單本身會列出偵測狀態，其他情況才另外印
+      if [ "$INTERACTIVE" != 1 ] || [ -n "$OPT_TOOLS" ] || { [ -z "$DETECTED_TOOLS" ] && [ "$FORCE" != 1 ]; }; then
+        print_detection
+        info ""
+      fi
+      select_tools
+      select_skills
+      ;;
   esac
-
-  detect_tools
-  # 互動選單本身會列出偵測狀態，其他情況才另外印
-  if [ "$INTERACTIVE" != 1 ] || [ -n "$OPT_TOOLS" ] || { [ -z "$DETECTED_TOOLS" ] && [ "$FORCE" != 1 ]; }; then
-    print_detection
-    info ""
-  fi
-  select_tools
-  select_skills
   print_selection
   info ""
 
