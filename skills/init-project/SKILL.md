@@ -12,6 +12,12 @@ Talk to the user in Traditional Chinese (Taiwan). Write the rule file content in
 Target rule file: `{{RULE_FILE}}` at the repo root. Local supplement file: `{{LOCAL_FILE}}`.
 Never read or print `.env*`, secret/credential files, or env vars.
 
+## Step 0: Empty project check
+
+- List the repo root. Ignore `.git/`, `README*`, `LICENSE*`, `.gitignore`, `SPEC.md`, `docs/`, and AI rule files.
+- If nothing else remains (no project config and no source files), stop: write nothing, change no exclude file.
+- Tell the user in Traditional Chinese: there is nothing to detect commands from yet; scaffold the project first (follow `SPEC.md` if it exists, or run `/mvp-spec` first if they want a plan), then run `/init-project` again.
+
 ## Step 1: Scan
 
 - Read project config only (e.g. `package.json`, lockfiles, `tsconfig.json`, `pyproject.toml`, `go.mod`, `Makefile`, CI config) and list top-level directories.
