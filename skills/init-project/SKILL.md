@@ -16,7 +16,7 @@ Never read or print `.env*`, secret/credential files, or env vars.
 
 - List the repo root. Ignore `.git/`, `README*`, `LICENSE*`, `.gitignore`, `SPEC.md`, `docs/`, and AI rule files.
 - If nothing else remains (no project config and no source files), stop: write nothing, change no exclude file.
-- Tell the user in Traditional Chinese: there is nothing to detect commands from yet; scaffold the project first (follow `SPEC.md` if it exists, or run `/mvp-spec` first if they want a plan), then run `/init-project` again.
+- Tell the user in Traditional Chinese: there is nothing to detect commands from yet; create the 初始專案 first (`/mvp-spec` writes `SPEC.md` and creates it), then run `/init-project` again.
 
 ## Step 1: Scan
 

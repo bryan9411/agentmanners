@@ -398,7 +398,7 @@ skill_desc() {
   case "$1" in
     locate) echo "先搜 CodeGraph 或關鍵字，只列路徑不改碼" ;;
     quick-fix) echo "貼報錯極速定位根因並最小修復" ;;
-    mvp-spec) echo "新專案 50 行 MVP 藍圖與分階段施工清單" ;;
+    mvp-spec) echo "新專案 MVP 藍圖，並建好初始專案" ;;
     *) echo "" ;;
   esac
 }

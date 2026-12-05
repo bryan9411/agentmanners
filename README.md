@@ -46,7 +46,7 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/ai-workflow/main/setup.sh
 
 ## 每日使用流程
 
-1. **取得起點**：已知檔案直接 `@檔名`；不知道在哪用 `/locate <線索>`；全新專案先 `/mvp-spec` 產出 `SPEC.md`，再請 AI 依 `@SPEC.md` 的技術棧建好專案殼。專案第一次用先跑 `/init-project`（空資料夾會被擋下，要先有專案殼）。
+1. **取得起點**：已知檔案直接 `@檔名`；不知道在哪用 `/locate <線索>`；全新專案在空資料夾跑 `/mvp-spec`，回答問題後會產出 `SPEC.md` 並建好初始專案（官方範本加上 lint、typecheck、test，不做任何功能）。專案第一次用先跑 `/init-project`（空資料夾會被擋下，要先有初始專案）。
 2. **對齊**：改錯能 `git revert` 而且驗證抓得到，AI 就直接做；會影響別人的介面、正式資料、系統體質，或需要業務取捨，AI 會先給 5 行內的計畫等你回 `OK`。
 3. **實作**：AI 寫完會跑 lint／typecheck／相關測試，5 行內回報。測試失敗時用 `/quick-fix` 貼報錯。
 4. **驗收**：必要時開新對話跑 `/diff-review`，然後 `git commit`，**立刻開新對話**重置上下文（這是最省 Token 的一步）。
@@ -57,7 +57,7 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/ai-workflow/main/setup.sh
 | `/diff-review` | Commit 前只讀 diff，檢查資安、邊界條件、前後端契約 | `/diff-review` |
 | `/locate` | 在陌生專案中定位，只輸出最多 5 個「路徑:行號」，不改程式碼 | `/locate 結帳按鈕沒反應` |
 | `/quick-fix` | 貼上最後約 10 行報錯，指出根因並做最小修復 | `/quick-fix TypeError: ...` |
-| `/mvp-spec` | 先問幾個關鍵問題，再產出 50 行內的 `SPEC.md` | `/mvp-spec 團購記帳網站，Next.js + Supabase` |
+| `/mvp-spec` | 先問幾個關鍵問題，再產出 50 行內的 `SPEC.md`；空資料夾還會建好初始專案 | `/mvp-spec 團購記帳網站，Next.js + Supabase` |
 
 > Codex 請把 `/` 換成 `$`，例如 `$init-project`。
 
