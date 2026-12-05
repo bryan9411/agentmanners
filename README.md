@@ -46,7 +46,7 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/ai-workflow/main/setup.sh
 
 ## 每日使用流程
 
-1. **取得起點**：已知檔案直接 `@檔名`；不知道在哪用 `/locate <線索>`；全新專案先建好專案殼再 `/mvp-spec`。專案第一次用先跑 `/init-project`。
+1. **取得起點**：已知檔案直接 `@檔名`；不知道在哪用 `/locate <線索>`；全新專案先 `/mvp-spec` 產出 `SPEC.md`，再請 AI 依 `@SPEC.md` 的技術棧建好專案殼。專案第一次用先跑 `/init-project`（空資料夾會被擋下，要先有專案殼）。
 2. **對齊**：改錯能 `git revert` 而且驗證抓得到，AI 就直接做；會影響別人的介面、正式資料、系統體質，或需要業務取捨，AI 會先給 5 行內的計畫等你回 `OK`。
 3. **實作**：AI 寫完會跑 lint／typecheck／相關測試，5 行內回報。測試失敗時用 `/quick-fix` 貼報錯。
 4. **驗收**：必要時開新對話跑 `/diff-review`，然後 `git commit`，**立刻開新對話**重置上下文（這是最省 Token 的一步）。
