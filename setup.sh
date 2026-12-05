@@ -96,7 +96,7 @@ log_action() {
 guard_path() {
   local p=$1
   case "$p" in
-    "" | "/" | "$HOME" | "$HOME/") die "內部錯誤：拒絕操作危險路徑「$p」，請回報此問題。" ;;
+    "" | "/" | "$HOME" | "$HOME/") die "內部錯誤：拒絕操作危險路徑「${p}」，請回報此問題。" ;;
   esac
 }
 
@@ -581,7 +581,7 @@ tool_menu_text() {
     esac
     resolve_choices "$reply" "$ALL_TOOLS" 1
     if [ -n "$INVALID_CHOICES" ] || [ -z "$CHOICES" ]; then
-      warn "看不懂「$reply」，請輸入 1 到 3 的編號，例如：1 3"
+      warn "看不懂「${reply}」，請輸入 1 到 3 的編號，例如：1 3"
       continue
     fi
     SELECTED_TOOLS=$CHOICES
@@ -600,7 +600,7 @@ select_tools() {
 
   if [ -n "$OPT_TOOLS" ]; then
     resolve_choices "$OPT_TOOLS" "$ALL_TOOLS" 0
-    [ -z "$INVALID_CHOICES" ] || die "--tools 有不認得的工具：$INVALID_CHOICES。可用的有：claude、antigravity、codex。"
+    [ -z "$INVALID_CHOICES" ] || die "--tools 有不認得的工具：${INVALID_CHOICES}。可用的有：claude、antigravity、codex。"
     [ -n "$CHOICES" ] || die "--tools 沒有指定任何工具。可用的有：claude、antigravity、codex。"
     SELECTED_TOOLS=$CHOICES
   elif [ "$INTERACTIVE" = 1 ]; then
@@ -656,7 +656,7 @@ skills_menu_text() {
     esac
     resolve_choices "$reply" "$OPTIONAL_SKILLS" 1
     if [ -n "$INVALID_CHOICES" ] || [ -z "$CHOICES" ]; then
-      warn "看不懂「$reply」，請輸入 1 到 3 的編號，例如：1 2"
+      warn "看不懂「${reply}」，請輸入 1 到 3 的編號，例如：1 2"
       continue
     fi
     info ""
@@ -668,7 +668,7 @@ select_skills() {
   local all="$REQUIRED_SKILLS $OPTIONAL_SKILLS"
   if [ -n "$OPT_SKILLS" ]; then
     resolve_choices "$OPT_SKILLS" "$all" 0
-    [ -z "$INVALID_CHOICES" ] || die "--skills 有不認得的 Skill：$INVALID_CHOICES。可用的有：locate、quick-fix、mvp-spec。"
+    [ -z "$INVALID_CHOICES" ] || die "--skills 有不認得的 Skill：${INVALID_CHOICES}。可用的有：locate、quick-fix、mvp-spec。"
   elif [ "$INTERACTIVE" = 1 ]; then
     skills_menu
   else
@@ -681,8 +681,8 @@ select_skills() {
 
 print_selection() {
   local t s tools="" skills=""
-  for t in $SELECTED_TOOLS; do tools="${tools:+$tools、}$(tool_label "$t")"; done
-  for s in $SELECTED_SKILLS; do skills="${skills:+$skills、}/$s"; done
+  for t in $SELECTED_TOOLS; do tools="${tools:+${tools}、}$(tool_label "$t")"; done
+  for s in $SELECTED_SKILLS; do skills="${skills:+${skills}、}/$s"; done
   if [ "$MODE" = update ]; then
     info "更新內容（沿用上次的選擇）："
     info "  版本：$OLD_VERSION → $VERSION"
@@ -759,7 +759,7 @@ render_template() {
       print line
     }
   ' "$src" >"$out"; then
-    die "內部錯誤：無法渲染 $src（$(tool_label "$tool")），請回報此問題。"
+    die "內部錯誤：無法渲染 ${src}（$(tool_label "$tool")），請回報此問題。"
   fi
   if grep -q '{{' "$out"; then
     die "內部錯誤：$(basename "$src") 渲染後仍有未替換的模板變數（$(tool_label "$tool")），請回報此問題。"
@@ -778,7 +778,7 @@ stage_files() {
   if [ -n "${WORKFLOW_LOCAL_DIR:-}" ]; then
     info "從本機讀取檔案：$(pretty_path "$WORKFLOW_LOCAL_DIR")"
   else
-    info "下載檔案（$VERSION）…"
+    info "下載檔案（${VERSION}）…"
   fi
   fetch_file "global-rules.en.md"
   for s in $SELECTED_SKILLS; do
@@ -901,7 +901,7 @@ write_rule_block() {
       merge_rule_block "$file" "$(rendered_rule "$tool")" replace "$eol" >"$merged"
       note="（替換 WORKFLOW 區塊，其他內容不變）"
       ;;
-    *) die "內部錯誤：$(pretty_path "$file") 狀態為「$state」，請回報此問題。" ;;
+    *) die "內部錯誤：$(pretty_path "$file") 狀態為「${state}」，請回報此問題。" ;;
   esac
 
   fs_write "$file" "$note" <"$merged"
@@ -971,7 +971,7 @@ manifest_set_version() {
   awk -v v="$VERSION" '!done && index($0, "version=") == 1 { print "version=" v; done = 1; next } { print }
     END { if (!done) print "version=" v }' \
     "$MANIFEST_FILE" >"$TMP_DIR/manifest.new"
-  fs_write "$MANIFEST_FILE" "（版本 $OLD_VERSION → $VERSION）" <"$TMP_DIR/manifest.new"
+  fs_write "$MANIFEST_FILE" "（版本 $OLD_VERSION → ${VERSION}）" <"$TMP_DIR/manifest.new"
 }
 
 # ---------------------------------------------------------------------------
@@ -1044,7 +1044,7 @@ install_skill() {
       # 備份放在 Skills 目錄外，避免備份裡的 SKILL.md 被當成重複的 Skill 載入
       backup="$CONFIG_DIR/backup/$tool/$name"
       if [ -e "$backup" ] || [ -L "$backup" ]; then
-        warn "備份位置 $(pretty_path "$backup")/ 已存在，為了不覆蓋舊備份，跳過 /$name（$(tool_label "$tool")）。"
+        warn "備份位置 $(pretty_path "$backup")/ 已存在，為了不覆蓋舊備份，跳過 /${name}（$(tool_label "$tool")）。"
         log_skipped "$tool" "$name" "備份位置已有舊備份，未覆蓋；請先處理 $(pretty_path "$backup")/ 再重新執行"
         return 0
       fi
@@ -1122,7 +1122,7 @@ $skipped
         *"
 $s
 "*) ;;
-        *) list="${list:+$list、}/$s" ;;
+        *) list="${list:+${list}、}/$s" ;;
       esac
     done
     info "  $(tool_label "$t")：${list:-（沒有可更新的項目）}"
@@ -1133,7 +1133,7 @@ $s
     info "跳過的 Skills："
     printf '%s' "$LOG_SKIPPED" | while IFS='|' read -r t s reason; do
       [ -n "$t" ] || continue
-      info "  ⏭️  /$s（$(tool_label "$t")）：$reason"
+      info "  ⏭️  /${s}（$(tool_label "$t")）：$reason"
     done
   fi
 
@@ -1142,7 +1142,7 @@ $s
     info "原有的同名 Skills 已備份到："
     printf '%s' "$LOG_BACKUPS" | while IFS='|' read -r t s path; do
       [ -n "$t" ] || continue
-      info "  📦 /$s（$(tool_label "$t")）→ $(pretty_path "$path")/"
+      info "  📦 /${s}（$(tool_label "$t")）→ $(pretty_path "$path")/"
     done
   fi
 
@@ -1471,7 +1471,7 @@ print_uninstall_summary() {
     info "保留的 Skills："
     while IFS='|' read -r t s reason; do
       [ -n "$t" ] || continue
-      info "  ⏭️  /$s（$(tool_label "$t")）：$reason"
+      info "  ⏭️  /${s}（$(tool_label "$t")）：$reason"
     done <<EOF
 $LOG_SKIPPED
 EOF
