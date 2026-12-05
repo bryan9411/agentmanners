@@ -26,6 +26,10 @@ DETECTED_TOOLS=""
 SELECTED_TOOLS=""
 SELECTED_SKILLS=""    # 含必裝的 init-project、diff-review
 
+# 階段 1 暫存區（trap 於結束時清除）
+TMP_DIR=""
+RENDER_DIR=""
+
 # ---------------------------------------------------------------------------
 # 訊息
 # ---------------------------------------------------------------------------
@@ -456,6 +460,109 @@ print_selection() {
 }
 
 # ---------------------------------------------------------------------------
+# 階段 1：下載到暫存區並渲染模板（全部成功前不碰目標目錄）
+# 暫存區不屬於安裝目標，直接用 mkdir/cp/rm，不經 fs_*（--dry-run 也要能下載與渲染）
+# ---------------------------------------------------------------------------
+
+cleanup_tmp() {
+  if [ -n "$TMP_DIR" ] && [ -d "$TMP_DIR" ]; then
+    rm -rf "$TMP_DIR"
+  fi
+}
+
+make_tmp_dir() {
+  TMP_DIR=$(mktemp -d 2>/dev/null || mktemp -d -t my-ai-workflow) ||
+    die "無法建立暫存資料夾，請確認 \$TMPDIR 可寫入後重試。"
+  # 成功、失敗都會觸發 EXIT；Ctrl+C／終止時先轉成 exit，讓 EXIT 統一清理
+  trap cleanup_tmp EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+}
+
+# fetch_file <repo 內相對路徑>：存到 $TMP_DIR/src/<相對路徑>
+fetch_file() {
+  local rel=$1 dest="$TMP_DIR/src/$1" src
+  mkdir -p "$(dirname "$dest")"
+  if [ -n "${WORKFLOW_LOCAL_DIR:-}" ]; then
+    src="$WORKFLOW_LOCAL_DIR/$rel"
+    cp "$src" "$dest" 2>/dev/null || true
+  else
+    has_cmd curl || die "找不到 curl，請先安裝 curl 後重試。"
+    src="$REPO_RAW_BASE/$VERSION/$rel"
+    curl -fsSL "$src" -o "$dest" 2>/dev/null || true
+  fi
+  if [ ! -s "$dest" ]; then
+    printf '❌ 下載失敗：%s\n   來源：%s\n' "$rel" "$src" >&2
+    die "尚未修改任何檔案。請確認網路連線（或 WORKFLOW_LOCAL_DIR 路徑）後重新執行。"
+  fi
+}
+
+# render_template <來源> <工具> <輸出>
+# {{RULE_FILE}}、{{LOCAL_FILE}} 就地替換；{{LOCAL_RULE_LINE}} 所在行整行換成規則行，值為空則刪除該行
+render_template() {
+  local src=$1 tool=$2 out=$3 rule_name local_file local_line
+  rule_name=$(tool_rule_name "$tool")
+  local_file=$(tool_local_file "$tool")
+  local_line=$(tool_local_rule_line "$tool")
+  mkdir -p "$(dirname "$out")"
+  # 用 index/substr 取代 gsub，避免替換值中的 & 或 \ 被當成特殊字元
+  if ! awk -v rule="$rule_name" -v lfile="$local_file" -v lline="$local_line" '
+    function repl(s, from, to,    i, res) {
+      res = ""
+      while ((i = index(s, from)) > 0) {
+        res = res substr(s, 1, i - 1) to
+        s = substr(s, i + length(from))
+      }
+      return res s
+    }
+    index($0, "{{LOCAL_RULE_LINE}}") > 0 {
+      if (lline != "") print lline
+      next
+    }
+    {
+      line = repl($0, "{{RULE_FILE}}", rule)
+      line = repl(line, "{{LOCAL_FILE}}", lfile)
+      print line
+    }
+  ' "$src" >"$out"; then
+    die "內部錯誤：無法渲染 $src（$(tool_label "$tool")），請回報此問題。"
+  fi
+  if grep -q '{{' "$out"; then
+    die "內部錯誤：$(basename "$src") 渲染後仍有未替換的模板變數（$(tool_label "$tool")），請回報此問題。"
+  fi
+}
+
+# 渲染結果位置：$RENDER_DIR/<工具>/global-rules.md、$RENDER_DIR/<工具>/skills/<name>/SKILL.md
+rendered_rule() { printf '%s' "$RENDER_DIR/$1/global-rules.md"; }
+rendered_skill() { printf '%s' "$RENDER_DIR/$1/skills/$2/SKILL.md"; }
+
+stage_files() {
+  local s t count=0
+  make_tmp_dir
+  RENDER_DIR="$TMP_DIR/rendered"
+
+  if [ -n "${WORKFLOW_LOCAL_DIR:-}" ]; then
+    info "從本機讀取檔案：$(pretty_path "$WORKFLOW_LOCAL_DIR")"
+  else
+    info "下載檔案（$VERSION）…"
+  fi
+  fetch_file "global-rules.en.md"
+  for s in $SELECTED_SKILLS; do
+    fetch_file "skills/$s/SKILL.md"
+  done
+
+  for t in $SELECTED_TOOLS; do
+    render_template "$TMP_DIR/src/global-rules.en.md" "$t" "$(rendered_rule "$t")"
+    count=$((count + 1))
+    for s in $SELECTED_SKILLS; do
+      render_template "$TMP_DIR/src/skills/$s/SKILL.md" "$t" "$(rendered_skill "$t" "$s")"
+      count=$((count + 1))
+    done
+  done
+  info "✅ 已準備 $count 個檔案。"
+}
+
+# ---------------------------------------------------------------------------
 # 參數解析
 # ---------------------------------------------------------------------------
 
@@ -510,6 +617,10 @@ main() {
   select_tools
   select_skills
   print_selection
+  info ""
+
+  # 階段 1：全部下載並渲染成功，才進入階段 2 寫入（3-1-04 起實作）
+  stage_files
 }
 
 if [ "${WORKFLOW_SOURCE_ONLY:-}" != 1 ]; then
