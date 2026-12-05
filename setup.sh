@@ -661,7 +661,8 @@ write_rule_block() {
   state=$(marker_state "$file")
   merged="$TMP_DIR/merged-$tool.md"
 
-  if [ -e "$file" ] && [ ! -e "$file.bak.orig" ]; then
+  # 只備份還沒有 WORKFLOW 區塊的原檔；已有區塊代表是本工作流寫過的，不算原始內容
+  if [ "$state" = append ] && [ ! -e "$file.bak.orig" ]; then
     fs_copy "$file" "$file.bak.orig" "[備份]"
   fi
 
@@ -716,14 +717,143 @@ manifest_add() {
   printf '%s\n' "$line" | fs_append "$MANIFEST_FILE"
 }
 
+# ---------------------------------------------------------------------------
+# 階段 2：Skills 安裝與撞名檢查
+# ---------------------------------------------------------------------------
+
+# skill_state <Skill 資料夾>：印出 none（不存在）、ours（本工作流舊版）、foreign（別人的同名 Skill）
+skill_state() {
+  local dir=$1
+  if [ ! -e "$dir" ] && [ ! -L "$dir" ]; then
+    echo none
+  elif [ -f "$dir/SKILL.md" ] && grep -Eq 'installed-by:[[:space:]]*my-ai-workflow' "$dir/SKILL.md" 2>/dev/null; then
+    echo ours
+  else
+    echo foreign
+  fi
+}
+
+# 摘要紀錄（一行一筆，欄位以 | 分隔）
+LOG_SKIPPED=""   # <工具>|<name>|<原因>
+LOG_BACKUPS=""   # <工具>|<name>|<備份路徑>
+
+log_skipped() { LOG_SKIPPED="$LOG_SKIPPED$1|$2|$3
+"; }
+
+# Codex 不認得 disable-model-invocation，改用這份設定禁止自行叫用（repo 內不放此檔）
+write_codex_policy() {
+  printf '%s\n' "policy:" "  allow_implicit_invocation: false" | fs_write "$1/agents/openai.yaml"
+}
+
+# ask_collision <工具> <name> <Skill 資料夾>：回傳 0 表示覆蓋，1 表示跳過
+ask_collision() {
+  local tool=$1 name=$2 dir=$3 reply
+  if [ "$INTERACTIVE" != 1 ]; then
+    log_skipped "$tool" "$name" "已有同名 Skill（非本工作流安裝），非互動模式自動跳過"
+    return 1
+  fi
+  info ""
+  warn "$(pretty_path "$dir")/ 已有同名 Skill，而且不是本工作流安裝的。"
+  while :; do
+    reply=$(ask "  [s] 跳過（預設）／[o] 覆蓋（原資料夾會先備份）：" "s")
+    case "$reply" in
+      s | S)
+        log_skipped "$tool" "$name" "已有同名 Skill（非本工作流安裝），你選擇跳過"
+        return 1
+        ;;
+      o | O) return 0 ;;
+      *) warn "請輸入 s 或 o。" ;;
+    esac
+  done
+}
+
+install_skill() {
+  local tool=$1 name=$2 dir backup
+  dir="$(tool_skills_dir "$tool")/$name"
+
+  case "$(skill_state "$dir")" in
+    foreign)
+      ask_collision "$tool" "$name" "$dir" || return 0
+      # 備份放在 Skills 目錄外，避免備份裡的 SKILL.md 被當成重複的 Skill 載入
+      backup="$CONFIG_DIR/backup/$tool/$name"
+      if [ -e "$backup" ] || [ -L "$backup" ]; then
+        warn "備份位置 $(pretty_path "$backup")/ 已存在，為了不覆蓋舊備份，跳過 /$name（$(tool_label "$tool")）。"
+        log_skipped "$tool" "$name" "備份位置已有舊備份，未覆蓋；請先處理 $(pretty_path "$backup")/ 再重新執行"
+        return 0
+      fi
+      fs_move "$dir" "$backup"
+      manifest_add "backup|$tool|$name|$backup"
+      LOG_BACKUPS="$LOG_BACKUPS$tool|$name|$backup
+"
+      ;;
+  esac
+
+  fs_write "$dir/SKILL.md" <"$(rendered_skill "$tool" "$name")"
+  manifest_add "skill|$tool|$dir"
+  if [ "$tool" = codex ]; then
+    write_codex_policy "$dir"
+  fi
+}
+
+# 列出某工具在摘要紀錄中的項目：skill_names_for <紀錄> <工具>
+skill_names_for() {
+  printf '%s' "$1" | awk -F'|' -v t="$2" '$1 == t { print $2 }'
+}
+
+print_summary() {
+  local t s list skipped
+  info ""
+  info "✅ 安裝完成"
+  for t in $SELECTED_TOOLS; do
+    skipped=$(skill_names_for "$LOG_SKIPPED" "$t")
+    list="全域規則"
+    for s in $SELECTED_SKILLS; do
+      case "
+$skipped
+" in
+        *"
+$s
+"*) ;;
+        *) list="$list、/$s" ;;
+      esac
+    done
+    info "  $(tool_label "$t")：$list"
+  done
+
+  if [ -n "$LOG_SKIPPED" ]; then
+    info ""
+    info "跳過的 Skills："
+    printf '%s' "$LOG_SKIPPED" | while IFS='|' read -r t s reason; do
+      [ -n "$t" ] || continue
+      info "  ⏭️  /$s（$(tool_label "$t")）：$reason"
+    done
+  fi
+
+  if [ -n "$LOG_BACKUPS" ]; then
+    info ""
+    info "原有的同名 Skills 已備份到："
+    printf '%s' "$LOG_BACKUPS" | while IFS='|' read -r t s path; do
+      [ -n "$t" ] || continue
+      info "  📦 /$s（$(tool_label "$t")）→ $(pretty_path "$path")/"
+    done
+  fi
+
+  info ""
+  info "下一步：開新對話，在專案中輸入 /init-project（Codex 請輸入 \$init-project）"
+}
+
 install_files() {
-  local t
+  local t s
   check_rule_files
   info "寫入檔案："
   manifest_begin
   for t in $SELECTED_TOOLS; do
     write_rule_block "$t"
+    for s in $SELECTED_SKILLS; do
+      install_skill "$t" "$s"
+    done
   done
+  print_summary
 }
 
 # ---------------------------------------------------------------------------
