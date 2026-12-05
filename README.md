@@ -20,17 +20,17 @@
 建議先預演，看清楚會寫入哪些檔案，再正式安裝：
 
 ```bash
-curl -fsSL <URL> | bash -s -- --dry-run
+curl -fsSL https://raw.githubusercontent.com/bryan9411/ai-workflow/main/setup.sh | bash -s -- --dry-run
 ```
 
 ```bash
-curl -fsSL <URL> | bash
+curl -fsSL https://raw.githubusercontent.com/bryan9411/ai-workflow/main/setup.sh | bash
 ```
 
 安裝時會出現選單：用方向鍵移動、空白鍵勾選、Enter 確認，選擇要安裝的工具與選用 Skills。不想看選單可以直接指定：
 
 ```bash
-curl -fsSL <URL> | bash -s -- --yes --tools=claude,codex --skills=locate,quick-fix
+curl -fsSL https://raw.githubusercontent.com/bryan9411/ai-workflow/main/setup.sh | bash -s -- --yes --tools=claude,codex --skills=locate,quick-fix
 ```
 
 ### 安全試跑
@@ -38,7 +38,7 @@ curl -fsSL <URL> | bash -s -- --yes --tools=claude,codex --skills=locate,quick-f
 想完全不碰真正的家目錄，可以把 `HOME` 指到暫存資料夾，所有寫入都會落在那裡：
 
 ```bash
-curl -fsSL <URL> | HOME=$(mktemp -d) bash
+curl -fsSL https://raw.githubusercontent.com/bryan9411/ai-workflow/main/setup.sh | HOME=$(mktemp -d) bash
 ```
 
 已經下載 `setup.sh` 的話：
@@ -65,7 +65,7 @@ HOME=$(mktemp -d) bash setup.sh
 ## 更新
 
 ```bash
-curl -fsSL <URL> | bash -s -- --update
+curl -fsSL https://raw.githubusercontent.com/bryan9411/ai-workflow/main/setup.sh | bash -s -- --update
 ```
 
 - 依照上次安裝的紀錄（`~/.config/my-ai-workflow/manifest`），只更新當初裝過的工具與 Skills。
@@ -75,11 +75,11 @@ curl -fsSL <URL> | bash -s -- --update
 ## 移除
 
 ```bash
-curl -fsSL <URL> | bash -s -- --uninstall --dry-run
+curl -fsSL https://raw.githubusercontent.com/bryan9411/ai-workflow/main/setup.sh | bash -s -- --uninstall --dry-run
 ```
 
 ```bash
-curl -fsSL <URL> | bash -s -- --uninstall
+curl -fsSL https://raw.githubusercontent.com/bryan9411/ai-workflow/main/setup.sh | bash -s -- --uninstall
 ```
 
 - 從規則檔拿掉 WORKFLOW 區塊，其他內容不變；檔案原本不存在的話直接刪除。

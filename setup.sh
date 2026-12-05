@@ -4,8 +4,8 @@
 # 避免 `curl | bash` 下載中斷時只執行到一半。
 set -euo pipefail
 
-VERSION="v0.0.0-dev"
-REPO_RAW_BASE="https://raw.githubusercontent.com/OWNER/my-ai-workflow"
+VERSION="v1.0.0"
+REPO_RAW_BASE="https://raw.githubusercontent.com/bryan9411/ai-workflow"
 CONFIG_DIR="$HOME/.config/my-ai-workflow"
 MANIFEST_FILE="$CONFIG_DIR/manifest"
 MARK_START="<!-- WORKFLOW_START -->"
@@ -65,7 +65,7 @@ my-ai-workflow 安裝程式 $VERSION
 
 用法：
   bash setup.sh [選項]
-  curl -fsSL <網址>/setup.sh | bash -s -- [選項]
+  curl -fsSL https://raw.githubusercontent.com/bryan9411/ai-workflow/main/setup.sh | bash -s -- [選項]
 
 選項：
   --update          沿用上次的選擇，更新到這個版本
