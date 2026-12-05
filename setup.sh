@@ -7,6 +7,9 @@ set -euo pipefail
 VERSION="v0.0.0-dev"
 REPO_RAW_BASE="https://raw.githubusercontent.com/OWNER/my-ai-workflow"
 CONFIG_DIR="$HOME/.config/my-ai-workflow"
+MANIFEST_FILE="$CONFIG_DIR/manifest"
+MARK_START="<!-- WORKFLOW_START -->"
+MARK_END="<!-- WORKFLOW_END -->"
 
 ALL_TOOLS="claude antigravity codex"
 REQUIRED_SKILLS="init-project diff-review"
@@ -80,9 +83,10 @@ EOF
 # 檔案系統共用函式：所有寫檔、建目錄、刪檔都必須經過這裡（供 --dry-run 攔截）
 # ---------------------------------------------------------------------------
 
+# log_action <標籤> <路徑> [附註]
 log_action() {
-  local label=$1 target=$2
-  printf '  %s %s\n' "$label" "$(pretty_path "$target")"
+  local label=$1 target=$2 note=${3:-}
+  printf '  %s %s%s\n' "$label" "$(pretty_path "$target")" "$note"
 }
 
 # 拒絕對空路徑、根目錄、家目錄做破壞性操作
@@ -100,22 +104,39 @@ fs_mkdir() {
   mkdir -p "$dir"
 }
 
-# 從 stdin 讀內容寫入檔案：先寫同目錄暫存檔再 mv，避免寫到一半留下殘檔
+# fs_write <目的> [附註]：從 stdin 讀內容寫入檔案。
+# 先寫同目錄暫存檔再 mv，避免寫到一半留下殘檔；目的是 symlink 時改為寫穿連結，不把連結換成一般檔
 fs_write() {
-  local dest=$1 tmp
+  local dest=$1 note=${2:-} tmp
   guard_path "$dest"
   fs_mkdir "$(dirname "$dest")"
   if [ -e "$dest" ]; then
-    log_action "[修改]" "$dest"
+    log_action "[修改]" "$dest" "$note"
   else
-    log_action "[新增]" "$dest"
+    log_action "[新增]" "$dest" "$note"
   fi
   tmp="$dest.tmp.$$"
   if ! cat >"$tmp"; then
     rm -f "$tmp"
     die "無法寫入 $(pretty_path "$dest")，請確認權限與磁碟空間後重試。"
   fi
-  mv -f "$tmp" "$dest"
+  if [ -L "$dest" ]; then
+    if ! cat "$tmp" >"$dest"; then
+      rm -f "$tmp"
+      die "無法寫入 $(pretty_path "$dest")，請確認權限與磁碟空間後重試。"
+    fi
+    rm -f "$tmp"
+  else
+    mv -f "$tmp" "$dest"
+  fi
+}
+
+# fs_append <目的>：把 stdin 追加到檔案尾端（manifest 逐筆紀錄用，不另外印動作）
+fs_append() {
+  local dest=$1
+  guard_path "$dest"
+  fs_mkdir "$(dirname "$dest")"
+  cat >>"$dest" || die "無法寫入 $(pretty_path "$dest")，請確認權限與磁碟空間後重試。"
 }
 
 # fs_copy <來源> <目的> [標籤]：標籤預設依目的是否存在用 [新增]／[修改]，備份時傳 [備份]
@@ -563,6 +584,149 @@ stage_files() {
 }
 
 # ---------------------------------------------------------------------------
+# 階段 2：全域規則 WORKFLOW 區塊與 manifest
+# ---------------------------------------------------------------------------
+
+# marker_state <規則檔>：印出 new（檔案不存在）、append（沒有標記）、replace（一組標記）、
+# corrupt（其他狀況，含標記沒有獨佔一行）、unreadable（讀不到）
+marker_state() {
+  local file=$1
+  if [ ! -e "$file" ]; then
+    echo new
+    return 0
+  fi
+  awk -v s="$MARK_START" -v e="$MARK_END" '
+    function trim(x) { gsub(/^[ \t\r]+|[ \t\r]+$/, "", x); return x }
+    index($0, s) > 0 { ns++; if (trim($0) != s) bad = 1; if (!sl) sl = NR }
+    index($0, e) > 0 { ne++; if (trim($0) != e) bad = 1; if (!el) el = NR }
+    END {
+      if (bad) print "corrupt"
+      else if (ns == 0 && ne == 0) print "append"
+      else if (ns == 1 && ne == 1 && sl < el) print "replace"
+      else print "corrupt"
+    }
+  ' "$file" 2>/dev/null || echo unreadable
+}
+
+# 寫入前先檢查所有選定工具的規則檔；任何一個有問題就在寫入任何東西之前中止
+check_rule_files() {
+  local t file state bad=0
+  for t in $SELECTED_TOOLS; do
+    file=$(tool_rule_file "$t")
+    state=$(marker_state "$file")
+    case "$state" in
+      corrupt)
+        printf '❌ WORKFLOW 標記損毀：%s\n' "$(pretty_path "$file")" >&2
+        bad=1
+        ;;
+      unreadable)
+        printf '❌ 無法讀取：%s\n' "$(pretty_path "$file")" >&2
+        bad=1
+        ;;
+    esac
+  done
+  if [ "$bad" = 1 ]; then
+    printf '   %s\n' "請手動修復上面的檔案：$MARK_START 與 $MARK_END 必須各只有一行、各自獨佔一行且 START 在前（或兩行都刪掉），並確認檔案可讀取。" >&2
+    die "尚未修改任何檔案，修復後請重新執行。"
+  fi
+}
+
+# merge_rule_block <原檔或 /dev/null> <渲染後的區塊> <模式 append|replace> <保留結尾換行 0|1>
+# append：原內容後空一行再接區塊；replace：只換標記之間（含標記），其他內容原樣輸出
+merge_rule_block() {
+  awk -v rfile="$2" -v mode="$3" -v eol="$4" -v s="$MARK_START" -v e="$MARK_END" '
+    function emit(x) { printf "%s%s", sep, x; sep = "\n" }
+    function emit_block(   l) {
+      while ((getline l < rfile) > 0) emit(l)
+      close(rfile)
+    }
+    mode == "replace" && !done && index($0, s) > 0 { emit_block(); skip = 1; done = 1; next }
+    skip { if (index($0, e) > 0) skip = 0; next }
+    { emit($0); last = $0 }
+    END {
+      if (mode == "append") {
+        t = last
+        gsub(/[ \t\r]/, "", t)
+        if (NR > 0 && t != "") emit("")
+        emit_block()
+      }
+      if (sep != "" && eol == 1) printf "\n"
+    }
+  ' "$1"
+}
+
+write_rule_block() {
+  local tool=$1 file state merged eol=1 note
+  file=$(tool_rule_file "$tool")
+  state=$(marker_state "$file")
+  merged="$TMP_DIR/merged-$tool.md"
+
+  if [ -e "$file" ] && [ ! -e "$file.bak.orig" ]; then
+    fs_copy "$file" "$file.bak.orig" "[備份]"
+  fi
+
+  case "$state" in
+    new)
+      merge_rule_block /dev/null "$(rendered_rule "$tool")" append 1 >"$merged"
+      note=""
+      ;;
+    append)
+      merge_rule_block "$file" "$(rendered_rule "$tool")" append 1 >"$merged"
+      note="（附加 WORKFLOW 區塊）"
+      ;;
+    replace)
+      # 原檔結尾沒有換行就維持沒有
+      [ -z "$(tail -c 1 "$file")" ] || eol=0
+      merge_rule_block "$file" "$(rendered_rule "$tool")" replace "$eol" >"$merged"
+      note="（替換 WORKFLOW 區塊，其他內容不變）"
+      ;;
+    *) die "內部錯誤：$(pretty_path "$file") 狀態為「$state」，請回報此問題。" ;;
+  esac
+
+  fs_write "$file" "$note" <"$merged"
+  manifest_add "rule|$tool|$file"
+}
+
+# 階段 2 開始時寫 manifest header；已有 manifest 時 tools、skills 取聯集，檔案紀錄去重保留
+manifest_begin() {
+  local old_tools="" old_skills="" tools skills
+  if [ -f "$MANIFEST_FILE" ]; then
+    old_tools=$(awk '/^tools=/ { sub(/^tools=/, ""); print; exit }' "$MANIFEST_FILE")
+    old_skills=$(awk '/^skills=/ { sub(/^skills=/, ""); print; exit }' "$MANIFEST_FILE")
+  fi
+  resolve_choices "$old_tools $SELECTED_TOOLS" "$ALL_TOOLS" 0
+  tools=$CHOICES
+  resolve_choices "$old_skills $SELECTED_SKILLS" "$REQUIRED_SKILLS $OPTIONAL_SKILLS" 0
+  skills=$CHOICES
+
+  {
+    printf 'version=%s\ntools=%s\nskills=%s\n' "$VERSION" "$tools" "$skills"
+    if [ -f "$MANIFEST_FILE" ]; then
+      awk 'index($0, "|") > 0 && !seen[$0]++' "$MANIFEST_FILE"
+    fi
+  } | fs_write "$MANIFEST_FILE"
+}
+
+# manifest_add <紀錄>：寫完一個檔案就立刻追加一行，已有相同紀錄則略過
+manifest_add() {
+  local line=$1
+  if grep -qxF -- "$line" "$MANIFEST_FILE" 2>/dev/null; then
+    return 0
+  fi
+  printf '%s\n' "$line" | fs_append "$MANIFEST_FILE"
+}
+
+install_files() {
+  local t
+  check_rule_files
+  info "寫入檔案："
+  manifest_begin
+  for t in $SELECTED_TOOLS; do
+    write_rule_block "$t"
+  done
+}
+
+# ---------------------------------------------------------------------------
 # 參數解析
 # ---------------------------------------------------------------------------
 
@@ -619,8 +783,10 @@ main() {
   print_selection
   info ""
 
-  # 階段 1：全部下載並渲染成功，才進入階段 2 寫入（3-1-04 起實作）
+  # 階段 1：全部下載並渲染成功，才進入階段 2 寫入
   stage_files
+  info ""
+  install_files
 }
 
 if [ "${WORKFLOW_SOURCE_ONLY:-}" != 1 ]; then
