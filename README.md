@@ -1,33 +1,87 @@
 # my-ai-workflow
 
-一行指令，把同一套「低 Token、依風險才停下詢問」的全端開發工作流，安裝到 Claude Code、Antigravity、Codex。
+讓 AI 寫程式時少讀不相關的檔案、少問不必要的問題、回報更簡短。一行指令就能把同一套做法裝到 Claude Code、Antigravity、Codex。
 
-**適合誰**：每天用 AI 寫全端程式、想讓 AI 少讀無關檔案、少來回確認、回報更精簡的工程師。
+**適合誰**：每天用 AI 寫全端程式的工程師。
 
-安裝內容：
+裝完會多這些東西：
 
-- **全域規則**：約 20 行英文規則，寫進各工具的全域規則檔。只動 `<!-- WORKFLOW_START -->` 到 `<!-- WORKFLOW_END -->` 之間，區塊外的內容不會被動到。
-- **5 個 Skills**：必裝 `/init-project`、`/diff-review`；選用 `/locate`、`/quick-fix`、`/mvp-spec`。全部只能手動叫用，AI 不會自己觸發。
+- **一份全域規則**：告訴 AI 怎麼工作，例如用繁體中文回覆、只改需要的地方、有風險先問你、寫完自己跑檢查。每次對話都會自動生效。
+- **5 個 Skills（指令）**：必裝 `/init-project`、`/diff-review`；選用 `/locate`、`/quick-fix`、`/mvp-spec`。只有你自己輸入才會執行，AI 不會自己跑。
 
 ## 安裝
 
-支援 macOS／Linux；Windows 請在 WSL 內執行。建議先預演，看清楚會寫入哪些檔案，再正式安裝：
+支援 macOS／Linux；Windows 請在 WSL 裡執行。建議先預演一次，看清楚會改哪些檔案（預演不會真的寫入）：
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/bryan9411/ai-workflow/main/setup.sh | bash -s -- --dry-run
 ```
 
+確認沒問題再正式安裝：
+
 ```bash
 curl -fsSL https://raw.githubusercontent.com/bryan9411/ai-workflow/main/setup.sh | bash
 ```
 
-安裝時用方向鍵移動、空白鍵勾選、Enter 確認，選擇要安裝的工具與選用 Skills。完整選項見 `bash setup.sh --help`。
+安裝時用方向鍵移動、空白鍵勾選、Enter 確認，選擇要裝到哪些工具、要裝哪些選用 Skills。完整選項見 `bash setup.sh --help`。
 
-想完全不碰真正的家目錄，可以先在暫存家目錄試跑：
+裝好之後要**開新對話**才會生效。
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/bryan9411/ai-workflow/main/setup.sh | HOME=$(mktemp -d) bash
-```
+## 第一次在專案使用
+
+每個專案第一次用之前，要先讓 AI 認識這個專案：怎麼跑檢查、目錄怎麼分。依你的專案狀況選一種做法：
+
+| 專案狀況 | 怎麼做 |
+|---|---|
+| 空資料夾，什麼都還沒有 | 跑 `/mvp-spec 專案一句話介紹，技術棧`。回答幾個問題、回 `OK` 後，會產生 `SPEC.md`（規格和任務清單），並建好初始專案（官方範本加上 lint、typecheck、test，不含任何功能）。接著 `git commit`，**開新對話**跑 `/init-project`。 |
+| 已有專案，還沒有規則檔 | 跑 `/init-project`。AI 會找出這個專案的指令並實際試跑，給你預覽，回 `OK` 才寫入。最後會問是不是團隊專案，是的話這個規則檔只留在你的電腦，不會進版控。 |
+| 已有專案，規則檔是你自己寫的 | 跑 `/init-project`，選「直接合併更新原檔」。原檔會先備份，你原本寫的規則全部保留，只補上缺少的部分。 |
+| 公司專案，規則檔已經放進版控 | 跑 `/init-project`，選「不動原檔，另存本機補充檔」。公司的規則檔一個字都不動，補充內容寫進 `CLAUDE.local.md` 這類本機檔，不會進版控，同事也看不到。 |
+
+- 「規則檔」指的是專案根目錄的 `CLAUDE.md`（Claude Code）、`GEMINI.md`（Antigravity）、`AGENTS.md`（Codex）。
+- `/init-project` 只處理**目前這個工具**的規則檔。同一個專案也用其他工具的話，要在那個工具裡再跑一次。
+- 專案規則和這套工作流衝突時，以專案規則為準。
+
+## 每天怎麼用
+
+1. **告訴 AI 要做什麼**
+   - 知道要改哪個檔案：用 `@檔名` 直接指給它看。
+   - 不知道程式在哪裡：先用 `/locate`，例如 `/locate 結帳按鈕沒反應`。
+   - 照 `SPEC.md` 做：例如 `實作 @SPEC.md Phase 1 的「Google 登入」，完成後把那一項勾起來`。AI 不會自己去讀 `SPEC.md`，要用 `@SPEC.md` 指給它看。
+2. **AI 動手**：一般改動直接做；有風險的會先給你計畫，你回 `OK` 才做（見下一節）。
+3. **AI 自己檢查**：寫完會跑 lint、typecheck 和相關測試，全部通過才算完成，再用 5 行內回報。測試失敗時，可以用 `/quick-fix` 貼上錯誤訊息。
+4. **收尾**：想多一層檢查就開新對話跑 `/diff-review`，沒問題就 `git commit`，然後**開新對話**做下一件事。新對話不會帶著前面的內容，最省 Token。
+
+## AI 什麼時候會停下來問你
+
+一般功能、修 bug、改畫面、補測試，AI 會直接做。遇到下面這些情況，AI 會先給你 5 行內的計畫，等你回 `OK`：
+
+- 改資料庫結構、加套件、刪檔案。
+- 修改或刪除別人在用的 API 欄位、共用型別；動到登入、權限或金流計費。
+- 可能拖慢效能（例如資料庫查詢次數暴增、呼叫昂貴的外部服務）、改資安設定、把個資寫進 log、新增排程或佇列工作。
+- 要改既有測試的預期結果，或同一個錯誤修了 2 次還沒好。
+- 有好幾種做法時，會列出 2 到 3 種讓你選，並標出推薦的那一種。
+
+其他規則：
+
+- 一律用簡短的繁體中文（台灣）回覆。
+- 只改任務需要的地方，不順手重構。
+- 找程式碼時只讀相關的片段；專案有 CodeGraph 索引（`.codegraph/`）就先用它。
+- 不讀、不印出 `.env`、金鑰檔和環境變數。
+
+規則原文見 [`global-rules.en.md`](global-rules.en.md)。規則用英文寫，AI 遵守得比較準。
+
+## 5 個 Skills
+
+| Skill | 做什麼 | 範例 |
+|---|---|---|
+| `/init-project` | 讓 AI 認識這個專案：找出 dev、build、lint、typecheck、測試指令並實際試跑，再寫進規則檔 | `/init-project` |
+| `/diff-review` | commit 前檢查這次改了什麼：有沒有資安漏洞、邊界情況沒處理、前後端欄位對不上 | `/diff-review` |
+| `/locate` | 在不熟的專案裡找程式碼，只列出最多 5 個「檔案:行號」，不改任何東西 | `/locate 結帳按鈕沒反應` |
+| `/quick-fix` | 貼上錯誤訊息的最後約 10 行，找出原因，用最小的改動修好 | `/quick-fix TypeError: ...` |
+| `/mvp-spec` | 新專案規劃：先問幾個關鍵問題，產出 50 行內的 `SPEC.md`；空資料夾還會建好初始專案 | `/mvp-spec 團購記帳網站，Next.js + Supabase` |
+
+> Codex 請把 `/` 換成 `$`，例如 `$init-project`。
 
 ## 更新與移除
 
@@ -39,41 +93,14 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/ai-workflow/main/setup.sh
 curl -fsSL https://raw.githubusercontent.com/bryan9411/ai-workflow/main/setup.sh | bash -s -- --uninstall
 ```
 
-- 更新只替換當初裝過的規則區塊與 Skills；你自己刪掉或換掉的不會被加回或覆蓋。
-- 移除只拿掉 WORKFLOW 區塊與帶本工作流標記的 Skills，你自己的同名 Skill 不會動。
+- 更新只會換掉當初裝的規則和 Skills；你自己刪掉或改掉的，不會被加回來或蓋掉。
+- 移除只會拿掉這套工作流加進去的東西；你自己寫的規則和同名 Skill 不會動。
 
-> ⚠️ 安裝前已存在的規則檔，第一次安裝時會備份成 `<規則檔>.bak.orig`。移除時如果詢問是否用備份還原，要注意**還原會覆蓋安裝後你對該檔的所有修改**；不確定就選 N，備份會保留。
-
-## 每日使用流程
-
-1. **取得起點**：已知檔案直接 `@檔名`；不知道在哪用 `/locate <線索>`；全新專案在空資料夾跑 `/mvp-spec`，回答問題後會產出 `SPEC.md` 並建好初始專案（官方範本加上 lint、typecheck、test，不做任何功能）。專案第一次用先跑 `/init-project`（空資料夾會被擋下，要先有初始專案）。
-2. **對齊**：改錯能 `git revert` 而且驗證抓得到，AI 就直接做；會影響別人的介面、正式資料、系統體質，或需要業務取捨，AI 會先給 5 行內的計畫等你回 `OK`。
-3. **實作**：AI 寫完會跑 lint／typecheck／相關測試，5 行內回報。測試失敗時用 `/quick-fix` 貼報錯。
-4. **驗收**：必要時開新對話跑 `/diff-review`，然後 `git commit`，**立刻開新對話**重置上下文（這是最省 Token 的一步）。
-
-| Skill | 用途 | 範例 |
-|---|---|---|
-| `/init-project` | 產生或補齊專案規則檔（Commands + Architecture），寫入前實際試跑指令 | `/init-project` |
-| `/diff-review` | Commit 前只讀 diff，檢查資安、邊界條件、前後端契約 | `/diff-review` |
-| `/locate` | 在陌生專案中定位，只輸出最多 5 個「路徑:行號」，不改程式碼 | `/locate 結帳按鈕沒反應` |
-| `/quick-fix` | 貼上最後約 10 行報錯，指出根因並做最小修復 | `/quick-fix TypeError: ...` |
-| `/mvp-spec` | 先問幾個關鍵問題，再產出 50 行內的 `SPEC.md`；空資料夾還會建好初始專案 | `/mvp-spec 團購記帳網站，Next.js + Supabase` |
-
-> Codex 請把 `/` 換成 `$`，例如 `$init-project`。
-
-## 全域規則重點
-
-原文見 [`global-rules.en.md`](global-rules.en.md)（英文撰寫，指令遵循較準確）。重點如下：
-
-- 一律用精簡的繁體中文（台灣）回覆；專案規則與本工作流衝突時，以專案規則為準。
-- 只改任務需要的部分；有 `.codegraph/` 先用 CodeGraph，否則搜尋後只讀相關片段。
-- 不讀取、不印出 `.env*`、金鑰檔與環境變數。
-- 只有改 DB schema、加套件、刪檔、動既有 API 或權限帳務、效能資安紅線、同一錯誤修 2 次仍失敗、有多種做法時，才停下來問。
-- 寫完只跑相關測試、失敗只讀錯誤摘要，5 行內回報。
+> ⚠️ 第一次安裝時，原本就存在的規則檔會備份成 `<規則檔>.bak.orig`。移除時如果問你要不要用備份還原，要注意：**還原會蓋掉安裝後你對這個檔案的所有修改**。不確定就選 N，備份會保留下來。
 
 ## 機密資訊防護（.env）
 
-全域規則已要求 AI 不讀 `.env*`，但這是軟性約束。Claude Code 使用者可以自行把以下設定加入 `~/.claude/settings.json` 硬性擋下（`setup.sh` 不會自動修改這個檔案）：
+全域規則已經要求 AI 不讀 `.env*`，但這只是叮嚀，AI 還是有可能讀到。Claude Code 使用者可以自己把下面的設定加進 `~/.claude/settings.json`，直接擋下（`setup.sh` 不會自動改這個檔案）：
 
 ```json
 {
@@ -83,12 +110,16 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/ai-workflow/main/setup.sh
 }
 ```
 
-- `.env.*` 也會擋到 `.env.example`（deny 優先於 allow，無法開例外）。
-- Bash 規則只能擋常見寫法，是多一道關卡，不是絕對封鎖。
+- `.env.*` 也會擋到 `.env.example`，而且沒辦法開例外。
+- Bash 規則只能擋常見的寫法，算是多一道關卡，不是完全封鎖。
 
 ## 常見問題
 
-### 各工具的檔案位置與叫用方式？
+### 會不會動到我原本的全域規則？
+
+不會。這套規則只寫在 `<!-- WORKFLOW_START -->` 到 `<!-- WORKFLOW_END -->` 之間，區塊外的內容一個字都不動。原本已經有內容的話，第一次安裝會先備份成 `.bak.orig`。
+
+### 各工具的檔案放在哪裡？怎麼叫用 Skill？
 
 | 工具 | 全域規則檔 | Skills 位置 | 叫用方式 |
 |---|---|---|---|
@@ -96,12 +127,10 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/ai-workflow/main/setup.sh
 | Antigravity | `~/.gemini/GEMINI.md` | `~/.gemini/config/skills/` | `/<name>` |
 | Codex | `~/.codex/AGENTS.md` | `~/.agents/skills/` | `$<name>`（或輸入 `/skills` 挑選） |
 
-安裝或更新後要**開新對話**才會生效。
+### 本機補充檔（`*.local.md`）在各工具有什麼差別？
 
-### `*.local.md` 在各工具有什麼差別？
-
-`/init-project` 可以把專案補充內容存成不進版控的本機檔。Claude Code 的 `CLAUDE.local.md` 會原生自動載入；Antigravity 的 `GEMINI.local.md`、Codex 的 `AGENTS.local.md` 則靠全域規則提醒 AI 在對話開始時讀取，偶爾漏讀時提醒一句即可。
+Claude Code 會自動讀 `CLAUDE.local.md`。Antigravity 的 `GEMINI.local.md`、Codex 的 `AGENTS.local.md` 則是靠全域規則提醒 AI 在對話開始時去讀，偶爾會漏讀，這時提醒它一句就好。
 
 ### 已經有同名的 Skill 怎麼辦？
 
-互動模式會詢問要跳過（預設）或覆蓋；非互動模式（`--yes`）一律跳過。選覆蓋時，原資料夾會先備份到 `~/.config/my-ai-workflow/backup/<工具>/<name>/`，移除時會詢問是否搬回。
+安裝時會問你要跳過（預設）還是覆蓋；用 `--yes` 安裝時一律跳過。選覆蓋的話，原本的資料夾會先備份到 `~/.config/my-ai-workflow/backup/<工具>/<name>/`，移除時會問你要不要搬回來。
