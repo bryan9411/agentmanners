@@ -1025,6 +1025,357 @@ install_files() {
 }
 
 # ---------------------------------------------------------------------------
+# 移除模式
+# ---------------------------------------------------------------------------
+
+UNINST_SKILLS=""   # 要移除的 Skill，以空白分隔的 <工具>:<name>
+REMOVED_SKILLS=" " # 這次已刪除（或預演中假裝刪除）的 <工具>:<name>
+KEPT_ORIG=""       # 保留下來的 .bak.orig（一行一個）
+KEPT_BACKUPS=""    # 沒有搬回的撞名備份（一行一個）
+
+is_known_tool() {
+  case " $ALL_TOOLS " in
+    *" $1 "*) return 0 ;;
+  esac
+  return 1
+}
+
+is_known_skill() {
+  case " $REQUIRED_SKILLS $OPTIONAL_SKILLS " in
+    *" $1 "*) return 0 ;;
+  esac
+  return 1
+}
+
+# add_word <清單> <項目>：印出加入項目（去重）後的清單
+add_word() {
+  case " $1 " in
+    *" $2 "*) printf '%s' "$1" ;;
+    *) printf '%s' "${1:+$1 }$2" ;;
+  esac
+}
+
+# 依 manifest 的 rule|、skill| 紀錄決定要移除的項目；路徑必須是已知位置才處理，不信任被改過的紀錄
+load_uninstall_manifest() {
+  local kind tool path rest name
+  SELECTED_TOOLS=""
+  while IFS='|' read -r kind tool path rest; do
+    case "$kind" in
+      rule | skill) ;;
+      *) continue ;;
+    esac
+    if ! is_known_tool "$tool"; then
+      warn "安裝紀錄有不認得的項目，已略過：$kind|$tool|$path"
+      continue
+    fi
+    if [ "$kind" = rule ]; then
+      if [ "$path" = "$(tool_rule_file "$tool")" ]; then
+        SELECTED_TOOLS=$(add_word "$SELECTED_TOOLS" "$tool")
+      else
+        warn "安裝紀錄的規則檔路徑不是預期位置，已略過：$path"
+      fi
+    else
+      name=${path##*/}
+      if is_known_skill "$name" && [ "$path" = "$(tool_skills_dir "$tool")/$name" ]; then
+        UNINST_SKILLS=$(add_word "$UNINST_SKILLS" "$tool:$name")
+      else
+        warn "安裝紀錄的 Skill 路徑不是預期位置，已略過：$path"
+      fi
+    fi
+  done <"$MANIFEST_FILE"
+}
+
+# 沒有 manifest：只找三家已知路徑中有 WORKFLOW 標記的規則檔與有本工作流標記的 Skill
+scan_uninstall_targets() {
+  local t s
+  SELECTED_TOOLS=""
+  for t in $ALL_TOOLS; do
+    case "$(marker_state "$(tool_rule_file "$t")")" in
+      replace | corrupt) SELECTED_TOOLS=$(add_word "$SELECTED_TOOLS" "$t") ;;
+    esac
+    for s in $REQUIRED_SKILLS $OPTIONAL_SKILLS; do
+      if [ "$(skill_state "$(tool_skills_dir "$t")/$s")" = ours ]; then
+        UNINST_SKILLS=$(add_word "$UNINST_SKILLS" "$t:$s")
+      fi
+    done
+  done
+}
+
+# 掃描結果先列給使用者確認；非互動模式必須加 --yes 才會繼續
+confirm_scan_targets() {
+  local t item reply
+  if [ -z "$SELECTED_TOOLS" ] && [ -z "$UNINST_SKILLS" ] && [ ! -d "$CONFIG_DIR" ]; then
+    info "找不到安裝紀錄，也沒有在已知位置找到本工作流的規則區塊或 Skills，不需要移除。"
+    exit 0
+  fi
+  info "找不到安裝紀錄，改為掃描已知位置，找到以下本工作流的項目："
+  for t in $SELECTED_TOOLS; do
+    info "  規則檔：$(pretty_path "$(tool_rule_file "$t")")（WORKFLOW 區塊）"
+  done
+  for item in $UNINST_SKILLS; do
+    info "  Skill：$(pretty_path "$(tool_skills_dir "${item%%:*}")/${item#*:}")/"
+  done
+  [ ! -d "$CONFIG_DIR" ] || info "  設定資料夾：$(pretty_path "$CONFIG_DIR")/"
+  info ""
+  [ "$DRY_RUN" = 1 ] && return 0
+  if [ "$INTERACTIVE" != 1 ]; then
+    [ "$ASSUME_YES" = 1 ] || die "非互動模式找不到安裝紀錄時，請加上 --yes 確認移除以上項目。"
+    return 0
+  fi
+  while :; do
+    reply=$(ask "確定要移除以上項目嗎？[y/N]：" "n")
+    case "$reply" in
+      y | Y) info "" && return 0 ;;
+      n | N)
+        info "已取消移除，沒有修改任何檔案。"
+        exit 0
+        ;;
+      *) warn "請輸入 y 或 n。" ;;
+    esac
+  done
+}
+
+# ask_yes_no <預演時的路徑> <預演附註> <提示>：回傳 0 表示 y；預設 N，非互動模式一律 N
+ask_yes_no() {
+  local path=$1 dry_note=$2 prompt=$3 reply
+  if [ "$DRY_RUN" = 1 ] && [ "$INTERACTIVE" = 1 ]; then
+    log_action "[詢問]" "$path" "$dry_note"
+    return 1
+  fi
+  [ "$INTERACTIVE" = 1 ] || return 1
+  while :; do
+    reply=$(ask "$prompt" "n")
+    case "$reply" in
+      y | Y) return 0 ;;
+      n | N) return 1 ;;
+      *) warn "請輸入 y 或 n。" ;;
+    esac
+  done
+}
+
+# strip_rule_block <規則檔> <保留結尾換行 0|1>：去掉 WORKFLOW 區塊（含標記）與它前面那一行空行
+strip_rule_block() {
+  awk -v eol="$2" -v s="$MARK_START" -v e="$MARK_END" '
+    function emit(x) { printf "%s%s", sep, x; sep = "\n" }
+    function blank(x) { gsub(/[ \t\r]/, "", x); return x == "" }
+    skip { if (index($0, e) > 0) skip = 0; next }
+    index($0, s) > 0 { if (held_set && !blank(held)) emit(held); held_set = 0; skip = 1; next }
+    { if (held_set) emit(held); held = $0; held_set = 1 }
+    END {
+      if (held_set) emit(held)
+      if (sep != "" && eol == 1) printf "\n"
+    }
+  ' "$1"
+}
+
+remove_rule_block() {
+  local tool=$1 file bak state stripped eol=1
+  file=$(tool_rule_file "$tool")
+  bak="$file.bak.orig"
+  state=$(marker_state "$file")
+  stripped="$TMP_DIR/uninstall-$tool.md"
+
+  if [ "$state" = replace ]; then
+    [ -z "$(tail -c 1 "$file")" ] || eol=0
+    strip_rule_block "$file" "$eol" >"$stripped"
+    # 拿掉區塊後與安裝前一模一樣：備份已無用處，直接刪除
+    if [ -f "$bak" ] && cmp -s "$stripped" "$bak"; then
+      fs_write "$file" "（移除 WORKFLOW 區塊，與安裝前相同）" <"$stripped"
+      fs_remove "$bak"
+      return 0
+    fi
+  elif [ ! -e "$bak" ]; then
+    [ "$state" = new ] || log_action "[略過]" "$file" "（沒有 WORKFLOW 區塊）"
+    return 0
+  fi
+
+  if [ -f "$bak" ]; then
+    if [ "$INTERACTIVE" = 1 ] && [ "$DRY_RUN" != 1 ]; then
+      info ""
+      warn "找到安裝前的備份：$(pretty_path "$bak")"
+      warn "還原會覆蓋安裝後你自己對此檔的所有修改。"
+    fi
+    if ask_yes_no "$bak" " 正式執行時會詢問是否還原，預演中當作不還原" \
+      "  要用備份還原 $(pretty_path "$file") 嗎？[y/N]："; then
+      fs_write "$file" "（從 .bak.orig 還原）" <"$bak"
+      fs_remove "$bak"
+      return 0
+    fi
+    KEPT_ORIG="$KEPT_ORIG$bak
+"
+  fi
+
+  if [ "$state" = replace ]; then
+    # 剩下只有空白代表原本不存在、由本工作流建立
+    if [ -z "$(tr -d ' \t\r\n' <"$stripped")" ]; then
+      fs_remove "$file"
+    else
+      fs_write "$file" "（移除 WORKFLOW 區塊，其他內容不變）" <"$stripped"
+    fi
+  fi
+  return 0
+}
+
+remove_skill() {
+  local tool=$1 name=$2 dir
+  dir="$(tool_skills_dir "$tool")/$name"
+  case "$(skill_state "$dir")" in
+    ours)
+      # 只刪 <Skills 目錄>/<name>/，Skills 目錄本身（含共用的 ~/.agents/skills/）不動
+      fs_remove "$dir"
+      REMOVED_SKILLS="$REMOVED_SKILLS$tool:$name "
+      ;;
+    foreign)
+      warn "$(pretty_path "$dir")/ 已沒有本工作流標記，視為你自己的 Skill，沒有刪除。"
+      log_skipped "$tool" "$name" "已沒有本工作流標記（可能換成你自己的版本），沒有刪除"
+      ;;
+  esac
+  return 0
+}
+
+# 撞名時備份的 Skill：原位置空著才詢問是否搬回；沒搬回的保留並記下位置
+restore_backups() {
+  local bdir="$CONFIG_DIR/backup" tdir entry tool name target
+  [ -d "$bdir" ] || return 0
+  for tdir in "$bdir"/*; do
+    [ -e "$tdir" ] || [ -L "$tdir" ] || continue
+    tool=${tdir##*/}
+    if ! is_known_tool "$tool" || [ ! -d "$tdir" ] || [ -L "$tdir" ]; then
+      KEPT_BACKUPS="$KEPT_BACKUPS$tdir
+"
+      continue
+    fi
+    for entry in "$tdir"/*; do
+      [ -e "$entry" ] || [ -L "$entry" ] || continue
+      name=${entry##*/}
+      target="$(tool_skills_dir "$tool")/$name"
+      if ! is_known_skill "$name"; then
+        KEPT_BACKUPS="$KEPT_BACKUPS$entry
+"
+        continue
+      fi
+      case "$REMOVED_SKILLS" in
+        *" $tool:$name "*) ;;
+        *)
+          if [ "$(skill_state "$target")" != none ]; then
+            warn "$(pretty_path "$target")/ 已有 Skill，備份 $(pretty_path "$entry")/ 不搬回。"
+            KEPT_BACKUPS="$KEPT_BACKUPS$entry
+"
+            continue
+          fi
+          ;;
+      esac
+      if [ "$INTERACTIVE" = 1 ] && [ "$DRY_RUN" != 1 ]; then
+        info ""
+        info "找到安裝時備份的同名 Skill：$(pretty_path "$entry")/"
+      fi
+      if ask_yes_no "$entry/" " 正式執行時會詢問是否搬回原位，預演中當作不搬回" \
+        "  要把它搬回 $(pretty_path "$target")/ 嗎？[y/N]："; then
+        fs_move "$entry" "$target"
+      else
+        KEPT_BACKUPS="$KEPT_BACKUPS$entry
+"
+      fi
+    done
+  done
+  return 0
+}
+
+# 沒有保留任何備份時才刪掉整個設定資料夾，否則只刪 manifest
+cleanup_config_dir() {
+  if [ -z "$KEPT_BACKUPS" ]; then
+    fs_remove "$CONFIG_DIR"
+  else
+    fs_remove "$MANIFEST_FILE"
+  fi
+}
+
+# print_paths <一行一個的路徑清單> <前綴>
+print_paths() {
+  local p
+  while IFS= read -r p; do
+    [ -n "$p" ] || continue
+    info "  $2 $(pretty_path "$p")"
+  done <<EOF
+$1
+EOF
+}
+
+print_uninstall_summary() {
+  local t s reason
+  info ""
+  if [ "$DRY_RUN" = 1 ]; then
+    info "預演結束，沒有修改任何檔案。"
+  else
+    info "✅ 移除完成"
+  fi
+
+  if [ -n "$LOG_SKIPPED" ]; then
+    info ""
+    info "保留的 Skills："
+    while IFS='|' read -r t s reason; do
+      [ -n "$t" ] || continue
+      info "  ⏭️  /$s（$(tool_label "$t")）：$reason"
+    done <<EOF
+$LOG_SKIPPED
+EOF
+  fi
+
+  if [ -n "$KEPT_ORIG" ]; then
+    info ""
+    info "安裝前的規則檔備份保留在（確認不需要後可自行刪除）："
+    print_paths "$KEPT_ORIG" "📦"
+  fi
+
+  if [ -n "$KEPT_BACKUPS" ]; then
+    info ""
+    info "撞名時備份的 Skills 沒有搬回，保留在（設定資料夾因此保留）："
+    print_paths "$KEPT_BACKUPS" "📦"
+  fi
+
+  info ""
+  if [ "$DRY_RUN" = 1 ]; then
+    info "如要執行，請拿掉 --dry-run 再跑一次"
+  else
+    info "下一步：開新對話，本工作流的規則與 Skills 就不會再載入"
+  fi
+}
+
+run_uninstall() {
+  local item
+  if [ -n "$OPT_TOOLS" ] || [ -n "$OPT_SKILLS" ]; then
+    warn "移除模式依安裝紀錄移除，--tools、--skills 不會生效。"
+  fi
+  make_tmp_dir
+
+  if [ -f "$MANIFEST_FILE" ]; then
+    info "依安裝紀錄移除（$(pretty_path "$MANIFEST_FILE")）"
+    info ""
+    load_uninstall_manifest
+  else
+    scan_uninstall_targets
+    confirm_scan_targets
+  fi
+
+  # 先檢查所有規則檔的標記，任何一個損毀就在寫入前中止
+  check_rule_files
+  if [ "$DRY_RUN" = 1 ]; then
+    info "將執行的動作："
+  else
+    info "移除檔案："
+  fi
+  for item in $SELECTED_TOOLS; do
+    remove_rule_block "$item"
+  done
+  for item in $UNINST_SKILLS; do
+    remove_skill "${item%%:*}" "${item#*:}"
+  done
+  restore_backups
+  cleanup_config_dir
+  print_uninstall_summary
+}
+
+# ---------------------------------------------------------------------------
 # 參數解析
 # ---------------------------------------------------------------------------
 
@@ -1070,7 +1421,8 @@ main() {
 
   case "$MODE" in
     uninstall)
-      die "--$MODE 尚未實作，請先使用一般安裝。"
+      run_uninstall
+      return 0
       ;;
     update)
       load_manifest
