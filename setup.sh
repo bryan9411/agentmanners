@@ -97,10 +97,40 @@ guard_path() {
   esac
 }
 
+# 預演時記錄「假裝已建立」的路徑（一行一個），讓後續動作的標籤與正式執行一致。
+# 因此 fs_* 不可放在管線（子 shell）裡呼叫，內容改用重新導向或 here-doc 餵入
+DRY_PATHS=""
+
+dry_record() {
+  DRY_PATHS="$DRY_PATHS$1
+"
+}
+
+# path_exists <路徑>：實際存在，或預演中已假裝建立（含它的上層目錄）
+path_exists() {
+  local p=$1
+  if [ -e "$p" ] || [ -L "$p" ]; then
+    return 0
+  fi
+  [ "$DRY_RUN" = 1 ] || return 1
+  case "
+$DRY_PATHS" in
+    *"
+$p
+"* | *"
+$p/"*) return 0 ;;
+  esac
+  return 1
+}
+
 fs_mkdir() {
   local dir=$1
-  [ -d "$dir" ] && return 0
+  path_exists "$dir" && return 0
   log_action "[建立目錄]" "$dir/"
+  if [ "$DRY_RUN" = 1 ]; then
+    dry_record "$dir"
+    return 0
+  fi
   mkdir -p "$dir"
 }
 
@@ -110,10 +140,16 @@ fs_write() {
   local dest=$1 note=${2:-} tmp
   guard_path "$dest"
   fs_mkdir "$(dirname "$dest")"
-  if [ -e "$dest" ]; then
+  if path_exists "$dest"; then
     log_action "[修改]" "$dest" "$note"
   else
     log_action "[新增]" "$dest" "$note"
+  fi
+  if [ "$DRY_RUN" = 1 ]; then
+    # 照樣讀完 stdin，避免上游管線因讀取端提早結束收到 SIGPIPE
+    cat >/dev/null
+    dry_record "$dest"
+    return 0
   fi
   tmp="$dest.tmp.$$"
   if ! cat >"$tmp"; then
@@ -136,6 +172,10 @@ fs_append() {
   local dest=$1
   guard_path "$dest"
   fs_mkdir "$(dirname "$dest")"
+  if [ "$DRY_RUN" = 1 ]; then
+    cat >/dev/null
+    return 0
+  fi
   cat >>"$dest" || die "無法寫入 $(pretty_path "$dest")，請確認權限與磁碟空間後重試。"
 }
 
@@ -145,9 +185,13 @@ fs_copy() {
   guard_path "$dest"
   fs_mkdir "$(dirname "$dest")"
   if [ -z "$label" ]; then
-    if [ -e "$dest" ]; then label="[修改]"; else label="[新增]"; fi
+    if path_exists "$dest"; then label="[修改]"; else label="[新增]"; fi
   fi
   log_action "$label" "$dest"
+  if [ "$DRY_RUN" = 1 ]; then
+    dry_record "$dest"
+    return 0
+  fi
   cp -R "$src" "$dest"
 }
 
@@ -157,6 +201,10 @@ fs_move() {
   guard_path "$dest"
   fs_mkdir "$(dirname "$dest")"
   log_action "[搬移]" "$(pretty_path "$src") → $(pretty_path "$dest")"
+  if [ "$DRY_RUN" = 1 ]; then
+    dry_record "$dest"
+    return 0
+  fi
   mv "$src" "$dest"
 }
 
@@ -169,6 +217,7 @@ fs_remove() {
   else
     log_action "[刪除]" "$target"
   fi
+  [ "$DRY_RUN" = 1 ] && return 0
   rm -rf "$target"
 }
 
@@ -705,7 +754,8 @@ manifest_begin() {
     if [ -f "$MANIFEST_FILE" ]; then
       awk 'index($0, "|") > 0 && !seen[$0]++' "$MANIFEST_FILE"
     fi
-  } | fs_write "$MANIFEST_FILE"
+  } >"$TMP_DIR/manifest.new"
+  fs_write "$MANIFEST_FILE" <"$TMP_DIR/manifest.new"
 }
 
 # manifest_add <紀錄>：寫完一個檔案就立刻追加一行，已有相同紀錄則略過
@@ -714,7 +764,9 @@ manifest_add() {
   if grep -qxF -- "$line" "$MANIFEST_FILE" 2>/dev/null; then
     return 0
   fi
-  printf '%s\n' "$line" | fs_append "$MANIFEST_FILE"
+  fs_append "$MANIFEST_FILE" <<EOF
+$line
+EOF
 }
 
 # ---------------------------------------------------------------------------
@@ -742,12 +794,20 @@ log_skipped() { LOG_SKIPPED="$LOG_SKIPPED$1|$2|$3
 
 # Codex 不認得 disable-model-invocation，改用這份設定禁止自行叫用（repo 內不放此檔）
 write_codex_policy() {
-  printf '%s\n' "policy:" "  allow_implicit_invocation: false" | fs_write "$1/agents/openai.yaml"
+  fs_write "$1/agents/openai.yaml" <<'EOF'
+policy:
+  allow_implicit_invocation: false
+EOF
 }
 
 # ask_collision <工具> <name> <Skill 資料夾>：回傳 0 表示覆蓋，1 表示跳過
 ask_collision() {
   local tool=$1 name=$2 dir=$3 reply
+  if [ "$DRY_RUN" = 1 ] && [ "$INTERACTIVE" = 1 ]; then
+    log_action "[詢問]" "$dir/" " 已有同名 Skill，正式執行時會詢問"
+    log_skipped "$tool" "$name" "已有同名 Skill（非本工作流安裝），正式執行時會詢問是否覆蓋，預演中當作跳過"
+    return 1
+  fi
   if [ "$INTERACTIVE" != 1 ]; then
     log_skipped "$tool" "$name" "已有同名 Skill（非本工作流安裝），非互動模式自動跳過"
     return 1
@@ -803,7 +863,11 @@ skill_names_for() {
 print_summary() {
   local t s list skipped
   info ""
-  info "✅ 安裝完成"
+  if [ "$DRY_RUN" = 1 ]; then
+    info "預演結束，沒有寫入任何檔案。正式執行後的結果："
+  else
+    info "✅ 安裝完成"
+  fi
   for t in $SELECTED_TOOLS; do
     skipped=$(skill_names_for "$LOG_SKIPPED" "$t")
     list="全域規則"
@@ -839,13 +903,21 @@ $s
   fi
 
   info ""
-  info "下一步：開新對話，在專案中輸入 /init-project（Codex 請輸入 \$init-project）"
+  if [ "$DRY_RUN" = 1 ]; then
+    info "如要執行，請拿掉 --dry-run 再跑一次"
+  else
+    info "下一步：開新對話，在專案中輸入 /init-project（Codex 請輸入 \$init-project）"
+  fi
 }
 
 install_files() {
   local t s
   check_rule_files
-  info "寫入檔案："
+  if [ "$DRY_RUN" = 1 ]; then
+    info "將執行的動作："
+  else
+    info "寫入檔案："
+  fi
   manifest_begin
   for t in $SELECTED_TOOLS; do
     write_rule_block "$t"
@@ -895,6 +967,10 @@ main() {
 
   info "my-ai-workflow 安裝程式 $VERSION"
   info ""
+  if [ "$DRY_RUN" = 1 ]; then
+    info "🔍 預演模式：以下動作都不會真的執行"
+    info ""
+  fi
 
   case "$MODE" in
     update | uninstall)
