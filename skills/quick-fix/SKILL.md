@@ -9,16 +9,18 @@ metadata:
 # /quick-fix
 
 Talk to the user in Traditional Chinese (Taiwan).
-Argument: the last 10 lines of an error message or failing output.
+Argument: the last 10 lines of an error message or failing output (a guideline, not a hard limit).
+If the argument has no error message or no `path:line` (e.g. only framework frames or a test summary), ask the user once to paste the earlier lines or tell you the command to re-run. Do not guess.
 Do not read whole files. Do not refactor or touch code unrelated to the error.
 Never read or print `.env*`, secret/credential files, or env vars.
 
 ## Step 1: Find the root cause
 
 1. Extract the file paths and line numbers from the error. Skip frames inside `node_modules`, the standard library, or other third-party code.
-2. Read only 30 lines above and below the reported line.
+2. Read only 30 lines above and below the reported line. If the faulty value is assigned earlier in the same function, you may read up to the function's start, at most 30 more lines.
 3. If the root cause is not there, follow the stack trace upward, at most 3 more frames. For each frame, again read only 30 lines above and below.
-4. If the cause is still unclear after 3 frames, stop and report what you read and your best guess. Do not edit.
+4. No stack trace (compile, type, or lint errors): instead read the definitions of the types or functions named in the error, at most 3, with 30 lines above and below each.
+5. If the cause is still unclear after that, stop and report what you read and your best guess. Do not edit.
 
 ## Step 2: State the root cause
 
