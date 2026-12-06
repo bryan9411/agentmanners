@@ -33,7 +33,7 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/ai-workflow/main/setup.sh
 
 | 專案狀況 | 怎麼做 |
 |---|---|
-| 空資料夾，什麼都還沒有 | 跑 `/mvp-spec 專案一句話介紹，技術棧`。回答幾個問題、回 `OK` 後，會產生 `SPEC.md`（規格和任務清單），並建好初始專案（官方範本加上 lint、typecheck、test，不含任何功能）。接著 `git commit`，**開新對話**跑 `/init-project`。 |
+| 空資料夾，什麼都還沒有 | 跑 `/mvp-spec 專案一句話介紹，技術棧`。回答幾個問題、回 `OK` 後，會產生 `SPEC.md`（規格和任務清單），並建好初始專案（官方範本加上 lint、typecheck、test，不含任何功能）。最後會問要不要拆成任務卡（`docs/PLAN.md` 加上 `docs/tasks/`，一張卡做一個 commit；小功能可以不拆）。接著 `git commit`，**開新對話**跑 `/init-project`。 |
 | 已有專案，還沒有規則檔 | 跑 `/init-project`。AI 會找出這個專案的指令並實際試跑，給你預覽，回 `OK` 才寫入。最後會問是不是團隊專案，是的話這個規則檔只留在你的電腦，不會進版控。 |
 | 已有專案，規則檔是你自己寫的 | 跑 `/init-project`，選「直接合併更新原檔」。原檔會先備份，你原本寫的規則全部保留，只補上缺少的部分。 |
 | 公司專案，規則檔已經放進版控 | 跑 `/init-project`，選「不動原檔，另存本機補充檔」。公司的規則檔一個字都不動，補充內容寫進 `CLAUDE.local.md` 這類本機檔，不會進版控，同事也看不到。 |
@@ -48,6 +48,7 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/ai-workflow/main/setup.sh
    - 知道要改哪個檔案：用 `@檔名` 直接指給它看。
    - 不知道程式在哪裡：先用 `/locate`，例如 `/locate 結帳按鈕沒反應`。
    - 照 `SPEC.md` 做：例如 `實作 @SPEC.md Phase 1 的「Google 登入」，完成後把那一項勾起來`。AI 不會自己去讀 `SPEC.md`，要用 `@SPEC.md` 指給它看。
+   - 有任務卡：直接說「請繼續實作」，AI 會照 `docs/PLAN.md` 做下一張卡，每張開新對話。
 2. **AI 動手**：一般改動直接做；有風險的會先給你計畫，你回 `OK` 才做（見下一節）。
 3. **AI 自己檢查**：寫完會跑 lint、typecheck 和相關測試，全部通過才算完成，再用 5 行內回報。測試失敗時，可以用 `/quick-fix` 貼上錯誤訊息。
 4. **收尾**：想多一層檢查就開新對話跑 `/diff-review`，沒問題就 `git commit`，然後**開新對話**做下一件事。新對話不會帶著前面的內容，最省 Token。
@@ -79,7 +80,7 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/ai-workflow/main/setup.sh
 | `/diff-review` | commit 前檢查這次改了什麼：有沒有資安漏洞、邊界情況沒處理、前後端欄位對不上 | `/diff-review` |
 | `/locate` | 在不熟的專案裡找程式碼，只列出最多 5 個「檔案:行號」，不改任何東西 | `/locate 結帳按鈕沒反應` |
 | `/quick-fix` | 貼上錯誤訊息的最後約 10 行，找出原因，用最小的改動修好 | `/quick-fix TypeError: ...` |
-| `/mvp-spec` | 新專案規劃：先問幾個關鍵問題，產出 50 行內的 `SPEC.md`；空資料夾還會建好初始專案 | `/mvp-spec 團購記帳網站，Next.js + Supabase` |
+| `/mvp-spec` | 新專案規劃：先問幾個關鍵問題，產出 50 行內的 `SPEC.md`；空資料夾還會建好初始專案；可選拆成任務卡 | `/mvp-spec 團購記帳網站，Next.js + Supabase` |
 
 > Codex 請把 `/` 換成 `$`，例如 `$init-project`。
 

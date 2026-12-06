@@ -22,9 +22,10 @@ Never read or print `.env*`, secret/credential files, or env vars.
 
 - Read project config only (e.g. `package.json`, lockfiles, `tsconfig.json`, `pyproject.toml`, `go.mod`, `Makefile`, CI config) and list top-level directories.
 - Detect the package manager from the lockfile.
-- Draft two sections:
+- Draft two sections, plus a third only if `docs/PLAN.md` exists:
   - `## Commands`: must list dev, build, typecheck, lint, and single-file test commands (the global workflow runs these after coding).
   - `## Architecture`: key directories and how they relate, one line each.
+  - `## Plan`: one line — `When asked to continue, follow the "How to continue" line at the top of docs/PLAN.md.`
 
 ## Step 2: Dry-run Commands (before writing, in Case A and Case B)
 
@@ -36,21 +37,21 @@ Never read or print `.env*`, secret/credential files, or env vars.
 
 ## Step 3: Case A — `{{RULE_FILE}}` does not exist
 
-1. Show the full preview: English, 30 lines max, Commands + Architecture only.
+1. Show the full preview: English, 30 lines max, Commands + Architecture (+ Plan) only.
 2. Wait for the user to reply `OK`, then write `{{RULE_FILE}}`.
 3. Ask whether this is a team project. If yes, add `{{RULE_FILE}}` to the local git exclude file (see "Git exclude").
 
 ## Step 3: Case B — `{{RULE_FILE}}` already exists
 
-Read the existing file, find what Commands/Architecture content is missing, then present both options in Traditional Chinese and let the user choose:
+Read the existing file, find what Commands/Architecture/Plan content is missing, then present both options in Traditional Chinese and let the user choose:
 
 - **選項 1：直接合併更新原檔** — for personal projects, or when preparing a PR to add commands for the team.
   1. Back up the original to `{{RULE_FILE}}.bak.orig` and add that backup to the git exclude file.
-  2. Keep every existing business rule and red line; only add the missing Commands/Architecture.
+  2. Keep every existing business rule and red line; only add the missing Commands/Architecture/Plan.
   3. Show the merged preview and wait for `OK` before writing. If the user is not satisfied, cancel and suggest option 2.
 - **選項 2：不動原檔，另存本機補充檔** — for team files already under version control that should not be changed.
   1. Do not touch `{{RULE_FILE}}`.
-  2. Write only the missing Commands/Architecture to `{{LOCAL_FILE}}` at the repo root, with zero content duplicated from `{{RULE_FILE}}`. Show the preview and wait for `OK` before writing.
+  2. Write only the missing Commands/Architecture/Plan to `{{LOCAL_FILE}}` at the repo root, with zero content duplicated from `{{RULE_FILE}}`. Show the preview and wait for `OK` before writing.
   3. Add `*.local.md` to the git exclude file.
   4. After writing, list the project rules you currently see (from both `{{RULE_FILE}}` and `{{LOCAL_FILE}}`) so the user can confirm the local file is being read.
 

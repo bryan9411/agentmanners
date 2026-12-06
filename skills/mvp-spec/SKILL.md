@@ -1,6 +1,6 @@
 ---
 name: mvp-spec
-description: Turn a one-line project idea plus tech stack into a concise SPEC.md (MVP scope, data model, pages and APIs, phased tasks) after asking a few key questions; in an empty repo, also create a starter project with lint, typecheck and test but no features. Use only when the user explicitly invokes /mvp-spec.
+description: Turn a one-line project idea plus tech stack into a concise SPEC.md (MVP scope, data model, pages and APIs, phased tasks) after asking a few key questions; in an empty repo, also create a starter project with lint, typecheck and test but no features; then optionally split the spec into task cards (docs/PLAN.md + docs/tasks/). Use only when the user explicitly invokes /mvp-spec.
 disable-model-invocation: true
 metadata:
   installed-by: my-ai-workflow
@@ -11,8 +11,8 @@ metadata:
 Talk to the user in Traditional Chinese (Taiwan). Write `SPEC.md` content in English; keep the four section headings exactly as below.
 Argument: a one-line project description plus the tech stack.
 If the argument is missing the description or the stack, ask for it once before Step 1.
-This command writes `SPEC.md`; in an empty repo it also creates the starter project (Step 4). Never implement any SPEC feature.
-When talking to the user, call the starter project「初始專案」.
+This command writes `SPEC.md`; in an empty repo it also creates the starter project (Step 4); if the user agrees, it also writes task cards (Step 6). Never implement any SPEC feature.
+When talking to the user, call the starter project「初始專案」and task cards「任務卡」.
 Never read or print `.env*`, secret/credential files, or env vars.
 
 ## Step 0: Empty repo check
@@ -72,9 +72,63 @@ At most 50 lines in total, exactly these four sections in this order:
 5. Do not create pages, APIs, DB schema, env files, or anything from Phased Tasks. Do not commit.
 6. Run lint, typecheck, and test once each; read only the last 50 lines. If one fails, fix once; if it still fails, report it.
 
+## Step 5: Offer task cards
+
+1. Ask in Traditional Chinese whether to split `SPEC.md` into 任務卡, with a one-line recommendation: skip when the SPEC has 5 or fewer tasks and no unproven technical assumption; otherwise split.
+2. Wait for the answer. If no, go to Finish.
+
+## Step 6: Write task cards (only if the user agreed)
+
+Goal: each later session reads only `docs/PLAN.md` and one card, implements that card, and can verify it on its own.
+
+- One card = one session = one commit: about one module plus its tests, at most 8 files. Each SPEC task becomes 1 to 3 cards; no commit-level steps inside a card.
+- Order by risk, then dependencies. If the SPEC relies on an unproven assumption (third-party access, platform limits, performance, memory), add `Phase 0: Foundation + risk spikes` with one spike card `(S)` per assumption, before anything is built on it. A spike keeps its code as the module's first version and records results in Findings.
+- Put a shared-contracts card (types, API/message shapes, storage) in Phase 0 when 2 or more later cards share them.
+- Add a scaffold card only if Step 4 did not run and the project has no lint/typecheck/test commands.
+- Later phases follow the SPEC phases and still end in something runnable. Do not edit `SPEC.md`.
+- Keep pure logic in its own testable modules so "Done when" can name a single test file.
+- Mark `⚠` on a card that adds a dependency or needs a product decision, saying which; the implementer asks before coding.
+- "Done when" must be measurable: a test file, a command, or an observable behavior, with numbers where possible.
+
+1. Preview only `docs/PLAN.md` and the card count; wait for `OK`. On requested changes, revise and preview again.
+2. If `docs/PLAN.md` or `docs/tasks/` already exists, say so in the preview and ask before overwriting.
+3. After `OK`, write `docs/PLAN.md` and one `docs/tasks/T<NN>-<slug>.md` per card, at most 25 lines each.
+
+`docs/PLAN.md`, one line per card:
+
+```markdown
+# <Project> Build Plan
+
+How to continue: take the first unchecked card whose deps are ticked; read only that card and the files it names; implement only that card (one commit); run its "Done when"; tick it here and record decisions in its Findings. If a spike (S) disproves an assumption, stop and propose a SPEC/PLAN change.
+⚠ = ask the user before coding (new dependency or product decision).
+
+## Phase 0: Foundation + risk spikes
+- [ ] T01 <title> (dep: —) ⚠deps
+```
+
+Card:
+
+```markdown
+# T<NN> <title>
+Phase <n> · Deps: <cards or —> · ⚠ <what needs OK; omit if none>
+
+## Goal
+<1-2 lines; for a spike use "## Why a spike" and name the assumption>
+
+## Do
+- `<file path>`: <what to build>
+
+## Done when
+- <measurable check>
+
+## Findings
+-
+```
+
 ## Finish
 
-Report in Traditional Chinese, at most 4 lines:
+Report in Traditional Chinese, at most 5 lines:
 - `SPEC.md` written and its line count.
 - Starter mode: 初始專案 created, with lint/typecheck/test results. Otherwise: 初始專案 skipped because the folder is not empty.
-- Next: commit, then open a new conversation and run `/init-project`, then start the first task of Phase 1.
+- 任務卡: `docs/PLAN.md` and N cards written, or skipped.
+- Next: commit, then open a new conversation and run `/init-project`; then start the first task of Phase 1, or with 任務卡 just say「請繼續實作」.
