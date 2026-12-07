@@ -241,3 +241,49 @@ test('terminal: exit 0 but tests failed (npm test | tail) is marked failed, not 
   expect(shown).toContain('✗ 測試失敗 · exit 0 · 46 通過 · 2 失敗')
   await alone.unmount()
 })
+
+test('terminal: commands in a group opened with 展開 draw compact rows; ctrl+o rows stay full', async ($, on) => {
+  stubs(on)
+  const calls = [
+    {
+      tool_use_id: 'c1', tool: 'Bash', isRunning: false, isErrored: false, isInterrupted: false,
+      input: { command: `echo ${'x'.repeat(300)}\nseq 1 40`, description: 'Print numbers' },
+      output: { stdout: Array.from({ length: 40 }, (_, i) => String(i + 1)).join('\n'), stderr: '', interrupted: false },
+    },
+    {
+      tool_use_id: 'c2', tool: 'Bash', isRunning: false, isErrored: true, isInterrupted: false,
+      input: { command: 'npm test' }, output: 'Exit code 1\nFAIL src/a.test.ts',
+    },
+  ]
+  const group = await $.ui.mount({
+    plugin: 'diff-view', component: 'ToolGroup', requestId: 'g20', surface: 'terminal',
+    props: { calls, isActive: false, isExpanded: false },
+  } as never)
+  await group.press({ key: 'toggle' })
+  await group.unmount()
+
+  const row = (id: string, isExpanded = true) => ({
+    plugin: 'diff-view', component: 'ToolUse', requestId: id, surface: 'terminal',
+    props: { ...calls.find(c => c.tool_use_id === id), isExpanded },
+  }) as never
+
+  const ok = await $.ui.mount(row('c1'))
+  let shown = await texts(ok)
+  expect(shown).toContain('Print numbers')
+  expect(shown).toContain('（共 2 行）')
+  expect(shown).toContain('│ ')
+  expect(shown).toContain('⋯ 還有 34 行（ctrl+o 看全部）')
+  expect(shown).not.toContain('40')
+  await ok.unmount()
+
+  const bad = await $.ui.mount(row('c2'))
+  shown = await texts(bad)
+  expect(shown).toContain('✗ 失敗 · exit 1')
+  expect(shown).toContain('FAIL src/a.test.ts')
+  await bad.unmount()
+
+  // 不是按鈕打開的群組（ctrl+o）：照原樣
+  const other = await $.ui.mount({ ...(row('c1') as object), requestId: 'zz' } as never)
+  expect(await texts(other)).not.toContain('Print numbers')
+  await other.unmount()
+})

@@ -26,6 +26,8 @@ const MAX_REASON = 60
 
 // 展開時最多畫幾行 diff，超過就註明還有幾行
 const MAX_LINES = 80
+// 群組展開後，每個指令的輸出最多列幾行
+const MAX_OUTPUT_LINES = 6
 // 指令改到的檔案：收合時最多列幾個、展開時最多畫幾張框
 const MAX_FILES_LISTED = 3
 const MAX_FILES_DRAWN = 10
@@ -168,6 +170,30 @@ export function hiddenFailure(output: unknown): string {
   if (kind === 'tests') return '測試失敗'
   if (kind === 'other') return '檢查失敗'
   return ''
+}
+
+// 多行指令只顯示第一行（太長就截斷），後面註明共幾行
+function oneLine(command: string, width: number): string {
+  const lines = command.trim().split('\n')
+  const note = lines.length > 1 ? ` …（共 ${lines.length} 行）` : ''
+  return fit(lines[0] ?? '', Math.max(10, width - cells(note))) + note
+}
+
+// 指令輸出拆成一行一行：去掉終端機色碼、前後空行
+export function outputLines(output: unknown): string[] {
+  // eslint-disable-next-line no-control-regex
+  const lines = outputText(output).replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').replace(/\t/g, '  ').split('\n').map(l => l.replace(/\s+$/, ''))
+  while (lines.length > 0 && lines[0] === '') lines.shift()
+  while (lines.length > 0 && lines[lines.length - 1] === '') lines.pop()
+  return lines
+}
+
+// 失敗指令的標題：「✗ 失敗 · exit 1」「✗ 測試失敗 · 46 通過 · 2 失敗」
+function statusOf(output: unknown, isErrored: boolean): string {
+  const text = outputText(output)
+  if (!isErrored) return ['✗ ' + hiddenFailure(output), testSummary(text)].filter(Boolean).join(' · ')
+  const { code } = failureOf(text)
+  return ['✗ 失敗', code !== null ? `exit ${code}` : '', testSummary(text)].filter(Boolean).join(' · ')
 }
 
 type Ui = Elements['terminal']
@@ -336,6 +362,60 @@ export const register: Register = on => {
     if (opened.has(id)) opened.delete(id)
     else opened.add(id)
   }
+  // 用「展開」按鈕打開的群組裡，各指令的 tool_use_id
+  const unfolded = new Set<string>()
+
+  // 群組展開後的指令列：說明一行、指令縮成一行、輸出只列前幾行並加淡色左邊線，
+  // 改到的檔案每個一行，失敗時標紅色 ✗。ctrl+o（不是按鈕打開的）照 Claude Code 原樣完整顯示
+  on('ui.render', { component: 'ToolUse' }, async ($, e, next) => {
+    const p = e.props
+    if (e.surface !== 'terminal' || p.tool !== 'Bash' || p.isRunning || !unfolded.has(e.requestId)) return next(e)
+    const input = p.input as { command?: unknown; description?: unknown } | null
+    const command = typeof input?.command === 'string' ? input.command : ''
+    if (!command) return next(e)
+
+    const ui = $.ui.resolve(e)
+    const { Box, Text } = ui
+    const columns = e.viewport?.columns ?? 100
+    const description = typeof input?.description === 'string' ? input.description : ''
+    const failed = p.isErrored || !!hiddenFailure(p.output)
+    const status = p.isInterrupted ? '已中斷' : failed ? statusOf(p.output, p.isErrored) : ''
+    const lines = outputLines(p.output)
+    const shown = lines.slice(0, MAX_OUTPUT_LINES)
+    const diffs = p.isErrored ? null : bashDiffs(p.output, await $.session.cwd())
+
+    return (
+      <Box flexDirection="column">
+        <Text>
+          <Text color={failed ? C.red : p.isInterrupted ? C.overlay : C.green}>⏺</Text>{' '}
+          <Text bold color={C.text}>{description ? fit(description, columns - 4) : oneLine(command, columns - 4)}</Text>
+        </Text>
+        {description ? <Text color={C.overlay}>{`  $ ${oneLine(command, columns - 6)}`}</Text> : null}
+        {status ? <Text color={p.isInterrupted ? C.overlay : C.red} bold>{fit(`  ${status}`, columns - 2)}</Text> : null}
+        {shown.map(l => (
+          <Text>
+            <Text color={failed ? C.red : C.border}>{'  │ '}</Text>
+            <Text color={failed ? C.redText : C.subtext}>{fit(l, columns - 6)}</Text>
+          </Text>
+        ))}
+        {lines.length > shown.length ? (
+          <Text color={C.divider}>{`  │ ⋯ 還有 ${lines.length - shown.length} 行（ctrl+o 看全部）`}</Text>
+        ) : null}
+        {diffs
+          ? diffs.files.slice(0, MAX_FILES_LISTED).map(f => (
+              <Text>
+                <Text color={C.overlay}>{'  ⎿  '}</Text>
+                <Text color={C.text}>{`${f.path} `}</Text>
+                {statLabel(ui, f)}
+              </Text>
+            ))
+          : null}
+        {diffs && diffs.files.length - MAX_FILES_LISTED + diffs.more > 0 ? (
+          <Text color={C.divider}>{`     還有 ${diffs.files.length - MAX_FILES_LISTED + diffs.more} 個檔`}</Text>
+        ) : null}
+      </Box>
+    )
+  })
 
   // 工具群組：收合時在同一行最後加「展開」；打開後展開成一列一列，最後加「收合」
   on('ui.render', { component: 'ToolGroup' }, async ($, e, next) => {
@@ -347,6 +427,8 @@ export const register: Register = on => {
     }
 
     if (opened.has(e.requestId)) {
+      // 記下這個群組裡的指令：它們的列改用精簡樣式（ctrl+o 打開的不算，照原樣完整顯示）
+      for (const c of e.props.calls) if (c.tool_use_id) unfolded.add(c.tool_use_id)
       const rows = await next({ ...e, props: { ...e.props, isExpanded: true } })
       return (
         <Box flexDirection="column">
