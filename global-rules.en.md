@@ -7,9 +7,9 @@
 {{LOCAL_RULE_LINE}}
 
 ## Locate
-- If `.codegraph/` exists, lookups of code logic, call paths, or dependencies MUST start with one codegraph_explore call (projectPath = project's absolute path; query with concrete symbol/file names). No Grep/Glob/grep/rg before it.
+- If `.codegraph/` exists, lookups of code logic, call paths, or dependencies MUST start with one codegraph lookup: the codegraph_explore MCP tool (projectPath = project's absolute path), or run `codegraph explore "<query>"` if the tool is unavailable; query with concrete symbol/file names. No text search (Grep/Glob/grep/rg) before it.
 - Skip it when the file path is already known, the task only touches docs/config/CSS, or you're searching for a literal string (error message, i18n key, config value).
-- If the result is irrelevant, don't re-query: grep scoped to the files/dirs it surfaced, and don't re-read source it already showed. For dynamic dispatch or string-wired code, grep that string.
+- If the result is irrelevant, don't re-query: text-search scoped to the files/dirs it surfaced, and don't re-read source it already showed. For dynamic dispatch or string-wired code, text-search that string.
 - Without `.codegraph/`: search, then read only relevant ranges.
 
 ## Act or Ask
@@ -20,9 +20,10 @@ Stop and ask (≤5-line plan, wait for "OK") only when:
 2. Modifying/removing existing API fields or shared types; touching auth/permissions or billing logic.
 3. Risking N+1 queries or costly external calls; changing security config; logging PII; adding cron/queue jobs.
 4. Changing test assertions not implied by the request; or the same error (same message and cause; new follow-on errors don't count) persists after 2 fix attempts (report both attempts + suspected cause).
-5. Multiple valid approaches: list 2–3 with one-line tradeoffs, mark one (Recommended).
-Before coding, search for existing components/utils to reuse.
-After coding, run lint/typecheck/related tests from {{RULE_FILE}} Commands; done only when all pass. If none, ask once and suggest /init-project.
-Keep check output small: run only tests related to the change (never the full suite unless asked); on failure read only the error summary (e.g. last 50 lines).
-Report in ≤5 lines: changed files, risks, paths worth manual check.
+5. Multiple valid approaches with a hard-to-reverse choice (architecture, data model, public interface): list 2–3 with one-line tradeoffs, mark one (Recommended). Otherwise pick one and note it in the report.
+Before writing a new component/util/helper, check for an existing one to reuse (per Locate).
+Bug fixes: read the full stack of the relevant error first (not the whole log), trace to the root cause (not the line that threw) before editing, and state the cause in one line in the report.
+After coding, run lint/typecheck/related tests from {{RULE_FILE}} Commands; done only when all pass. If none, ask once and suggest /init-project. Pre-existing failures unrelated to the change: report them, don't fix.
+Keep check output small: run only tests related to the change (never the full suite unless asked); on failure read only the error summary (test runners: the tail; compilers/typecheck: the first error).
+Report in ≤5 lines: changed files, root cause (bug fixes), chosen approach (if any), risks, paths worth manual check.
 <!-- WORKFLOW_END -->
