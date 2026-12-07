@@ -16,7 +16,7 @@ REQUIRED_SKILLS="init-project diff-review"
 OPTIONAL_SKILLS="locate quick-fix mvp-spec commit"
 
 # 選用 mod：只支援 Claude Code，只在終端機生效。每個 mod 的檔案都是 MOD_FILES 這幾個
-OPTIONAL_MODS="turn-cards status-bar diff-view code-frame codegraph-guard env-guard"
+OPTIONAL_MODS="turn-cards status-bar diff-view code-frame reply-style codegraph-guard env-guard"
 MOD_FILES=".claude-plugin/plugin.json hooks/hooks.json hooks/register.tsx"
 MARKET_NAME="my-ai-workflow"
 MARKET_DIR="$CONFIG_DIR/marketplace"
@@ -150,7 +150,7 @@ my-ai-workflow 安裝程式 $VERSION
   --force           沒偵測到任何 AI 工具時仍繼續安裝
   --tools=a,b       指定工具：claude、antigravity、codex
   --skills=a,b      指定選用 Skills：locate、quick-fix、mvp-spec、commit
-  --mods=a,b        指定選用 mod（只支援 Claude Code）：turn-cards、status-bar、diff-view、code-frame、codegraph-guard、env-guard
+  --mods=a,b        指定選用 mod（只支援 Claude Code）：turn-cards、status-bar、diff-view、code-frame、reply-style、codegraph-guard、env-guard
   --ref=<tag|分支>   從指定的 tag 或分支下載（預設 ${VERSION}），例如測試用 --ref=main
   -h, --help        顯示這份說明
 
@@ -425,6 +425,7 @@ mod_desc() {
     status-bar) echo "彩色狀態列：模型、effort、git、ctx、5h／7d 用量、花費" ;;
     diff-view) echo "diff 與指令群組預設收合，點按鈕單獨展開" ;;
     code-frame) echo "回答裡的程式碼區塊加框，標出語言與行數" ;;
+    reply-style) echo "回答的標題、清單、行內程式碼上色，注意／警告變成框" ;;
     codegraph-guard) echo "有 .codegraph/ 時，先提醒用 codegraph 再搜尋（桌面版也生效）" ;;
     env-guard) echo "擋下讀取 .env 與印出環境變數（桌面版也生效）" ;;
     *) echo "" ;;
@@ -860,7 +861,7 @@ select_mods() {
   fi
   if [ -n "$OPT_MODS" ]; then
     resolve_choices "$OPT_MODS" "$OPTIONAL_MODS" 0
-    [ -z "$INVALID_CHOICES" ] || die "--mods 有不認得的 mod：${INVALID_CHOICES}。可用的有：turn-cards、status-bar、diff-view、code-frame、codegraph-guard、env-guard。"
+    [ -z "$INVALID_CHOICES" ] || die "--mods 有不認得的 mod：${INVALID_CHOICES}。可用的有：turn-cards、status-bar、diff-view、code-frame、reply-style、codegraph-guard、env-guard。"
   elif [ "$INTERACTIVE" = 1 ]; then
     mods_menu
   else

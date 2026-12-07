@@ -1,0 +1,301 @@
+import type { Register, RenderChildren } from 'claude-code'
+
+// Claude 的回答：標題加色條與細線、行內程式碼加底色、清單符號上色、
+// 「注意／警告／提示／建議」引用變成框、表格加框、結尾的問句加亮。
+// 只在終端機生效；程式碼區塊與畫不下的表格交回 Claude Code 原本的畫法（code-frame 照常加框）。
+// 解析失敗就整段照原樣畫。配色：Catppuccin Mocha
+
+const C = {
+  text: '#cdd6f4',
+  dim: '#7f849c',
+  rule: '#45475a',
+  pill: '#313244',
+  mauve: '#cba6f7',
+  blue: '#89b4fa',
+  sky: '#89dceb',
+  teal: '#94e2d5',
+  green: '#a6e3a1',
+  yellow: '#f9e2af',
+  peach: '#fab387',
+  red: '#f38ba8',
+}
+
+type Callout = { icon: string; label: string; color: string }
+
+const CALLOUTS: [RegExp, Callout][] = [
+  [/^(警告|錯誤|危險|caution|danger|warning)$/i, { icon: '✖', label: '警告', color: C.red }],
+  [/^(注意|重要|important)$/i, { icon: '⚠', label: '注意', color: C.yellow }],
+  [/^(建議|推薦|recommended?)$/i, { icon: '★', label: '建議', color: C.green }],
+  [/^(提示|備註|說明|tip|note|info)$/i, { icon: 'ℹ', label: '提示', color: C.blue }],
+]
+
+export type Block =
+  | { kind: 'blank' }
+  | { kind: 'heading'; level: number; text: string }
+  | { kind: 'rule' }
+  | { kind: 'item'; depth: number; marker: string; text: string }
+  | { kind: 'quote'; callout?: Callout; title?: string; lines: string[] }
+  | { kind: 'table'; rows: string[][]; raw: string }
+  | { kind: 'raw'; raw: string }
+  | { kind: 'para'; text: string }
+
+const FENCE = /^\s{0,3}(`{3,}|~{3,})/
+const TABLE_SEP = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/
+
+const cells = (line: string) =>
+  line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => c.trim())
+
+function calloutOf(first: string): { callout?: Callout; rest: string; title?: string } {
+  // GitHub 寫法：[!NOTE]
+  const gh = first.match(/^\[!(\w+)\]\s*(.*)$/)
+  // 一般寫法：**注意**：…、注意：…
+  const zh = first.match(/^\*{0,2}([^*:：\s]{1,12})\*{0,2}\s*[:：]\s*(.*)$/)
+  const m = gh ?? zh
+  if (!m) return { rest: first }
+  for (const [re, c] of CALLOUTS) if (re.test(m[1] ?? '')) return { callout: c, rest: m[2] ?? '' }
+  return { rest: first }
+}
+
+export function parse(src: string): Block[] {
+  const lines = src.replace(/\r\n/g, '\n').split('\n')
+  const out: Block[] = []
+  let i = 0
+  while (i < lines.length) {
+    const line = lines[i] ?? ''
+    const fence = line.match(FENCE)
+    if (fence) {
+      const f = fence[1] ?? '```'
+      const close = new RegExp(`^\\s{0,3}${f[0] === '`' ? '`' : '~'}{${f.length},}\\s*$`)
+      let j = i + 1
+      while (j < lines.length && !close.test(lines[j] ?? '')) j++
+      out.push({ kind: 'raw', raw: lines.slice(i, Math.min(j + 1, lines.length)).join('\n') })
+      i = j + 1
+      continue
+    }
+    if (line.trim() === '') {
+      if (out.length && out[out.length - 1]?.kind !== 'blank') out.push({ kind: 'blank' })
+      i++
+      continue
+    }
+    const h = line.match(/^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/)
+    if (h) {
+      out.push({ kind: 'heading', level: (h[1] ?? '#').length, text: h[2] ?? '' })
+      i++
+      continue
+    }
+    if (/^\s{0,3}([-*_])(\s*\1){2,}\s*$/.test(line)) {
+      out.push({ kind: 'rule' })
+      i++
+      continue
+    }
+    if (line.includes('|') && i + 1 < lines.length && TABLE_SEP.test(lines[i + 1] ?? '')) {
+      let j = i + 2
+      while (j < lines.length && (lines[j] ?? '').includes('|') && (lines[j] ?? '').trim() !== '') j++
+      const rows = [line, ...lines.slice(i + 2, j)].map(l => cells(l ?? ''))
+      out.push({ kind: 'table', rows, raw: lines.slice(i, j).join('\n') })
+      i = j
+      continue
+    }
+    if (/^\s{0,3}>/.test(line)) {
+      const body: string[] = []
+      while (i < lines.length && /^\s{0,3}>/.test(lines[i] ?? '')) {
+        body.push((lines[i] ?? '').replace(/^\s{0,3}>\s?/, ''))
+        i++
+      }
+      const { callout, rest } = calloutOf((body[0] ?? '').trim())
+      if (callout) out.push({ kind: 'quote', callout, lines: [rest, ...body.slice(1)].filter(l => l.trim() !== '') })
+      else out.push({ kind: 'quote', lines: body })
+      continue
+    }
+    const li = line.match(/^(\s*)([-*+]|\d{1,3}[.)])\s+(.*)$/)
+    if (li) {
+      out.push({ kind: 'item', depth: Math.floor((li[1] ?? '').replace(/\t/g, '  ').length / 2), marker: li[2] ?? '-', text: li[3] ?? '' })
+      i++
+      continue
+    }
+    out.push({ kind: 'para', text: line.trim() })
+    i++
+  }
+  while (out.length && out[out.length - 1]?.kind === 'blank') out.pop()
+  return out
+}
+
+// 終端機的顯示寬度：中日韓全形字與 emoji 佔兩格
+export function width(s: string): number {
+  let w = 0
+  for (const ch of s) {
+    const c = ch.codePointAt(0) ?? 0
+    w += (c >= 0x1100 && c <= 0x115f) || (c >= 0x2e80 && c <= 0xa4cf) || (c >= 0xac00 && c <= 0xd7a3) ||
+      (c >= 0xf900 && c <= 0xfaff) || (c >= 0xfe30 && c <= 0xfe4f) || (c >= 0xff00 && c <= 0xff60) ||
+      (c >= 0xffe0 && c <= 0xffe6) || (c >= 0x1f300 && c <= 0x1faff) || (c >= 0x20000 && c <= 0x3fffd) ? 2 : 1
+  }
+  return w
+}
+
+// 去掉行內 markdown 記號，算表格欄寬用
+const plain = (s: string) =>
+  s.replace(/`([^`]+)`/g, '$1').replace(/\*\*([^*]+)\*\*/g, '$1').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+
+const pad = (s: string, w: number) => s + ' '.repeat(Math.max(0, w - width(plain(s))))
+
+const INLINE = /`([^`\n]+)`|\*\*([^*\n]+)\*\*|\[([^\]\n]+)\]\(([^)\s]+)\)|~~([^~\n]+)~~|(?<![*\w])\*([^*\s][^*\n]*?)\*(?![*\w])/g
+const PATHLIKE = /^[~.\w@-]*[\\/][\w@./\\-]*$|^[\w@-]+\.[a-z0-9]{1,6}$/i
+
+export const register: Register = on => {
+  on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
+    if (e.surface !== 'terminal' || e.props.isSummary || e.props.text.trim() === '') return next(e)
+
+    let blocks: Block[]
+    try {
+      blocks = parse(e.props.text)
+    } catch {
+      return next(e)
+    }
+
+    const { Box, Text } = $.ui.resolve(e)
+    const cols = Math.max(20, (e.viewport?.columns ?? 80) - 4)
+
+    const inline = (s: string, base?: string) => {
+      const parts: RenderChildren[] = []
+      let last = 0
+      let k = 0
+      for (const m of s.matchAll(INLINE)) {
+        const at = m.index ?? 0
+        if (at > last) parts.push(s.slice(last, at))
+        const key = `i${k++}`
+        if (m[1] !== undefined) {
+          parts.push(PATHLIKE.test(m[1])
+            ? <Text key={key} color={C.teal} underline>{m[1]}</Text>
+            : <Text key={key} color={C.peach} backgroundColor={C.pill}>{` ${m[1]} `}</Text>)
+        } else if (m[2] !== undefined) {
+          parts.push(<Text key={key} color={C.yellow} bold>{m[2]}</Text>)
+        } else if (m[3] !== undefined) {
+          parts.push(<Text key={key} color={C.blue} underline>{m[3]}</Text>)
+          if (m[4] !== m[3]) parts.push(<Text key={`${key}u`} color={C.dim}>{` ${m[4]}`}</Text>)
+        } else if (m[5] !== undefined) {
+          parts.push(<Text key={key} strikethrough color={C.dim}>{m[5]}</Text>)
+        } else {
+          parts.push(<Text key={key} italic>{m[6]}</Text>)
+        }
+        last = at + m[0].length
+      }
+      if (last < s.length) parts.push(s.slice(last))
+      return <Text color={base}>{parts}</Text>
+    }
+
+    // 最後一段是問句就加亮（「要繼續嗎？」）
+    const lastIdx = blocks.length - 1
+    const isQuestion = (b: Block, idx: number) => idx === lastIdx && b.kind === 'para' && /[?？]$/.test(b.text)
+
+    const rows: RenderChildren[] = []
+    for (let idx = 0; idx < blocks.length; idx++) {
+      const b = blocks[idx]
+      if (!b) continue
+      const key = `b${idx}`
+      switch (b.kind) {
+        case 'blank':
+          rows.push(<Text key={key}> </Text>)
+          break
+        case 'heading':
+          if (b.level <= 2) {
+            rows.push(
+              <Box key={key} flexDirection="column">
+                <Text color={C.mauve} bold>{`▍${plain(b.text)}`}</Text>
+                <Text color={C.rule}>{'─'.repeat(Math.min(cols, 48))}</Text>
+              </Box>,
+            )
+          } else {
+            rows.push(<Text key={key} color={C.blue} bold>{plain(b.text)}</Text>)
+          }
+          break
+        case 'rule':
+          rows.push(<Text key={key} color={C.rule}>{'─'.repeat(Math.min(cols, 48))}</Text>)
+          break
+        case 'item': {
+          const task = b.text.match(/^\[([ xX])\]\s+(.*)$/)
+          const num = /^\d/.test(b.marker)
+          const mark = task
+            ? <Text color={task[1] === ' ' ? C.dim : C.green}>{task[1] === ' ' ? '○ ' : '✔ '}</Text>
+            : num
+              ? <Text><Text color={C.mauve} bold>{b.marker.slice(0, -1)}</Text><Text color={C.dim}>{`${b.marker.slice(-1)} `}</Text></Text>
+              : <Text color={C.mauve}>{b.depth > 0 ? '◦ ' : '• '}</Text>
+          rows.push(
+            <Box key={key} flexDirection="row" paddingLeft={b.depth * 2}>
+              {mark}
+              <Box flexShrink={1}>{inline(task ? task[2] ?? '' : b.text)}</Box>
+            </Box>,
+          )
+          break
+        }
+        case 'quote':
+          if (b.callout) {
+            const c = b.callout
+            rows.push(
+              <Box key={key} borderStyle="round" borderColor={c.color} flexDirection="column" paddingX={1}>
+                <Text color={c.color} bold>{`${c.icon} ${c.label}`}</Text>
+                {b.lines.map((l, n) => <Box key={`${key}l${n}`}>{inline(l)}</Box>)}
+              </Box>,
+            )
+          } else {
+            rows.push(
+              <Box key={key} flexDirection="column">
+                {b.lines.map((l, n) => (
+                  <Box key={`${key}l${n}`} flexDirection="row">
+                    <Text color={C.rule}>{'▎ '}</Text>
+                    <Box flexShrink={1}>{inline(l, C.dim)}</Box>
+                  </Box>
+                ))}
+              </Box>,
+            )
+          }
+          break
+        case 'table': {
+          const n = Math.max(...b.rows.map(r => r.length))
+          const ws = Array.from({ length: n }, (_, c) => Math.max(...b.rows.map(r => width(plain(r[c] ?? '')))))
+          const total = ws.reduce((a, w) => a + w + 3, 1)
+          if (total > cols) {
+            rows.push(<Box key={key}>{await next({ ...e, props: { ...e.props, text: b.raw } })}</Box>)
+            break
+          }
+          const line = (r: string[], head: boolean) => (
+            <Text>
+              {ws.map((w, c) => (
+                <Text key={`c${c}`}>
+                  <Text color={C.rule}>{c === 0 ? '│ ' : ' │ '}</Text>
+                  {head
+                    ? <Text color={C.mauve} bold>{pad(plain(r[c] ?? ''), w)}</Text>
+                    : <Text>{inline(r[c] ?? '')}{' '.repeat(Math.max(0, w - width(plain(r[c] ?? ''))))}</Text>}
+                </Text>
+              ))}
+              <Text color={C.rule}>{' │'}</Text>
+            </Text>
+          )
+          const edge = (l: string, m: string, r: string) =>
+            <Text color={C.rule}>{l + ws.map(w => '─'.repeat(w + 2)).join(m) + r}</Text>
+          rows.push(
+            <Box key={key} flexDirection="column">
+              {edge('╭', '┬', '╮')}
+              {line(b.rows[0] ?? [], true)}
+              {edge('├', '┼', '┤')}
+              {b.rows.slice(1).map((r, k) => <Box key={`${key}r${k}`}>{line(r, false)}</Box>)}
+              {edge('╰', '┴', '╯')}
+            </Box>,
+          )
+          break
+        }
+        case 'raw':
+          rows.push(<Box key={key} flexDirection="column">{await next({ ...e, props: { ...e.props, text: b.raw } })}</Box>)
+          break
+        case 'para':
+          rows.push(
+            <Box key={key}>
+              {isQuestion(b, idx) ? <Text color={C.sky} bold>{plain(b.text)}</Text> : inline(b.text)}
+            </Box>,
+          )
+          break
+      }
+    }
+
+    return <Box flexDirection="column">{rows}</Box>
+  })
+}

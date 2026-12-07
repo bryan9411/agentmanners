@@ -1,0 +1,5 @@
+{
+  "name": "reply-style",
+  "version": "0.1.0",
+  "description": "Terminal only: Claude's replies get colored headings, inline code pills, list markers, callout boxes for warnings and tips, and framed tables; code blocks are left to Claude Code."
+}
