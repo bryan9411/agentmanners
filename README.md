@@ -115,7 +115,7 @@ AI 寫完會自己跑 lint、typecheck 和相關測試，全部通過才算完�
 
 | mod | 效果 |
 |---|---|
-| `codegraph-guard` | 專案有 `.codegraph/` 時，AI 還沒用 CodeGraph 就全專案搜尋，先擋一次並提醒；再搜一次就放行，不會卡住 |
+| `codegraph-guard` | 專案有 CodeGraph 索引（`.codegraph/codegraph.db`）時，AI 還沒用 CodeGraph 就全專案搜尋，先擋一次並提醒；再搜一次就放行，不會卡住 |
 | `env-guard` | 擋下讀取 `.env` 類檔案和 `printenv`、`env` 這類指令；`.env.example` 照常可讀，`cp .env.example .env` 也照常 |
 
 | 你可能想知道 | 說明 |

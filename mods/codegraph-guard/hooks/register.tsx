@@ -8,6 +8,7 @@ import type { EngineInterface, Register } from 'claude-code'
 type Turn = { usedCodegraph: boolean; reminded: boolean }
 
 // 專案的 .codegraph/ 所在資料夾：從目前資料夾往上找；沒有就是 null
+// 要有 codegraph.db 才算索引：~/.codegraph 是 codegraph 本身的安裝資料夾，不能當成專案索引
 async function codegraphRoot($: EngineInterface, cache: Map<string, string | null>): Promise<string | null> {
   const cwd = await $.session.cwd()
   const cached = cache.get(cwd)
@@ -16,7 +17,7 @@ async function codegraphRoot($: EngineInterface, cache: Map<string, string | nul
   let found: string | null = null
   for (;;) {
     try {
-      if (await $.fs.exists(`${dir}/.codegraph`)) {
+      if (await $.fs.exists(`${dir}/.codegraph/codegraph.db`)) {
         found = dir
         break
       }

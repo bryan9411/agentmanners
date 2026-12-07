@@ -2,10 +2,13 @@ import { expect, test } from 'claude-code/testing'
 
 type TestOn = Parameters<Extract<Parameters<typeof test>[1], (...args: never[]) => unknown>>[1]
 
-function stubs(on: TestOn, hasIndex: boolean) {
+function stubs(on: TestOn, hasIndex: boolean, otherPaths: string[] = []) {
   on('tool.call', () => ({ result: { ran: true } }) as never)
   on('session.cwd', () => ({ value: '/proj/app' }))
-  on('fs.exists', (_, e) => ({ value: hasIndex && (e as { path: string }).path === '/proj/.codegraph' }) as never)
+  on('fs.exists', (_, e) => {
+    const path = (e as { path: string }).path
+    return { value: (hasIndex && path === '/proj/.codegraph/codegraph.db') || otherPaths.includes(path) } as never
+  })
   on('prompt.submit', (_, e) => ({ text: (e as { text: string }).text }) as never)
 }
 
@@ -44,6 +47,11 @@ test('literal strings, piped greps and single-file greps are not reminded', asyn
   ]) {
     expect(`${command} → ${await call($, { tool: 'Bash', command })}`).toBe(`${command} → allowed`)
   }
+})
+
+test('a .codegraph folder without codegraph.db (like ~/.codegraph, the install folder) is not an index', async ($, on) => {
+  stubs(on, false, ['/.codegraph', '/proj/.codegraph'])
+  expect(await call($, { tool: 'Bash', command: 'rg -n createOrder src' })).toBe('allowed')
 })
 
 test('projects without .codegraph are never reminded', async ($, on) => {
