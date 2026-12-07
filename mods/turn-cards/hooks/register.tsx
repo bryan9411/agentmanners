@@ -28,8 +28,9 @@ const EDIT_TOOLS = new Set(['Edit', 'MultiEdit', 'Write', 'NotebookEdit'])
 
 // 存在 $.store 的每則問題：編號、送出時間（null = 不知道）
 type PromptRecord = { n: number; t: number | null }
-// 存在 $.store 的每輪結尾：結束時間、改過的檔案
-type EndRecord = { at: number; files: string[] }
+// 存在 $.store 的每輪結尾：結束時間、改過的檔案、這輪的 Token（送出含快取／輸出）與估計花費
+// tok、usd 是後來加的，舊紀錄沒有，就不顯示
+type EndRecord = { at: number; files: string[]; tok?: { in: number; out: number }; usd?: number }
 
 // 工具列：顯示名稱、圓點顏色、參數怎麼摘要；沒列到的工具照原樣畫
 const TOOLS: Record<string, { label: string; color: string; arg: (input: Record<string, unknown>) => unknown }> = {
@@ -44,6 +45,22 @@ function hhmm(ms: number): string {
   const d = new Date(ms)
   const pad = (n: number) => String(n).padStart(2, '0')
   return `${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+// 把 token 數寫短：8123 → 8k、1234567 → 1.2M（和 status-bar 同一種寫法）
+function short(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`
+  if (n >= 1000) return `${Math.round(n / 1000)}k`
+  return String(n)
+}
+
+// 「↑1.2M ↓3k 約$0.42」：↑ 送出（含快取讀寫），↓ 模型輸出；花費是 Claude Code 的估計值，不是帳單
+function usageText(record: EndRecord): string {
+  const parts: string[] = []
+  const tok = record.tok
+  if (tok && typeof tok.in === 'number' && typeof tok.out === 'number') parts.push(`↑${short(tok.in)} ↓${short(tok.out)}`)
+  if (typeof record.usd === 'number') parts.push(`約$${record.usd.toFixed(2)}`)
+  return parts.join(' ')
 }
 
 function duration(ms: number): string {
@@ -110,6 +127,7 @@ type State = {
   files: Set<string>
   pendingEnd: EndRecord | null
   maxSeen: number
+  usdAtStart: number | null
 }
 
 // 問題的編號與時間：存在本機，/resume 回到舊對話時照樣顯示
@@ -191,6 +209,8 @@ async function endSummary($: EngineInterface, st: State, id: string): Promise<st
     } else if (files.length > 0) {
       summary += ` · 改 ${files.join('、')}`
     }
+    const usage = usageText(record)
+    if (usage) summary += ` · ${usage}`
     summary += ` · ${hhmm(record.at)}`
   }
   st.ends.set(id, summary)
@@ -213,6 +233,7 @@ export const register: Register = on => {
     files: new Set(),
     pendingEnd: null,
     maxSeen: 0,
+    usdAtStart: null,
   }
   // 使用者點「展開」打開的問題卡片（重新載入後回到收合）
   const opened = new Set<string>()
@@ -235,8 +256,27 @@ export const register: Register = on => {
     return result
   }).catch(($, e, next) => next(e))
 
+  // 主對話每輪開始時記下目前累計花費，結束時相減就是這一輪的（子代理的花費也算在內）
+  on('turn.start', async ($, e, next) => {
+    if (!e.agentId) st.usdAtStart = (await $.session.usage().catch(() => null))?.cost?.usd ?? null
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
+  // 子代理的一輪結束不算，只記主對話的
   on('turn.complete', async ($, e, next) => {
-    st.pendingEnd = { at: await $.clock.now(), files: [...st.files] }
+    if (e.agentId) return next(e)
+    const end: EndRecord = { at: await $.clock.now(), files: [...st.files] }
+    const u = e.usage
+    if (u) {
+      end.tok = {
+        in: u.input_tokens + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0),
+        out: u.output_tokens,
+      }
+    }
+    const usd = (await $.session.usage().catch(() => null))?.cost?.usd
+    if (typeof usd === 'number' && st.usdAtStart !== null) end.usd = Math.max(0, usd - st.usdAtStart)
+    st.usdAtStart = null
+    st.pendingEnd = end
     return next(e)
   })
 
@@ -346,7 +386,7 @@ export const register: Register = on => {
     )
   })
 
-  // 每輪結尾：「──── 完成 · 8s · 改 hello.js、README.md · 14:12 ────」
+  // 每輪結尾：「──── 完成 · 8s · 改 hello.js、README.md · ↑120k ↓3k 約$0.42 · 14:12 ────」
   on('ui.render', { component: 'TurnDuration' }, async ($, e, next) => {
     if (e.surface !== 'terminal' || e.props.isExpanded || e.props.waitingFor) return next(e)
 

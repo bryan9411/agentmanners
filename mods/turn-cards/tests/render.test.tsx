@@ -136,6 +136,25 @@ test('terminal: the end-of-turn line lists the files changed this turn', async (
   await ui.unmount()
 })
 
+test('terminal: the end-of-turn line shows this turn\'s tokens and estimated cost', async ($, on) => {
+  stubs(on)
+  let usd = 1.2
+  on('session.usage', () => ({ value: { startedAt: 0, context: { window: 200_000 }, rateLimits: [], cost: { usd } } }) as never)
+  on('turn.start', () => ({ turnId: 't1' }) as never)
+  on('turn.complete', () => ({ text: 'done' }) as never)
+
+  await $.turn.start({ text: '問題', turnId: 't1' } as never)
+  usd = 1.62
+  await $.turn.complete({
+    answer: 'done', turnId: 't1',
+    usage: { input_tokens: 2000, output_tokens: 3200, cache_read_input_tokens: 110_000, cache_creation_input_tokens: 8000, model: 'claude-opus-5-5' },
+  } as never)
+
+  const ui = await $.ui.mount({ ...END, requestId: 'end-usage', surface: 'terminal' })
+  expect(await texts(ui)).toContain('完成 · 21s · ↑120k ↓3k 約$0.42 · ')
+  await ui.unmount()
+})
+
 test('terminal: welcome box and tool row draw', async $ => {
   const welcome = await $.ui.mount({ ...WELCOME, surface: 'terminal' })
   expect(await texts(welcome)).toContain('Welcome to Claude Code!')
