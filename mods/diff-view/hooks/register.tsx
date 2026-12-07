@@ -19,6 +19,9 @@ const C = {
   green: '#a6e3a1',
   redText: '#f2cdcd',
   greenText: '#d9f2d4',
+  blue: '#89b4fa',
+  sky: '#89dceb',
+  mauve: '#cba6f7',
 }
 
 // 失敗原因最多顯示幾欄
@@ -196,6 +199,56 @@ function statusOf(output: unknown, isErrored: boolean): string {
   return ['✗ 失敗', code !== null ? `exit ${code}` : '', testSummary(text)].filter(Boolean).join(' · ')
 }
 
+const EDIT_TOOLS = new Set(['Edit', 'MultiEdit', 'Write', 'NotebookEdit'])
+
+// 展開群組裡一列的標題：工具名稱、對象（檔案、查詢…）、圓點顏色
+// MCP 工具（mcp__伺服器__工具）寫成「伺服器 · 工具」
+export function toolSpec(tool: string, input: unknown, cwd: string): { label: string; arg: string; color: string } {
+  const i = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>
+  const str = (v: unknown) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '')
+  const path = str(i.file_path) || str(i.notebook_path)
+  if (EDIT_TOOLS.has(tool)) return { label: tool === 'Write' ? 'Write' : 'Update', arg: relative(path, cwd), color: C.blue }
+  if (tool === 'Read') return { label: 'Read', arg: relative(path, cwd), color: C.sky }
+  // 對象：常見欄位依序找第一個有值的
+  const first = ['description', 'query', 'pattern', 'url', 'skill', 'prompt', 'title', 'slug', 'path']
+    .map(k => str(i[k]))
+    .find(v => v !== '') ?? Object.values(i).map(str).find(v => v !== '') ?? ''
+  const mcp = /^mcp__(.+?)__(.+)$/.exec(tool)
+  if (mcp) {
+    const server = (mcp[1] as string).replace(/^claude_ai_|^plugin_/, '').replace(/_/g, ' ')
+    return { label: `${server} · ${(mcp[2] as string).replace(/_/g, ' ')}`, arg: first, color: C.mauve }
+  }
+  return { label: tool, arg: first, color: C.overlay }
+}
+
+// 改檔工具的結果：一個檔案的增刪行數；不是改檔或看不出來就是 null
+function changedFile(tool: string, output: unknown, cwd: string): FileDiff | null {
+  if (!EDIT_TOOLS.has(tool) || !output || typeof output !== 'object') return null
+  const out = output as EditResult
+  if (typeof out.filePath !== 'string') return null
+  if (tool === 'Write' && out.type === 'create') {
+    const content = typeof out.content === 'string' ? out.content.replace(/\n$/, '') : ''
+    const lines = content === '' ? [] : content.split('\n').map(l => `+${l}`)
+    return { path: relative(out.filePath, cwd), kind: 'new', hunks: [{ oldStart: 0, oldLines: 0, newStart: 1, newLines: lines.length, lines }] }
+  }
+  const hunks = hunksOf(out)
+  return hunks.length > 0 ? { path: relative(out.filePath, cwd), kind: 'edit', hunks } : null
+}
+
+// 其他工具的結果摘要：讀檔寫行數，其他寫輸出的第一行
+export function resultSummary(tool: string, output: unknown): string {
+  if (tool === 'Read' && output && typeof output === 'object') {
+    const f = (output as { file?: { numLines?: unknown; startLine?: unknown; totalLines?: unknown } }).file
+    if (f && typeof f.numLines === 'number') {
+      const start = typeof f.startLine === 'number' ? f.startLine : 1
+      const total = typeof f.totalLines === 'number' ? f.totalLines : f.numLines
+      return f.numLines >= total ? `${f.numLines} 行` : `第 ${start}–${start + f.numLines - 1} 行（共 ${total} 行）`
+    }
+  }
+  if (typeof output === 'string') return outputLines(output)[0] ?? ''
+  return ''
+}
+
 type Ui = Elements['terminal']
 // 一個檔案的修改：new 新檔案、gone 刪除、edit 修改
 type FileDiff = { path: string; hunks: Hunk[]; kind: 'new' | 'gone' | 'edit' }
@@ -364,6 +417,48 @@ export const register: Register = on => {
   }
   // 用「展開」按鈕打開的群組裡，各指令的 tool_use_id
   const unfolded = new Set<string>()
+
+  // 群組展開後的其他工具列（改檔、讀檔、MCP 工具…）：一行「工具 + 對象」，下面一行結果摘要；
+  // 失敗時紅點並寫出第一行原因。Bash 由下一個 hook 處理；ctrl+o 照 Claude Code 原樣
+  on('ui.render', { component: 'ToolUse' }, async ($, e, next) => {
+    const p = e.props
+    if (e.surface !== 'terminal' || p.tool === 'Bash' || p.isRunning || !unfolded.has(e.requestId)) return next(e)
+    const cwd = await $.session.cwd()
+    const spec = toolSpec(p.tool, p.input, cwd)
+
+    const ui = $.ui.resolve(e)
+    const { Box, Text } = ui
+    const columns = e.viewport?.columns ?? 100
+    const failed = p.isErrored
+    const reason = failed ? (outputLines(p.output).find(l => !/^Exit code \d+$/.test(l)) ?? '') : ''
+    const file = failed ? null : changedFile(p.tool, p.output, cwd)
+    const summary = failed || file ? '' : resultSummary(p.tool, p.output)
+    const head = `${spec.label}${spec.arg ? ' ' : ''}`
+
+    return (
+      <Box flexDirection="column">
+        <Text>
+          <Text color={failed ? C.red : p.isInterrupted ? C.overlay : spec.color}>⏺</Text>{' '}
+          <Text bold color={C.text}>{head}</Text>
+          <Text color={C.subtext}>{fit(spec.arg, Math.max(10, columns - 4 - cells(head)))}</Text>
+        </Text>
+        {p.isInterrupted ? <Text color={C.overlay}>{'  ⎿  已中斷'}</Text> : null}
+        {failed ? (
+          <Text>
+            <Text color={C.red} bold>{'  ⎿  ✗ 失敗'}</Text>
+            {reason ? <Text color={C.redText}>{` · ${fit(reason, Math.max(10, columns - 16))}`}</Text> : null}
+          </Text>
+        ) : null}
+        {file ? (
+          <Text>
+            <Text color={C.overlay}>{'  ⎿  '}</Text>
+            {statLabel(ui, file)}
+          </Text>
+        ) : null}
+        {summary ? <Text color={C.overlay}>{fit(`  ⎿  ${summary}`, columns - 2)}</Text> : null}
+      </Box>
+    )
+  })
 
   // 群組展開後的指令列：說明一行、指令縮成一行、輸出只列前幾行並加淡色左邊線，
   // 改到的檔案每個一行，失敗時標紅色 ✗。ctrl+o（不是按鈕打開的）照 Claude Code 原樣完整顯示

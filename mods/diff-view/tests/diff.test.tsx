@@ -287,3 +287,54 @@ test('terminal: commands in a group opened with 展開 draw compact rows; ctrl+o
   expect(await texts(other)).not.toContain('Print numbers')
   await other.unmount()
 })
+
+test('terminal: other tools in a group opened with 展開 draw compact rows too', async ($, on) => {
+  stubs(on)
+  const calls = [
+    {
+      tool_use_id: 'w1', tool: 'Write', isRunning: false, isErrored: false, isInterrupted: false,
+      input: { file_path: '/proj/project/canvas.json', content: 'a\nb\n' },
+      output: { type: 'create', filePath: '/proj/project/canvas.json', content: 'a\nb\n', structuredPatch: [], originalFile: null },
+    },
+    {
+      tool_use_id: 'r1', tool: 'Read', isRunning: false, isErrored: false, isInterrupted: false,
+      input: { file_path: '/proj/setup.sh', offset: 10, limit: 20 },
+      output: { type: 'text', file: { filePath: '/proj/setup.sh', content: '', numLines: 20, startLine: 10, totalLines: 1500 } },
+    },
+    {
+      tool_use_id: 'm1', tool: 'mcp__claude-artifacts__edit_version', isRunning: false, isErrored: true, isInterrupted: false,
+      input: { slug: 'b03e', base_version: '1' }, output: 'conflict: base_version is not live',
+    },
+  ]
+  const group = await $.ui.mount({
+    plugin: 'diff-view', component: 'ToolGroup', requestId: 'g30', surface: 'terminal',
+    props: { calls, isActive: false, isExpanded: false },
+  } as never)
+  await group.press({ key: 'toggle' })
+  await group.unmount()
+
+  const row = (id: string) => ({
+    plugin: 'diff-view', component: 'ToolUse', requestId: id, surface: 'terminal',
+    props: { ...calls.find(c => c.tool_use_id === id), isExpanded: true },
+  }) as never
+
+  const write = await $.ui.mount(row('w1'))
+  let shown = await texts(write)
+  expect(shown).toContain('Write ')
+  expect(shown).toContain('project/canvas.json')
+  expect(shown).toContain('新檔案 · 2 行')
+  await write.unmount()
+
+  const read = await $.ui.mount(row('r1'))
+  shown = await texts(read)
+  expect(shown).toContain('setup.sh')
+  expect(shown).toContain('第 10–29 行（共 1500 行）')
+  await read.unmount()
+
+  const mcp = await $.ui.mount(row('m1'))
+  shown = await texts(mcp)
+  expect(shown).toContain('claude-artifacts · edit version')
+  expect(shown).toContain('✗ 失敗')
+  expect(shown).toContain('conflict: base_version is not live')
+  await mcp.unmount()
+})
