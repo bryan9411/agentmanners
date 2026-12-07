@@ -4,7 +4,7 @@
 # 避免 `curl | bash` 下載中斷時只執行到一半。
 set -euo pipefail
 
-VERSION="v1.0.0"
+VERSION="v1.1.0"   # 預設下載的 tag；--ref 可改成其他 tag 或分支
 REPO_RAW_BASE="https://raw.githubusercontent.com/bryan9411/ai-workflow"
 CONFIG_DIR="$HOME/.config/my-ai-workflow"
 MANIFEST_FILE="$CONFIG_DIR/manifest"
@@ -139,6 +139,7 @@ my-ai-workflow 安裝程式 $VERSION
   --force           沒偵測到任何 AI 工具時仍繼續安裝
   --tools=a,b       指定工具：claude、antigravity、codex
   --skills=a,b      指定選用 Skills：locate、quick-fix、mvp-spec
+  --ref=<tag|分支>   從指定的 tag 或分支下載（預設 ${VERSION}），例如測試用 --ref=main
   -h, --help        顯示這份說明
 
 範例：
@@ -396,7 +397,7 @@ tool_local_rule_line() {
 # 選用 Skill 的一句話說明（選單用）
 skill_desc() {
   case "$1" in
-    locate) echo "先搜 CodeGraph 或關鍵字，只列路徑不改碼" ;;
+    locate) echo "用現象描述、畫面文字或 URL 找程式位置，不改碼" ;;
     quick-fix) echo "貼報錯極速定位根因並最小修復" ;;
     mvp-spec) echo "新專案 MVP 藍圖、初始專案，可拆任務卡" ;;
     *) echo "" ;;
@@ -1640,6 +1641,12 @@ parse_args() {
       --force) FORCE=1 ;;
       --tools=*) OPT_TOOLS=${1#--tools=} ;;
       --skills=*) OPT_SKILLS=${1#--skills=} ;;
+      --ref=*)
+        VERSION=${1#--ref=}
+        case "$VERSION" in
+          "" | -* | *[!A-Za-z0-9._/-]* | *..*) die "--ref 的值不合法：「${VERSION}」。請填 tag 或分支名稱，例如 --ref=main。" ;;
+        esac
+        ;;
       -h | --help)
         usage
         exit 0
