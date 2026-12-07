@@ -120,7 +120,7 @@ test('terminal: pasted content markers and blank lines are not shown', async ($,
   await ui.unmount()
 })
 
-test('terminal: the end-of-turn line lists the files changed this turn', async ($, on) => {
+test('terminal: the end-of-turn line does not list the files changed this turn', async ($, on) => {
   stubs(on)
   on('session.cwd', () => ({ value: '/proj' }))
   on('tool.call', () => ({ result: {} }) as never)
@@ -132,7 +132,9 @@ test('terminal: the end-of-turn line lists the files changed this turn', async (
   await $.turn.complete({ answer: 'done' } as never)
 
   const ui = await $.ui.mount({ ...END, surface: 'terminal' })
-  expect(await texts(ui)).toContain('完成 · 21s · 改 hello.js、README.md · ')
+  const shown = await texts(ui)
+  expect(shown).toContain('完成 · 21s · ')
+  expect(shown).not.toContain('hello.js')
   await ui.unmount()
 })
 

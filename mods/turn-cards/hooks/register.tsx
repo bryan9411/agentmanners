@@ -21,8 +21,6 @@ const FRESH_MS = 60_000
 const MAX_PROMPT_ROWS = 6
 // 本機最多記幾筆（問題、每輪結尾各自計算），超過就刪最舊的
 const MAX_STORED = 5000
-// 結尾分隔線最多列幾個檔名
-const MAX_FILES_SHOWN = 3
 // 算作「改檔」的工具
 const EDIT_TOOLS = new Set(['Edit', 'MultiEdit', 'Write', 'NotebookEdit'])
 // 算作「搜尋」的工具；名稱含 codegraph 的 MCP 工具另外算 CodeGraph
@@ -245,12 +243,7 @@ async function endSummary($: EngineInterface, st: State, id: string): Promise<st
 
   let summary = ''
   if (record && typeof record.at === 'number') {
-    const files = Array.isArray(record.files) ? record.files : []
-    if (files.length > MAX_FILES_SHOWN) {
-      summary += ` · 改 ${files.slice(0, MAX_FILES_SHOWN - 1).join('、')} 等 ${files.length} 個檔`
-    } else if (files.length > 0) {
-      summary += ` · 改 ${files.join('、')}`
-    }
+    // 改了哪些檔不列在這裡（路徑太長會讓分隔線斷成好幾行），改檔結果本身已有摘要
     const cg = codegraphText(record)
     if (cg) summary += ` · ${cg}`
     const usage = usageText(record)
@@ -457,7 +450,7 @@ export const register: Register = on => {
     )
   })
 
-  // 每輪結尾：「──── 完成 · 8s · 改 hello.js、README.md · CodeGraph 2 次 · ↑120k ↓3k 約$0.42 · 14:12 ────」
+  // 每輪結尾：「──── 完成 · 8s · CodeGraph 2 次 · ↑120k ↓3k 約$0.42 · 14:12 ────」
   on('ui.render', { component: 'TurnDuration' }, async ($, e, next) => {
     if (e.surface !== 'terminal' || e.props.isExpanded || e.props.waitingFor) return next(e)
 
