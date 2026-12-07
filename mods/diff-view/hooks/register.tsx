@@ -1,4 +1,5 @@
-import type { Elements, Register } from 'claude-code'
+import { atom, read, update } from 'claude-code'
+import type { Elements, Register, Timer } from 'claude-code'
 
 // 改檔結果（Edit、Write，以及指令改到的檔案）：平常收合成一行摘要；點「展開」只打開這一個，ctrl+o 則一次全部展開。
 // Claude Code 收成一行的工具群組（Ran 1 shell command、Read 3 files…）也加上「展開」按鈕，
@@ -22,6 +23,7 @@ const C = {
   blue: '#89b4fa',
   sky: '#89dceb',
   mauve: '#cba6f7',
+  peach: '#fab387',
 }
 
 // 失敗原因最多顯示幾欄
@@ -408,7 +410,72 @@ function rowsOf(hunks: Hunk[]): Row[] {
   return rows
 }
 
+// 指令執行中每秒加一，讓執行中那一列的秒數跟著跳
+const TICK = atom({ plugin: 'diff-view', key: 'tick' } as const, 0)
+
+function elapsed(ms: number): string {
+  const s = Math.max(0, Math.round(ms / 1000))
+  return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`
+}
+
 export const register: Register = on => {
+  // 執行中的指令：tool_use_id → 開始時間；有指令在跑時每秒更新 TICK
+  const started = new Map<string, number>()
+  // 找不到開始時間時，第一次畫出來的時間
+  const firstSeen = new Map<string, number>()
+  let ticker: Timer | null = null
+
+  on('tool.call', async ($, e, next) => {
+    if (e.tool !== 'Bash') return next(e)
+    const id = e.tool_use_id
+    started.set(id, await $.clock.now())
+    if (!ticker) ticker = $.clock.every(1000, () => void update($, TICK, n => (n ?? 0) + 1).catch(() => undefined))
+    try {
+      return await next(e)
+    } finally {
+      started.delete(id)
+      if (started.size === 0 && ticker) {
+        ticker.cancel()
+        ticker = null
+      }
+    }
+  }).catch(($, e, next) => next(e))
+
+  // 進行中的群組裡有指令在跑：換成精簡的兩行「⏺ 說明 · 經過秒數」「$ 指令縮成一行」，
+  // 取代 Claude Code 把整段多行指令印出來的畫法
+  on('ui.render', { component: 'ToolGroup' }, async ($, e, next) => {
+    if (e.surface !== 'terminal' || !e.props.isActive || e.props.isExpanded) return next(e)
+    const running = e.props.calls.filter(c => c.tool === 'Bash' && c.isRunning)
+    const call = running[running.length - 1]
+    const input = call?.input as { command?: unknown; description?: unknown } | undefined
+    if (!call || typeof input?.command !== 'string') return next(e)
+
+    await read($, TICK) // 每秒重畫
+    const now = await $.clock.now()
+    // 開始時間：照編號找；對不上時，只有一個指令在跑就用它的；都沒有就從第一次畫出來算起
+    const key = call.tool_use_id ?? e.requestId
+    let start = started.get(key) ?? (started.size === 1 ? [...started.values()][0] : undefined) ?? firstSeen.get(key)
+    if (start === undefined) {
+      start = now
+      firstSeen.set(key, now)
+    }
+    const columns = e.viewport?.columns ?? 100
+    const description = typeof input.description === 'string' ? input.description : '執行指令'
+    const done = e.props.calls.length - running.length
+    const tail = ` · ${elapsed(now - start)}${running.length > 1 ? ` · ${running.length} 個執行中` : ''}${done > 0 ? ` · 已完成 ${done} 個` : ''}`
+
+    const { Box, Text } = $.ui.resolve(e)
+    return (
+      <Box flexDirection="column">
+        <Text>
+          <Text color={C.peach}>⏺</Text> <Text bold color={C.text}>{fit(description, Math.max(10, columns - 4 - cells(tail)))}</Text>
+          <Text color={C.overlay}>{tail}</Text>
+        </Text>
+        <Text color={C.overlay}>{`  $ ${oneLine(input.command, columns - 6)}`}</Text>
+      </Box>
+    )
+  })
+
   // 使用者點「展開」打開的項目（重新載入後回到收合）
   const opened = new Set<string>()
   const flip = (id: string) => {

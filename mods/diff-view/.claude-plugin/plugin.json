@@ -1,5 +1,6 @@
 {
   "name": "diff-view",
   "version": "0.1.0",
-  "description": "Terminal only: file edits fold into a one-line summary; ctrl+o shows a cleaner diff with line numbers and changed-word highlights."
+  "description": "Terminal only: file edits fold into a one-line summary; ctrl+o shows a cleaner diff with line numbers and changed-word highlights.",
+  "types": "./types/index.d.ts"
 }

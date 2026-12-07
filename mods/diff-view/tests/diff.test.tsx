@@ -338,3 +338,46 @@ test('terminal: other tools in a group opened with 展開 draw compact rows too'
   expect(shown).toContain('conflict: base_version is not live')
   await mcp.unmount()
 })
+
+test('terminal: a command still running shows a short two-line row with elapsed time', async ($, on) => {
+  stubs(on)
+  let now = 1_000_000
+  on('clock.now', () => ({ value: now }) as never)
+  let tick: unknown
+  let version = 0
+  on('state.get', () => ({ value: { value: tick, version } }) as never)
+  on('state.set', (_, e) => {
+    tick = (e as { value: unknown }).value
+    version += 1
+    return { value: { isSet: true, version } } as never
+  })
+  // 指令開始：記下開始時間（測試這一層的工具呼叫不會結束，模擬「還在跑」）
+  let finish: ((v: unknown) => void) | null = null
+  const finishSet = () => finish !== null
+  on('tool.call', () => new Promise(r => { finish = r }) as never)
+  const running = $.tool.call({ tool: 'Bash', command: 'echo start\nsleep 30\necho end', tool_use_id: 'run1' } as never)
+  // 等 diff-view 記下開始時間（它的 hook 先問一次時鐘）
+  for (let i = 0; i < 20 && !finishSet(); i++) await new Promise(r => setTimeout(r, 5))
+
+  now += 37_000
+  const group = {
+    plugin: 'diff-view', component: 'ToolGroup', requestId: 'g40', surface: 'terminal',
+    props: {
+      calls: [{
+        tool_use_id: 'run1', tool: 'Bash', isRunning: true, isErrored: false, isInterrupted: false,
+        input: { command: 'echo start\nsleep 30\necho end', description: 'Run release.sh' },
+      }],
+      isActive: true, isExpanded: false,
+    },
+  } as const
+  const ui = await $.ui.mount(group as never)
+  const shown = await texts(ui)
+  expect(shown).toContain('Run release.sh')
+  expect(shown).toContain(' · 37s')
+  expect(shown).toContain('$ echo start …（共 3 行）')
+  expect(shown).not.toContain('sleep 30')
+  await ui.unmount()
+
+  finish?.({ result: { stdout: '', stderr: '', interrupted: false } })
+  await running
+})

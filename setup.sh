@@ -18,8 +18,8 @@ OPTIONAL_SKILLS="locate quick-fix mvp-spec commit"
 # 選用 mod：只支援 Claude Code，只在終端機生效。每個 mod 的檔案都是 MOD_FILES 這幾個
 OPTIONAL_MODS="turn-cards status-bar diff-view code-frame reply-style codegraph-guard env-guard"
 MOD_FILES=".claude-plugin/plugin.json hooks/hooks.json hooks/register.tsx"
-# 有公開 $.state 給其他 mod 讀的 mod，多一支型別檔（plugin.json 的 types 指向它）
-MODS_WITH_TYPES="codegraph-guard"
+# 有用到 $.state 的 mod，多一支型別檔（plugin.json 的 types 指向它）
+MODS_WITH_TYPES="codegraph-guard diff-view"
 MARKET_NAME="my-ai-workflow"
 MARKET_DIR="$CONFIG_DIR/marketplace"
 
