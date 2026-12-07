@@ -20,7 +20,8 @@ Never read or print `.env*`, secret/credential files, or env vars.
 2. Read only 30 lines above and below the reported line. If the faulty value is assigned earlier in the same function, you may read up to the function's start, at most 30 more lines.
 3. If the root cause is not there, follow the stack trace upward, at most 3 more frames. For each frame, again read only 30 lines above and below.
 4. No stack trace (compile, type, or lint errors): instead read the definitions of the types or functions named in the error, at most 3, with 30 lines above and below each.
-5. If the cause is still unclear after that, stop and report what you read and your best guess. Do not edit.
+5. If `.codegraph/` exists and what you need is not in the stack trace (e.g. the caller that passes the bad value, or a definition the error names), make one CodeGraph lookup instead of guessing which files to read.
+6. If the cause is still unclear after that, stop and report what you read and your best guess. Do not edit.
 
 ## Step 2: State the root cause
 
@@ -31,12 +32,13 @@ Before editing, write one sentence in Traditional Chinese (Taiwan): `根因：<c
 - Change only the lines needed to fix the root cause.
 - Never use `as any`, `@ts-ignore`, `@ts-expect-error`, `eslint-disable`, or similar suppressions.
 - Never delete, skip, or weaken tests or assertions to make them pass.
+- If the fix changes the behavior or signature of a function used elsewhere, check its callers first (one CodeGraph lookup if `.codegraph/` exists, otherwise text search). Keep them working, or fix them as part of this change.
 - If the fix needs a DB schema change, a new dependency, deleting files, or changing an existing API field or shared type, stop and ask with a ≤5-line plan instead.
 
 ## Step 4: Verify
 
-1. Re-run the command that originally failed. If it is not known from the error output or the project rule file's Commands section, ask the user once.
-2. Read only the last 50 lines of its output.
+1. Re-run the failing check, narrowed to the failing test file or test name when possible; run the original full command only if it can't be narrowed. If the command is not known from the error output or the project rule file's Commands section, ask the user once. If Step 3 affected or changed callers, also run their related tests.
+2. Read only the error summary: for test runners the last 50 lines; for compilers, typecheck, or lint the first error.
 3. A new, different error is a new problem: report it, and fix it only if it is directly caused by your change.
 
 ## Stop rule
