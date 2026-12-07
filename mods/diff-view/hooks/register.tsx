@@ -215,12 +215,107 @@ export function toolSpec(tool: string, input: unknown, cwd: string): { label: st
   const first = ['description', 'query', 'pattern', 'url', 'skill', 'prompt', 'title', 'slug', 'path']
     .map(k => str(i[k]))
     .find(v => v !== '') ?? Object.values(i).map(str).find(v => v !== '') ?? ''
-  const mcp = /^mcp__(.+?)__(.+)$/.exec(tool)
-  if (mcp) {
-    const server = (mcp[1] as string).replace(/^claude_ai_|^plugin_/, '').replace(/_/g, ' ')
-    return { label: `${server} · ${(mcp[2] as string).replace(/_/g, ' ')}`, arg: first, color: C.mauve }
-  }
+  const mcp = mcpParts(tool)
+  if (mcp) return { label: `${mcp.server} · ${mcp.name}`, arg: first, color: C.mauve }
   return { label: tool, arg: first, color: C.overlay }
+}
+
+// MCP 工具名稱（mcp__伺服器__工具）拆成好讀的伺服器名與工具名；不是 MCP 工具就是 null
+export function mcpParts(tool: string): { server: string; name: string } | null {
+  const m = /^mcp__(.+?)__(.+)$/.exec(tool)
+  if (!m) return null
+  return {
+    server: (m[1] as string).replace(/^claude_ai_|^plugin_/, '').replace(/_/g, ' '),
+    name: (m[2] as string).replace(/_/g, ' '),
+  }
+}
+
+// 單獨一列時，標題與結果改用精簡樣式的工具；問答、規劃、待辦這類結果裡有使用者要看的內容，不收
+const COMPACT_TOOLS = new Set(['Skill', 'Agent', 'WebSearch', 'WebFetch', 'ToolSearch', 'Grep', 'Glob', 'LSP'])
+export function isCompactTool(tool: string): boolean {
+  return COMPACT_TOOLS.has(tool) || mcpParts(tool) !== null
+}
+
+// 工具結果裡的文字：字串、{ type: 'text', text } 區塊、或 { content | result | text } 欄位
+function resultText(output: unknown): string {
+  if (typeof output === 'string') return output
+  if (Array.isArray(output)) {
+    return output
+      .map(b => (b && typeof b === 'object' && typeof (b as { text?: unknown }).text === 'string' ? (b as { text: string }).text : ''))
+      .filter(Boolean)
+      .join('\n')
+  }
+  if (output && typeof output === 'object') {
+    const o = output as { content?: unknown; result?: unknown; text?: unknown }
+    for (const v of [o.content, o.result, o.text]) {
+      const t = resultText(v)
+      if (t) return t
+    }
+  }
+  return ''
+}
+
+// 使用者在權限詢問時拒絕、或按 Esc 中斷：不是工具本身失敗
+export function isRejection(text: string): boolean {
+  return /doesn'?t want to (proceed|take this action)|user (rejected|denied|declined)|rejected by (the )?user|interrupted by user|^\s*\[?Request interrupted/i.test(text.slice(0, 300))
+}
+
+// 失敗紅框的標題：「改檔失敗」「claude-artifacts · edit version 失敗」
+function failedLabel(tool: string): string {
+  if (tool === 'Edit' || tool === 'MultiEdit' || tool === 'NotebookEdit') return '改檔'
+  if (tool === 'Write') return '寫檔'
+  if (tool === 'Read') return '讀檔'
+  const mcp = mcpParts(tool)
+  return mcp ? `${mcp.server} · ${mcp.name} ` : `${tool} `
+}
+
+// 「第一行（共 N 行）」
+function firstLineSummary(text: string): string {
+  const lines = outputLines(text)
+  if (lines.length === 0) return ''
+  return lines.length > 1 ? `${lines[0]}（共 ${lines.length} 行）` : (lines[0] as string)
+}
+
+// 收合的群組那一行：「改 2 檔 +114 −3 · 讀 1 檔 · 查 claude-artifacts 2 次 · 跑 1 指令」
+export function groupSummary(calls: readonly { tool: string; input: unknown; output?: unknown }[]): string {
+  const order: string[] = []
+  const counts = new Map<string, number>()
+  const add = (key: string) => {
+    if (!counts.has(key)) order.push(key)
+    counts.set(key, (counts.get(key) ?? 0) + 1)
+  }
+  const edited = new Set<string>()
+  let plus = 0
+  let minus = 0
+  for (const c of calls) {
+    if (EDIT_TOOLS.has(c.tool)) {
+      const i = (c.input && typeof c.input === 'object' ? c.input : {}) as { file_path?: unknown; notebook_path?: unknown }
+      const path = typeof i.file_path === 'string' ? i.file_path : typeof i.notebook_path === 'string' ? i.notebook_path : `#${edited.size}`
+      if (!edited.has(path)) {
+        edited.add(path)
+        add('edit')
+      }
+      const f = changedFile(c.tool, c.output, '')
+      if (f) {
+        const s = stats(f.hunks)
+        plus += s.add
+        minus += s.del
+      }
+    } else if (c.tool === 'Read') add('read')
+    else if (c.tool === 'Bash') add('bash')
+    else if (c.tool === 'Grep' || c.tool === 'Glob' || c.tool === 'ToolSearch') add('search')
+    else add(mcpParts(c.tool)?.server ?? c.tool)
+  }
+  return order
+    .map(key => {
+      const n = counts.get(key) ?? 0
+      if (key === 'edit') return `改 ${n} 檔${plus || minus ? ` +${plus}${minus ? ` −${minus}` : ''}` : ''}`
+      if (key === 'read') return `讀 ${n} 檔`
+      if (key === 'bash') return `跑 ${n} 指令`
+      if (key === 'search') return `搜 ${n} 次`
+      return `${key} ${n} 次`
+    })
+    .join(' · ')
 }
 
 // 改檔工具的結果：一個檔案的增刪行數；不是改檔或看不出來就是 null
@@ -247,8 +342,26 @@ export function resultSummary(tool: string, output: unknown): string {
       return f.numLines >= total ? `${f.numLines} 行` : `第 ${start}–${start + f.numLines - 1} 行（共 ${total} 行）`
     }
   }
-  if (typeof output === 'string') return outputLines(output)[0] ?? ''
-  return ''
+  const o = (output && typeof output === 'object' ? output : {}) as Record<string, unknown>
+  if (tool === 'Skill' && typeof o.commandName === 'string') {
+    return typeof o.result === 'string' ? `/${o.commandName} · ${firstLineSummary(o.result)}` : `載入 /${o.commandName}`
+  }
+  if (tool === 'WebSearch' && Array.isArray(o.results)) {
+    const hits = o.results.reduce((n: number, r) => n + (r && typeof r === 'object' && Array.isArray((r as { content?: unknown }).content) ? ((r as { content: unknown[] }).content.length) : 0), 0)
+    return `${hits} 筆結果${typeof o.durationSeconds === 'number' ? ` · ${Math.round(o.durationSeconds)}s` : ''}`
+  }
+  if (tool === 'WebFetch' && typeof o.code === 'number') {
+    return `${o.code} ${typeof o.codeText === 'string' ? o.codeText : ''}`.trim() + (typeof o.bytes === 'number' ? ` · ${Math.max(1, Math.round(o.bytes / 1024))} KB` : '')
+  }
+  if (tool === 'ToolSearch' && Array.isArray(o.matches)) {
+    return o.matches.length > 0 ? `載入 ${o.matches.length} 個工具` : '沒有找到工具'
+  }
+  if (tool === 'Agent') {
+    const type = typeof o.agentType === 'string' ? `${o.agentType} ` : ''
+    const text = resultText(output)
+    return `${type}子代理回報${text ? ` ${outputLines(text).length} 行` : ''}`
+  }
+  return firstLineSummary(resultText(output))
 }
 
 type Ui = Elements['terminal']
@@ -602,12 +715,28 @@ export const register: Register = on => {
       )
     }
 
-    const row = await next(e)
     const { Text } = $.ui.resolve(e)
+    // 只有工具呼叫的群組：英文的「Made 2 edits, ran 1 shell command」換成中文摘要；
+    // 夾了其他東西（想法以外的提示、出錯的呼叫）的群組照 Claude Code 原樣
+    const summary = e.props.isCallsOnly === true ? groupSummary(e.props.calls) : ''
+    const anyFailed = e.props.calls.some(
+      c => (c.isErrored && !c.isInterrupted && !isRejection(outputText(c.output))) || hiddenFailure(c.output),
+    )
+    const row = summary ? (
+      <Text>
+        <Text color={anyFailed ? C.red : C.green}>⏺</Text> <Text color={C.text}>{summary}</Text>
+      </Text>
+    ) : (
+      await next(e)
+    )
 
     // 群組裡的指令：有失敗就標紅色 ✗ 和原因，全部成功標綠色 ✓；被中斷的不算
     const shells = e.props.calls.filter(c => c.tool === 'Bash' && !c.isRunning && !c.isInterrupted)
     const failed = shells.filter(c => c.isErrored || hiddenFailure(c.output))
+    // 指令以外失敗的工具；使用者自己拒絕的不算
+    const others = e.props.calls.filter(
+      c => c.tool !== 'Bash' && c.isErrored && !c.isInterrupted && !isRejection(outputText(c.output)),
+    )
     let badge = null
     if (failed.length > 0) {
       const first = failed[0]?.output
@@ -616,6 +745,17 @@ export const register: Register = on => {
       const { code, reason } = hidden ? { code: null, reason: testSummary(outputText(first)) } : failureOf(outputText(first))
       const head =
         failed.length > 1 ? `✗ ${failed.length} 個指令失敗` : `✗ ${hidden || '失敗'}${code !== null ? ` · exit ${code}` : ''}`
+      badge = (
+        <Text>
+          <Text color={C.red} bold>{head}</Text>
+          {reason ? <Text color={C.redText}>{` · ${fit(reason, MAX_REASON)}`}</Text> : null}
+        </Text>
+      )
+    } else if (others.length > 0) {
+      // 指令都成功，但其他工具失敗（改檔找不到字串、MCP 出錯…）：不能標 ✓
+      const first = others[0]
+      const reason = outputLines(first?.output).find(l => l !== '') ?? ''
+      const head = others.length > 1 ? `✗ ${others.length} 個失敗` : `✗ ${failedLabel(first?.tool ?? '')}失敗`
       badge = (
         <Text>
           <Text color={C.red} bold>{head}</Text>
@@ -634,6 +774,77 @@ export const register: Register = on => {
         <Box marginLeft={1}>
           <Button key="toggle" label="展開" onPress={toggle} />
         </Box>
+      </Box>
+    )
+  })
+
+  // 單獨一列的 Skill、子代理、MCP、網路搜尋…：標題改成「⏺ 工具 · 對象」一行（結果另有自己的列）
+  on('ui.render', { component: 'ToolUse' }, async ($, e, next) => {
+    const p = e.props
+    if (e.surface !== 'terminal' || p.isRunning || p.isExpanded || unfolded.has(e.requestId) || !isCompactTool(p.tool)) {
+      return next(e)
+    }
+    const spec = toolSpec(p.tool, p.input, await $.session.cwd())
+    const columns = e.viewport?.columns ?? 100
+    const head = `${spec.label}${spec.arg ? ' ' : ''}`
+    const { Text } = $.ui.resolve(e)
+    return (
+      <Text>
+        <Text color={p.isErrored ? C.red : p.isInterrupted ? C.overlay : spec.color}>⏺</Text>{' '}
+        <Text bold color={C.text}>{head}</Text>
+        <Text color={C.subtext}>{fit(spec.arg, Math.max(10, columns - 4 - cells(head)))}</Text>
+      </Text>
+    )
+  })
+
+  // 上面那些工具的結果：收合成一行摘要加「展開」，打開後照 Claude Code 原樣；ctrl+o 照原樣
+  on('ui.render', { component: 'ToolResult' }, async ($, e, next) => {
+    const p = e.props
+    if (e.surface !== 'terminal' || p.isErrored || p.isExpanded || !isCompactTool(p.tool)) return next(e)
+    const summary = resultSummary(p.tool, p.output)
+    if (!summary) return next(e)
+
+    const { Box, Text, Button } = $.ui.resolve(e)
+    const toggle = () => {
+      flip(e.requestId)
+      $.ui.invalidate('ui.render')
+    }
+    if (opened.has(e.requestId)) {
+      const body = await next(e)
+      return (
+        <Box flexDirection="column">
+          {body}
+          <Box marginLeft={5}>
+            <Button key="toggle" label="收合" onPress={toggle} />
+          </Box>
+        </Box>
+      )
+    }
+    const columns = e.viewport?.columns ?? 100
+    return (
+      <Box flexDirection="row">
+        <Text>
+          <Text color={C.overlay}>{'  ⎿  '}</Text>
+          <Text color={C.subtext}>{`${fit(summary, Math.max(10, columns - 18))} `}</Text>
+        </Text>
+        <Button key="toggle" label="展開" onPress={toggle} />
+      </Box>
+    )
+  })
+
+  // 指令以外的工具失敗（改檔找不到字串、MCP 出錯…）：紅框，上方寫哪個工具失敗；框裡照原樣畫錯誤內容
+  // 使用者自己拒絕的不算失敗，照原樣
+  on('ui.render', { component: 'ToolResult' }, async ($, e, next) => {
+    const p = e.props
+    if (e.surface !== 'terminal' || !p.isErrored || p.tool === 'Bash' || p.isExpanded) return next(e)
+    const text = outputText(p.output)
+    if (isRejection(text)) return next(e)
+    const body = await next(e)
+    const { Box, Text } = $.ui.resolve(e)
+    return (
+      <Box marginLeft={2} borderStyle="round" borderColor={C.red} flexDirection="column" paddingX={1}>
+        <Text color={C.red} bold>{`✗ ${failedLabel(p.tool)}失敗`}</Text>
+        {body}
       </Box>
     )
   })

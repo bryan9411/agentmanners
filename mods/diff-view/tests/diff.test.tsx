@@ -1,4 +1,4 @@
-import { expect, test } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
 
 type TestOn = Parameters<Extract<Parameters<typeof test>[1], (...args: never[]) => unknown>>[1]
 
@@ -341,8 +341,7 @@ test('terminal: other tools in a group opened with 展開 draw compact rows too'
 
 test('terminal: a command still running shows a short two-line row with elapsed time', async ($, on) => {
   stubs(on)
-  let now = 1_000_000
-  on('clock.now', () => ({ value: now }) as never)
+  const clock = mock.clock(on, { now: 1_000_000 })
   let tick: unknown
   let version = 0
   on('state.get', () => ({ value: { value: tick, version } }) as never)
@@ -352,14 +351,12 @@ test('terminal: a command still running shows a short two-line row with elapsed 
     return { value: { isSet: true, version } } as never
   })
   // 指令開始：記下開始時間（測試這一層的工具呼叫不會結束，模擬「還在跑」）
-  let finish: ((v: unknown) => void) | null = null
-  const finishSet = () => finish !== null
-  on('tool.call', () => new Promise(r => { finish = r }) as never)
+  const pending: { finish: ((v: unknown) => void) | null } = { finish: null }
+  on('tool.call', () => new Promise(r => { pending.finish = r }) as never)
   const running = $.tool.call({ tool: 'Bash', command: 'echo start\nsleep 30\necho end', tool_use_id: 'run1' } as never)
   // 等 diff-view 記下開始時間（它的 hook 先問一次時鐘）
-  for (let i = 0; i < 20 && !finishSet(); i++) await new Promise(r => setTimeout(r, 5))
-
-  now += 37_000
+  await clock.settle()
+  await clock.advance(37_000)
   const group = {
     plugin: 'diff-view', component: 'ToolGroup', requestId: 'g40', surface: 'terminal',
     props: {
@@ -378,6 +375,91 @@ test('terminal: a command still running shows a short two-line row with elapsed 
   expect(shown).not.toContain('sleep 30')
   await ui.unmount()
 
-  finish?.({ result: { stdout: '', stderr: '', interrupted: false } })
+  pending.finish?.({ result: { stdout: '', stderr: '', interrupted: false } })
   await running
+})
+
+test('terminal: standalone Skill / MCP rows get a short title, their results fold into one line', async ($, on) => {
+  stubs(on)
+  const use = await $.ui.mount({
+    plugin: 'diff-view', component: 'ToolUse', requestId: 's1', surface: 'terminal',
+    props: { tool_use_id: 's1', tool: 'mcp__claude_ai_Claude_Docs__read', input: { id: 'doc-42' }, isRunning: false, isErrored: false, isInterrupted: false },
+  } as never)
+  expect(await texts(use)).toContain('Claude Docs · read')
+  expect(await texts(use)).toContain('doc-42')
+  await use.unmount()
+
+  const result = {
+    plugin: 'diff-view', component: 'ToolResult', requestId: 's2', surface: 'terminal',
+    props: { tool_use_id: 's2', tool: 'Skill', output: { success: true, commandName: 'plugin-authoring' }, isErrored: false, isExpanded: false },
+  } as const
+  const ui = await $.ui.mount(result as never)
+  expect(await texts(ui)).toContain('載入 /plugin-authoring')
+  await ui.press({ key: 'toggle' })
+  expect(await texts(ui)).not.toContain('載入 /plugin-authoring')
+  await ui.unmount()
+
+  // 問答這類不收
+  const ask = await $.ui.mount({
+    plugin: 'diff-view', component: 'ToolResult', requestId: 's3', surface: 'terminal',
+    props: { tool_use_id: 's3', tool: 'AskUserQuestion', output: 'answered', isErrored: false, isExpanded: false },
+  } as never)
+  expect(await ask.find({ type: 'Button', key: 'toggle' })).toBeUndefined()
+  await ask.unmount()
+})
+
+test('terminal: a failed edit gets a red frame; a rejection by the user does not', async ($, on) => {
+  stubs(on)
+  const failed = (requestId: string, output: string) => ({
+    plugin: 'diff-view', component: 'ToolResult', requestId, surface: 'terminal',
+    props: { tool_use_id: requestId, tool: 'Edit', output, isErrored: true, isExpanded: false },
+  }) as never
+  const bad = await $.ui.mount(failed('e1', 'String to replace not found in file.'))
+  expect(await texts(bad)).toContain('✗ 改檔失敗')
+  await bad.unmount()
+
+  const no = await $.ui.mount(failed('e2', "The user doesn't want to proceed with this tool use."))
+  expect(await texts(no)).not.toContain('✗')
+  await no.unmount()
+})
+
+test('terminal: a folded group of calls reads as a Chinese summary', async ($, on) => {
+  stubs(on)
+  const call = (tool: string, input: unknown, output?: unknown) => ({ tool_use_id: tool, tool, input, output, isRunning: false, isErrored: false, isInterrupted: false })
+  const ui = await $.ui.mount({
+    plugin: 'diff-view', component: 'ToolGroup', requestId: 'g50', surface: 'terminal',
+    props: {
+      isActive: false, isExpanded: false, isCallsOnly: true,
+      calls: [
+        call('Write', { file_path: '/proj/a.json' }, { type: 'create', filePath: '/proj/a.json', content: 'x\ny\n', structuredPatch: [] }),
+        call('Edit', { file_path: '/proj/b.md' }, EDIT_OUTPUT),
+        call('mcp__claude-artifacts__publish_files', { slug: 's' }),
+        call('mcp__claude-artifacts__edit_version', { slug: 's' }),
+        call('Bash', { command: 'ls' }, { stdout: 'a', stderr: '', interrupted: false }),
+      ],
+    },
+  } as never)
+  const shown = await texts(ui)
+  expect(shown).toContain('改 2 檔 +4 −1 · claude-artifacts 2 次 · 跑 1 指令')
+  expect(shown).toContain('✓')
+  await ui.unmount()
+})
+
+test('terminal: a group whose edit failed is marked ✗ even when its commands passed', async ($, on) => {
+  stubs(on)
+  const ui = await $.ui.mount({
+    plugin: 'diff-view', component: 'ToolGroup', requestId: 'g60', surface: 'terminal',
+    props: {
+      isActive: false, isExpanded: false, isCallsOnly: false,
+      calls: [
+        { tool_use_id: 'b', tool: 'Bash', input: { command: 'ls' }, output: { stdout: 'a', stderr: '', interrupted: false }, isRunning: false, isErrored: false, isInterrupted: false },
+        { tool_use_id: 'e', tool: 'Edit', input: { file_path: '/proj/a.txt' }, output: 'String to replace not found in file.', isRunning: false, isErrored: true, isInterrupted: false },
+      ],
+    },
+  } as never)
+  const shown = await texts(ui)
+  expect(shown).toContain('✗ 改檔失敗')
+  expect(shown).toContain('String to replace not found in file.')
+  expect(shown).not.toContain('✓')
+  await ui.unmount()
 })
