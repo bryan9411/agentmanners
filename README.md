@@ -125,7 +125,7 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/ai-workflow/main/setup.sh
 curl -fsSL https://raw.githubusercontent.com/bryan9411/ai-workflow/main/setup.sh | bash -s -- --uninstall
 ```
 
-- 更新只會換掉當初裝的規則和 Skills；你自己刪掉或改掉的，不會被加回來或蓋掉。
+- 更新只會換掉當初裝的規則、Skills 和 mod；你自己刪掉或改掉的，不會被加回來或蓋掉。新版本如果多了選用的 Skill 或 mod，更新完會列出來，想裝的話再跑一次一般安裝。
 - 移除只會拿掉這套工作流加進去的東西；你自己寫的規則和同名 Skill 不會動。
 
 > ⚠️ 第一次安裝時，原本就存在的規則檔會備份成 `<規則檔>.bak.orig`。移除時如果問你要不要用備份還原，要注意：**還原會蓋掉安裝後你對這個檔案的所有修改**。不確定就選 N，備份會保留下來。

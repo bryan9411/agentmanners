@@ -1,0 +1,53 @@
+# 每次 push、開 PR 時自動檢查，避免發佈出去的版本讓別人裝不起來
+name: check
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 語法檢查
+        run: bash -n setup.sh
+
+      - name: 準備假的家目錄與 claude 指令（預演不會真的執行 claude）
+        run: |
+          mkdir -p "$RUNNER_TEMP/home/.claude" "$RUNNER_TEMP/bin"
+          printf '#!/bin/sh\nexit 0\n' > "$RUNNER_TEMP/bin/claude"
+          chmod +x "$RUNNER_TEMP/bin/claude"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          echo "SKILLS=$(sed -n 's/^OPTIONAL_SKILLS="\(.*\)"/\1/p' setup.sh | tr ' ' ',')" >> "$GITHUB_ENV"
+          echo "MODS=$(sed -n 's/^OPTIONAL_MODS="\(.*\)"/\1/p' setup.sh | tr ' ' ',')" >> "$GITHUB_ENV"
+          echo "VERSION=$(sed -n 's/^VERSION="\([^"]*\)".*/\1/p' setup.sh)" >> "$GITHUB_ENV"
+
+      - name: 用這次的檔案預演安裝（全部工具、Skill、mod）
+        run: |
+          HOME="$RUNNER_TEMP/home" WORKFLOW_LOCAL_DIR="$GITHUB_WORKSPACE" NO_COLOR=1 \
+            bash setup.sh --dry-run --yes --force --tools=claude,antigravity,codex --skills="$SKILLS" --mods="$MODS"
+
+      - name: 確認 VERSION 的 tag 已經 push（只檢查 main）
+        if: github.ref == 'refs/heads/main'
+        run: |
+          # main 和 tag 通常一起 push，稍等幾次再判斷
+          for i in 1 2 3 4 5 6; do
+            if git ls-remote --exit-code --tags origin "refs/tags/$VERSION" >/dev/null; then
+              echo "找到 tag $VERSION"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::setup.sh 的 VERSION 是 $VERSION，但 GitHub 上沒有這個 tag。照 README 安裝的人會失敗，請 push 這個 tag：git push origin $VERSION"
+          exit 1
+
+      - name: 從 tag 下載預演，確認發佈的檔案都齊全（只檢查 main）
+        if: github.ref == 'refs/heads/main'
+        run: |
+          rm -rf "$RUNNER_TEMP/home2" && mkdir -p "$RUNNER_TEMP/home2/.claude"
+          HOME="$RUNNER_TEMP/home2" NO_COLOR=1 \
+            bash setup.sh --dry-run --yes --force --tools=claude,antigravity,codex --skills="$SKILLS" --mods="$MODS"

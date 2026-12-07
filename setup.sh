@@ -37,6 +37,8 @@ SELECTED_TOOLS=""
 SELECTED_SKILLS=""    # 含必裝的 init-project、diff-review
 SELECTED_MODS=""      # 選用 mod（只在選了 Claude Code 時才會有）
 LOG_MOD_FAILED=""     # 這次安裝或移除失敗的 mod
+LOG_MOD_GONE=""       # 更新時發現已被手動移除、因此從紀錄拿掉的 mod
+NEW_ITEMS=""          # 更新時：這個版本新增、還沒安裝的選用項目（skill:名稱 或 mod:名稱）
 
 # 階段 1 暫存區（trap 於結束時清除）
 TMP_DIR=""
@@ -1119,12 +1121,37 @@ manifest_begin() {
   mods=$CHOICES
 
   {
-    printf 'version=%s\ntools=%s\nskills=%s\nmods=%s\n' "$VERSION" "$tools" "$skills" "$mods"
+    printf 'version=%s\ntools=%s\nskills=%s\nmods=%s\nknown=%s\n' "$VERSION" "$tools" "$skills" "$mods" "$(known_items "$tools")"
     if [ -f "$MANIFEST_FILE" ]; then
       awk 'index($0, "|") > 0 && !seen[$0]++' "$MANIFEST_FILE"
     fi
   } >"$TMP_DIR/manifest.new"
   fs_write "$MANIFEST_FILE" <"$TMP_DIR/manifest.new"
+}
+
+# known_items <工具清單>：這個版本提供的所有選用項目；記在安裝紀錄裡，下次更新時用來找出「新增的」
+known_items() {
+  local out="" x
+  for x in $OPTIONAL_SKILLS; do out="${out:+$out }skill:$x"; done
+  case " $1 " in
+    *" claude "*) for x in $OPTIONAL_MODS; do out="${out:+$out }mod:$x"; done ;;
+  esac
+  printf '%s' "$out"
+}
+
+# 更新時找出新增、而且還沒安裝的選用項目；舊的安裝紀錄沒有 known= 時，列出所有還沒裝的
+find_new_items() {
+  local old_known installed x
+  old_known=" $(manifest_field known) "
+  installed=" $(manifest_field skills) $(manifest_field mods) "
+  NEW_ITEMS=""
+  for x in $(known_items "$SELECTED_TOOLS"); do
+    case "$old_known" in *" $x "*) continue ;; esac
+    case "$installed" in *" ${x#*:} "*) continue ;; esac
+    # mod 要有 claude 指令才裝得了
+    if [ "${x%%:*}" = mod ] && ! has_cmd claude; then continue; fi
+    NEW_ITEMS="${NEW_ITEMS:+$NEW_ITEMS }$x"
+  done
 }
 
 # manifest_add <紀錄>：寫完一個檔案就立刻追加一行，已有相同紀錄則略過
@@ -1167,15 +1194,20 @@ load_manifest() {
     SELECTED_MODS=""
   fi
 
+  find_new_items
+
   if [ -n "$OPT_TOOLS" ] || [ -n "$OPT_SKILLS" ] || [ -n "$OPT_MODS" ]; then
     warn "更新模式沿用上次的選擇，--tools、--skills、--mods 不會生效。"
   fi
 }
 
-# 更新完成後才改 version，中途失敗時 manifest 仍是舊版號
+# 更新完成後才改 version 與 known，中途失敗時 manifest 仍是舊版號
 manifest_set_version() {
-  awk -v v="$VERSION" '!done && index($0, "version=") == 1 { print "version=" v; done = 1; next } { print }
-    END { if (!done) print "version=" v }' \
+  awk -v v="$VERSION" -v k="$(known_items "$(manifest_field tools)")" '
+    !dv && index($0, "version=") == 1 { print "version=" v; dv = 1; next }
+    !dk && index($0, "known=") == 1 { print "known=" k; dk = 1; next }
+    { print }
+    END { if (!dv) print "version=" v; if (!dk) print "known=" k }' \
     "$MANIFEST_FILE" >"$TMP_DIR/manifest.new"
   fs_write "$MANIFEST_FILE" "（版本 $OLD_VERSION → ${VERSION}）" <"$TMP_DIR/manifest.new"
 }
@@ -1322,6 +1354,47 @@ run_claude() {
   return 1
 }
 
+# Claude Code 目前裝了哪些 plugin、加了哪些 marketplace（只讀，預演時也會查）。
+# 查不到時當作「有」，照原本的流程執行，不會漏掉該移除的東西
+CLAUDE_PLUGINS=""
+CLAUDE_MARKETS=""
+CLAUDE_LISTED=0
+
+load_claude_lists() {
+  [ "$CLAUDE_LISTED" = 0 ] || return 0
+  CLAUDE_LISTED=1
+  CLAUDE_PLUGINS=$(claude plugin list --json 2>/dev/null </dev/null) || CLAUDE_PLUGINS="?"
+  CLAUDE_MARKETS=$(claude plugin marketplace list --json 2>/dev/null </dev/null) || CLAUDE_MARKETS="?"
+}
+
+mod_installed() {
+  load_claude_lists
+  [ "$CLAUDE_PLUGINS" != "?" ] || return 0
+  case "$CLAUDE_PLUGINS" in
+    *"\"$1@$MARKET_NAME\""*) return 0 ;;
+  esac
+  return 1
+}
+
+market_added() {
+  load_claude_lists
+  [ "$CLAUDE_MARKETS" != "?" ] || return 0
+  printf '%s' "$CLAUDE_MARKETS" | grep -q "\"name\": *\"$MARKET_NAME\""
+}
+
+# drop_gone_mods <mod 清單>：從安裝紀錄拿掉已被手動移除的 mod（mod| 紀錄與 mods= 欄位）
+drop_gone_mods() {
+  awk -v gone=" $1 " '
+    index($0, "mods=") == 1 {
+      n = split(substr($0, 6), a, " "); out = ""
+      for (i = 1; i <= n; i++) if (index(gone, " " a[i] " ") == 0) out = out (out == "" ? "" : " ") a[i]
+      print "mods=" out; next
+    }
+    index($0, "mod|claude|") == 1 && index(gone, " " substr($0, 12) " ") > 0 { next }
+    { print }' "$MANIFEST_FILE" >"$TMP_DIR/manifest.new"
+  fs_write "$MANIFEST_FILE" "（移除已不在 Claude Code 的 mod 紀錄）" <"$TMP_DIR/manifest.new"
+}
+
 # write_marketplace <mod 清單>：列出所有已安裝與這次要裝的 mod
 write_marketplace() {
   local list=$1 m first=1
@@ -1338,9 +1411,30 @@ write_marketplace() {
 }
 
 install_mods() {
-  local m f all="" recorded
+  local m f all="" recorded keep=""
   [ -n "$SELECTED_MODS" ] || return 0
   log_group "Claude Code mod"
+
+  # 更新：你自己從 Claude Code 移除的 mod，不再更新，並從紀錄拿掉
+  if [ "$MODE" = update ]; then
+    for m in $SELECTED_MODS; do
+      if mod_installed "$m"; then
+        keep="${keep:+$keep }$m"
+      else
+        log_action "[略過]" "$m" "（你已從 Claude Code 移除，不再更新）"
+        LOG_MOD_GONE="${LOG_MOD_GONE:+$LOG_MOD_GONE }$m"
+        fs_remove "$MARKET_DIR/mods/$m"
+      fi
+    done
+    SELECTED_MODS=$keep
+    [ -z "$LOG_MOD_GONE" ] || drop_gone_mods "$LOG_MOD_GONE"
+    if [ -z "$SELECTED_MODS" ]; then
+      # 一個 mod 都不剩：marketplace 也一起拿掉
+      ! market_added || run_claude "移除 marketplace $MARKET_NAME " plugin marketplace remove "$MARKET_NAME" || true
+      fs_remove "$MARKET_DIR"
+      return 0
+    fi
+  fi
 
   for m in $SELECTED_MODS; do
     for f in $MOD_FILES; do
@@ -1358,8 +1452,9 @@ install_mods() {
   [ "$MODE" != update ] || return 0
 
   for m in $SELECTED_MODS; do
-    if grep -qxF -- "mod|claude|$m" "$MANIFEST_FILE" 2>/dev/null; then
+    if mod_installed "$m"; then
       log_action "[略過]" "$m" "（已安裝，檔案已更新）"
+      manifest_add "mod|claude|$m"
       continue
     fi
     if run_claude "安裝 mod $m " plugin install "$m" --marketplace "$MARKET_DIR" -s user; then
@@ -1415,6 +1510,22 @@ $s
     info ""
     info "${C_YELLOW}沒有裝好的 mod：${C_RESET}$LOG_MOD_FAILED"
     info "  可以之後手動安裝：claude plugin install <mod> --marketplace $(pretty_path "$MARKET_DIR") -s user"
+  fi
+  if [ -n "$LOG_MOD_GONE" ]; then
+    info ""
+    info "${C_DIM}你先前已從 Claude Code 移除的 mod，之後不會再更新：$LOG_MOD_GONE${C_RESET}"
+  fi
+  if [ -n "$NEW_ITEMS" ]; then
+    info ""
+    info "${C_CYAN}這個版本有你還沒安裝的選用項目：${C_RESET}"
+    for s in $NEW_ITEMS; do
+      case "$s" in
+        skill:*) info "  /${s#skill:}  ${C_DIM}$(skill_desc "${s#skill:}")${C_RESET}" ;;
+        mod:*) info "  ${s#mod:}（mod）  ${C_DIM}$(mod_desc "${s#mod:}")${C_RESET}" ;;
+      esac
+    done
+    info "  想安裝的話，執行一般安裝（不加 --update），在選單勾選即可；已裝的不會重複安裝："
+    info "  curl -fsSL $REPO_RAW_BASE/main/setup.sh | bash"
   fi
 
   if [ -n "$LOG_SKIPPED" ]; then
@@ -1716,10 +1827,16 @@ remove_mods() {
   if [ -n "$UNINST_MODS" ]; then
     if has_cmd claude; then
       for m in $UNINST_MODS; do
+        if ! mod_installed "$m"; then
+          log_action "[略過]" "$m" "（已不在 Claude Code，不需移除）"
+          continue
+        fi
         run_claude "移除 mod $m " plugin uninstall "$m@$MARKET_NAME" -s user ||
           LOG_MOD_FAILED="${LOG_MOD_FAILED:+$LOG_MOD_FAILED }$m"
       done
-      run_claude "移除 marketplace $MARKET_NAME " plugin marketplace remove "$MARKET_NAME" || true
+      if market_added; then
+        run_claude "移除 marketplace $MARKET_NAME " plugin marketplace remove "$MARKET_NAME" || true
+      fi
     else
       warn "找不到 claude 指令，沒辦法從 Claude Code 移除 mod：$UNINST_MODS"
       LOG_MOD_FAILED=$UNINST_MODS
