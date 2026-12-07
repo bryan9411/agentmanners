@@ -70,7 +70,7 @@ At most 50 lines in total, exactly these four sections in this order:
 3. Install only what the scaffold and lint/typecheck/test need. No feature libraries (DB, auth, payment SDKs); SPEC tasks add those. Anything not in the approved plan: stop and ask.
 4. Make sure `lint`, `typecheck`, and `test` commands exist, and add one trivial passing test.
 5. Do not create pages, APIs, DB schema, env files, or anything from Phased Tasks. Do not commit.
-6. Run lint, typecheck, and test once each; read only the last 50 lines. If one fails, fix once; if it still fails, report it.
+6. Run lint, typecheck, and test once each; read only the error summary (test: the last 50 lines; lint/typecheck: the first error). If one fails, fix once; if it still fails, report it.
 
 ## Step 5: Offer task cards
 
@@ -86,6 +86,7 @@ Goal: each later session reads only `docs/PLAN.md` and one card, implements that
 - Put a shared-contracts card (types, API/message shapes, storage) in Phase 0 when 2 or more later cards share them.
 - Add a scaffold card only if Step 4 did not run and the project has no lint/typecheck/test commands.
 - Later phases follow the SPEC phases and still end in something runnable. Do not edit `SPEC.md`.
+- List in `Uses:` the files the card must read, from dep cards or the current codebase (e.g. types from a dep card); omit if none.
 - Keep pure logic in its own testable modules so "Done when" can name a single test file.
 - Mark `⚠` on a card that adds a dependency or needs a product decision, saying which; the implementer asks before coding.
 - "Done when" must be measurable: a test file, a command, or an observable behavior, with numbers where possible.
@@ -110,7 +111,7 @@ Card:
 
 ```markdown
 # T<NN> <title>
-Phase <n> · Deps: <cards or —> · ⚠ <what needs OK; omit if none>
+Phase <n> · Deps: <cards or —> · Uses: <files to read; omit if none> · ⚠ <what needs OK; omit if none>
 
 ## Goal
 <1-2 lines; for a spike use "## Why a spike" and name the assumption>

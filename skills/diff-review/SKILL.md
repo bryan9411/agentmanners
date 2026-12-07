@@ -31,7 +31,7 @@ Check these three areas:
 
 For each API, type, or function signature changed in the diff:
 
-1. Search for all call sites and list only `path:line` (cheap; do not open files yet).
+1. Find all call sites and list only `path:line` (cheap; do not open files yet). For functions and types, if `.codegraph/` exists, make one CodeGraph lookup per symbol (the `codegraph_explore` MCP tool, otherwise `codegraph explore "<query>"`); fall back to text search if it finds none. For API paths (literal strings like `/api/users`), use text search.
 2. Read at most 5 call sites per changed API/type, at most 30 lines around each. Prefer call sites that cross the frontend/backend boundary.
 3. Record coverage, e.g. "`getUser` 共 23 處呼叫，已檢查 5 處，建議人工確認其餘".
 
