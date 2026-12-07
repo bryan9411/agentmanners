@@ -1,6 +1,6 @@
 import type { EngineInterface, Register } from 'claude-code'
 
-// 狀態列：模型 · effort │ 路徑 │ git 分支 │ ctx │ 花費（Catppuccin Mocha 色塊）
+// 狀態列：模型 · effort │ 路徑 │ git 分支 │ ctx │ 5h／7d 用量 │ 花費（Catppuccin Mocha 色塊）
 // 狀態列這個元件只在終端機出現；保險起見仍判斷，其他介面一律照原樣。
 
 const C = {
@@ -72,6 +72,29 @@ async function git($: EngineInterface, cwd: string): Promise<string | null> {
   }
 }
 
+// 剩多久重設：90 分鐘 → 1h30、3 天又 4 小時 → 3d4h
+function countdown(ms: number): string {
+  const minutes = Math.max(0, Math.ceil(ms / 60_000))
+  if (minutes < 60) return `${minutes}m`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `${hours}h${String(minutes % 60).padStart(2, '0')}`
+  return `${Math.floor(hours / 24)}d${hours % 24}h`
+}
+
+type RateLimit = { kind: string; percentUsed: number; resetsAt?: string }
+
+// 方案用量：5h 42% ↻1h30；已經過了重設時間的舊資料不顯示
+function limitText(w: RateLimit | undefined, label: string, now: number): { text: string; pct: number } | null {
+  if (!w || !Number.isFinite(w.percentUsed)) return null
+  const reset = w.resetsAt ? Date.parse(w.resetsAt) : NaN
+  if (Number.isFinite(reset) && reset <= now) return null
+  const pct = Math.round(w.percentUsed)
+  const when = Number.isFinite(reset) ? ` ↻${countdown(reset - now)}` : ''
+  return { text: `${label} ${pct}%${when}`, pct }
+}
+
+const pctColor = (pct: number) => (pct >= 80 ? C.red : pct >= 50 ? C.yellow : C.green)
+
 export const register: Register = on => {
   const ef: Effort = { turn: null, settingsAtTurn: null }
 
@@ -116,8 +139,13 @@ export const register: Register = on => {
     // ctx：目前用掉的上下文 token / 模型上限；顏色看離自動壓縮多近
     const ctx = usage?.context
     const pct = ctx?.percent ?? 0
-    const ctxColor = pct >= 80 ? C.red : pct >= 50 ? C.yellow : C.green
+    const ctxColor = pctColor(pct)
     const ctxText = ctx ? `ctx ${short(ctx.tokens ?? 0)}/${short(ctx.window)}` : null
+    // 方案的 5 小時、7 天用量（API key 等沒有方案限制的情況就不顯示）
+    const now = await $.clock.now().catch(() => Date.now())
+    const limits = (usage?.rateLimits ?? []) as readonly RateLimit[]
+    const five = limitText(limits.find(w => w.kind === 'five_hour'), '5h', now)
+    const seven = limitText(limits.find(w => w.kind === 'seven_day'), '7d', now)
     const cost = usage?.cost ? `$${usage.cost.usd.toFixed(2)}` : null
 
     // 其他 mod 也可能在狀態列畫東西，放在我們這一行下面，不蓋掉
@@ -135,6 +163,8 @@ export const register: Register = on => {
           {seg(dir, C.surface0, C.blue)}
           {branch ? seg(branch, C.surface1, C.green) : null}
           {ctxText ? seg(ctxText, C.surface0, ctxColor) : null}
+          {five ? seg(five.text, C.surface1, pctColor(five.pct)) : null}
+          {seven ? seg(seven.text, C.surface0, pctColor(seven.pct)) : null}
           {cost ? seg(cost, C.surface1, C.peach) : null}
         </Text>
         {beneath}

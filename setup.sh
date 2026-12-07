@@ -422,7 +422,7 @@ skill_desc() {
 mod_desc() {
   case "$1" in
     turn-cards) echo "問題卡片、每輪結尾分隔線、工具圓點" ;;
-    status-bar) echo "彩色狀態列：模型、effort、git、ctx、花費" ;;
+    status-bar) echo "彩色狀態列：模型、effort、git、ctx、5h／7d 用量、花費" ;;
     diff-view) echo "diff 與指令群組預設收合，點按鈕單獨展開" ;;
     code-frame) echo "回答裡的程式碼區塊加框，標出語言與行數" ;;
     codegraph-guard) echo "有 .codegraph/ 時，先提醒用 codegraph 再搜尋（桌面版也生效）" ;;

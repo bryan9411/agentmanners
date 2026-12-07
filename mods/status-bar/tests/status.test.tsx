@@ -6,15 +6,18 @@ const BAR = {
   props: { text: null, isManaged: false, isWorking: false, maxRows: 5, columns: 120 },
 } as const
 
+const NOW = Date.parse('2026-12-07T10:00:00Z')
+
 type TestOn = Parameters<Extract<Parameters<typeof test>[1], (...args: never[]) => unknown>>[1]
 
 // 測試環境沒有真的 session，給固定值；effortLevel 可以在測試中途改
-function stubs(on: TestOn, settings: { effortLevel?: string }) {
+function stubs(on: TestOn, settings: { effortLevel?: string }, rateLimits: unknown[] = []) {
   on('session.model', () => ({ value: 'claude-opus-5-5' }))
   on('session.cwd', () => ({ value: '/Users/someone/Documents/Baton' }))
   on('session.usage', () => ({
-    value: { startedAt: 0, context: { tokens: 39_000, window: 1_000_000, percent: 4 }, rateLimits: [], cost: { usd: 0.15 } },
+    value: { startedAt: 0, context: { tokens: 39_000, window: 1_000_000, percent: 4 }, rateLimits, cost: { usd: 0.15 } },
   }) as never)
+  on('clock.now', () => ({ value: NOW }) as never)
   on('settings.read', () => ({ value: { ...settings } }) as never)
   on('env.get', () => ({ value: undefined }) as never)
   on('process.run', (_, e) => {
@@ -55,6 +58,26 @@ test('effort: the turn that just ran wins; a later /effort switch shows at once'
   settings.effortLevel = 'low'
   ui = await $.ui.mount({ ...BAR, surface: 'terminal' })
   expect(await texts(ui)).toContain(' Opus 5.5 · low ')
+  await ui.unmount()
+})
+
+test('plan usage: 5h and 7d with reset countdown; stale windows hidden', async ($, on) => {
+  const limits = [
+    { kind: 'five_hour', percentUsed: 42.4, resetsAt: '2026-12-07T11:30:00Z' },
+    { kind: 'seven_day', percentUsed: 85, resetsAt: '2026-12-10T14:00:00Z' },
+  ]
+  stubs(on, { effortLevel: 'medium' }, limits)
+  let ui = await $.ui.mount({ ...BAR, surface: 'terminal' })
+  let shown = await texts(ui)
+  expect(shown).toContain(' 5h 42% ↻1h30 ')
+  expect(shown).toContain(' 7d 85% ↻3d4h ')
+  await ui.unmount()
+
+  // 重設時間已經過了：舊數字不顯示
+  limits.splice(0, limits.length, { kind: 'five_hour', percentUsed: 99, resetsAt: '2026-12-07T09:00:00Z' })
+  ui = await $.ui.mount({ ...BAR, surface: 'terminal' })
+  shown = await texts(ui)
+  expect(shown).not.toContain('5h')
   await ui.unmount()
 })
 
