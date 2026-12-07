@@ -67,7 +67,7 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/ai-workflow/main/setup.sh
 
 - 一律用簡短的繁體中文（台灣）回覆。
 - 只改任務需要的地方，不順手重構。
-- 找程式碼時只讀相關的片段；專案有 CodeGraph 索引（`.codegraph/`）就先用它。
+- 找程式碼時只讀相關的片段；專案有 CodeGraph 索引（`.codegraph/`）時，查邏輯、呼叫關係、依賴一定先用它。已知檔案路徑、只改文件/設定/CSS、或找的是固定文字（錯誤訊息、i18n key）就直接搜尋。
 - 不讀、不印出 `.env`、金鑰檔和環境變數。
 
 規則原文見 [`global-rules.en.md`](global-rules.en.md)。規則用英文寫，AI 遵守得比較準。

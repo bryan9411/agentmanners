@@ -3,9 +3,14 @@
 - Reply in concise Traditional Chinese (Taiwan).
 - If project rules conflict with this workflow, project rules win.
 - Scope: change only what the task needs; no unrelated refactors; frontend-only tasks skip backend/DB.
-- Locate: if `.codegraph/` exists, use codegraph_explore first; else search, then read only relevant ranges.
 - Never read or print .env*, secret/credential files, or env vars (no `cat .env`, `env`, `printenv`); use .env.example instead.
 {{LOCAL_RULE_LINE}}
+
+## Locate
+- If `.codegraph/` exists, lookups of code logic, call paths, or dependencies MUST start with one codegraph_explore call (projectPath = project's absolute path; query with concrete symbol/file names). No Grep/Glob/grep/rg before it.
+- Skip it when the file path is already known, the task only touches docs/config/CSS, or you're searching for a literal string (error message, i18n key, config value).
+- If the result is irrelevant, don't re-query: grep scoped to the files/dirs it surfaced, and don't re-read source it already showed. For dynamic dispatch or string-wired code, grep that string.
+- Without `.codegraph/`: search, then read only relevant ranges.
 
 ## Act or Ask
 Principle: act if revertable via git and caught by checks; ask if it affects others' interfaces, production data, system health, or needs a business tradeoff.
