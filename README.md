@@ -168,3 +168,13 @@ Claude Code 會自動讀 `CLAUDE.local.md`。Antigravity 的 `GEMINI.local.md`�
 ### 已經有同名的 Skill 怎麼辦？
 
 安裝時會問你要跳過（預設）還是覆蓋；用 `--yes` 安裝時一律跳過。選覆蓋的話，原本的資料夾會先備份到 `~/.config/my-ai-workflow/backup/<工具>/<name>/`，移除時會問你要不要搬回來。
+
+## 發佈新版（維護者）
+
+在專案根目錄執行，選單會讓你選小修正（patch）、新功能（minor）、大改版（major）或自己輸入版本號：
+
+```bash
+bash scripts/release.sh
+```
+
+它會先檢查（在 main、改動都已 commit、跟 GitHub 同步、預演安裝全部項目、mod 測試），列出這次包含的 commit 讓你確認，再自動改 `VERSION`、commit、打 tag、把 main 和 tag 一起 push，最後等 GitHub 的自動檢查結果。任何檢查沒過就停下，什麼都不改。
