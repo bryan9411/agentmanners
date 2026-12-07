@@ -1,32 +1,34 @@
 import type { Register, RenderChildren } from 'claude-code'
+import { themed, useTheme } from './theme'
 
 // Claude 的回答：標題加色條與細線、行內程式碼加底色、清單符號上色、
 // 「注意／警告／提示／建議」引用變成框、表格加框、結尾的問句加亮。
 // 只在終端機生效；程式碼區塊與畫不下的表格交回 Claude Code 原本的畫法（code-frame 照常加框）。
-// 解析失敗就整段照原樣畫。配色：Catppuccin Mocha
+// 解析失敗就整段照原樣畫。配色：深色 Mocha、淺色 Latte，依 Claude Code 主題自動切換（見 theme.ts）
 
-const C = {
-  text: '#cdd6f4',
-  dim: '#7f849c',
-  rule: '#45475a',
-  pill: '#313244',
-  mauve: '#cba6f7',
-  blue: '#89b4fa',
-  sky: '#89dceb',
-  teal: '#94e2d5',
-  green: '#a6e3a1',
-  yellow: '#f9e2af',
-  peach: '#fab387',
-  red: '#f38ba8',
-}
+const C = themed(p => ({
+  text: p.text,
+  dim: p.muted,
+  rule: p.rule,
+  pill: p.surface,
+  mauve: p.mauve,
+  blue: p.blue,
+  sky: p.sky,
+  teal: p.teal,
+  green: p.green,
+  yellow: p.yellow,
+  peach: p.peach,
+  red: p.red,
+}))
 
-type Callout = { icon: string; label: string; color: string }
+// tone 存顏色名稱、畫的時候才查色，換主題才跟得上
+type Callout = { icon: string; label: string; tone: 'red' | 'yellow' | 'green' | 'blue' }
 
 const CALLOUTS: [RegExp, Callout][] = [
-  [/^(警告|錯誤|危險|caution|danger|warning)$/i, { icon: '✖', label: '警告', color: C.red }],
-  [/^(注意|重要|important)$/i, { icon: '⚠', label: '注意', color: C.yellow }],
-  [/^(建議|推薦|recommended?)$/i, { icon: '★', label: '建議', color: C.green }],
-  [/^(提示|備註|說明|tip|note|info)$/i, { icon: 'ℹ', label: '提示', color: C.blue }],
+  [/^(警告|錯誤|危險|caution|danger|warning)$/i, { icon: '✖', label: '警告', tone: 'red' }],
+  [/^(注意|重要|important)$/i, { icon: '⚠', label: '注意', tone: 'yellow' }],
+  [/^(建議|推薦|recommended?)$/i, { icon: '★', label: '建議', tone: 'green' }],
+  [/^(提示|備註|說明|tip|note|info)$/i, { icon: 'ℹ', label: '提示', tone: 'blue' }],
 ]
 
 export type Block =
@@ -142,6 +144,7 @@ const INLINE = /`([^`\n]+)`|\*\*([^*\n]+)\*\*|\[([^\]\n]+)\]\(([^)\s]+)\)|~~([^~
 const PATHLIKE = /^[~.\w@-]*[\\/][\w@./\\-]*$|^[\w@-]+\.[a-z0-9]{1,6}$/i
 
 export const register: Register = on => {
+  useTheme(on)
   on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
     if (e.surface !== 'terminal' || e.props.isSummary || e.props.text.trim() === '') return next(e)
 
@@ -231,8 +234,8 @@ export const register: Register = on => {
           if (b.callout) {
             const c = b.callout
             rows.push(
-              <Box key={key} borderStyle="round" borderColor={c.color} flexDirection="column" paddingX={1}>
-                <Text color={c.color} bold>{`${c.icon} ${c.label}`}</Text>
+              <Box key={key} borderStyle="round" borderColor={C[c.tone]} flexDirection="column" paddingX={1}>
+                <Text color={C[c.tone]} bold>{`${c.icon} ${c.label}`}</Text>
                 {b.lines.map((l, n) => <Box key={`${key}l${n}`}>{inline(l)}</Box>)}
               </Box>,
             )

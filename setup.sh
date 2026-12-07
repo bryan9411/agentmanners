@@ -21,7 +21,7 @@ MOD_FILES=".claude-plugin/plugin.json hooks/hooks.json hooks/register.tsx"
 # 有用到 $.state 的 mod，多一支型別檔（plugin.json 的 types 指向它）
 MODS_WITH_TYPES="codegraph-guard diff-view"
 # 畫面類 mod，多一支共用配色檔（每支內容相同，深色 Mocha／淺色 Latte）
-MODS_WITH_THEME="diff-view code-frame"
+MODS_WITH_THEME="turn-cards status-bar diff-view code-frame reply-style"
 MARKET_NAME="my-ai-workflow"
 MARKET_DIR="$CONFIG_DIR/marketplace"
 

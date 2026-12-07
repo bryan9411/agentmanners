@@ -1,19 +1,20 @@
 import type { EngineInterface, Register } from 'claude-code'
+import { themed, useTheme } from './theme'
 
 // 只在終端機生效：其他介面（桌面版、VS Code、手機）一律 next(e)，照原樣畫。
-// 配色：Catppuccin Mocha
+// 配色：深色 Mocha、淺色 Latte，依 Claude Code 主題自動切換（見 theme.ts）
 
-const C = {
-  mauve: '#cba6f7',
-  rosewater: '#f5e0dc',
-  peach: '#fab387',
-  green: '#a6e3a1',
-  blue: '#89b4fa',
-  sky: '#89dceb',
-  subtext: '#a6adc8',
-  overlay: '#6c7086',
-  divider: '#7f849c',
-}
+const C = themed(p => ({
+  mauve: p.mauve,
+  rosewater: p.rosewater,
+  peach: p.peach,
+  green: p.green,
+  blue: p.blue,
+  sky: p.sky,
+  subtext: p.subtext,
+  overlay: p.overlay,
+  divider: p.muted,
+}))
 
 // 送出問題或一輪結束後，多久內第一次畫出的列才算「這次的」，才標上時間
 const FRESH_MS = 60_000
@@ -51,12 +52,12 @@ type EndRecord = {
 type Progress = { reads: Set<string>; bash: number; search: number; codegraph: number }
 
 // 工具列：顯示名稱、圓點顏色、參數怎麼摘要；沒列到的工具照原樣畫
-const TOOLS: Record<string, { label: string; color: string; arg: (input: Record<string, unknown>) => unknown }> = {
-  Bash: { label: 'Bash', color: C.green, arg: i => i.command },
-  Edit: { label: 'Update', color: C.blue, arg: i => i.file_path },
-  MultiEdit: { label: 'Update', color: C.blue, arg: i => i.file_path },
-  Write: { label: 'Write', color: C.blue, arg: i => i.file_path },
-  Read: { label: 'Read', color: C.sky, arg: i => i.file_path },
+const TOOLS: Record<string, { label: string; tone: 'green' | 'blue' | 'sky'; arg: (input: Record<string, unknown>) => unknown }> = {
+  Bash: { label: 'Bash', tone: 'green', arg: i => i.command },
+  Edit: { label: 'Update', tone: 'blue', arg: i => i.file_path },
+  MultiEdit: { label: 'Update', tone: 'blue', arg: i => i.file_path },
+  Write: { label: 'Write', tone: 'blue', arg: i => i.file_path },
+  Read: { label: 'Read', tone: 'sky', arg: i => i.file_path },
 }
 
 function hhmm(ms: number): string {
@@ -263,6 +264,7 @@ async function prune($: EngineInterface, prefix: string): Promise<void> {
 }
 
 export const register: Register = on => {
+  useTheme(on)
   const st: State = {
     prompts: new Map(),
     ends: new Map(),
@@ -444,7 +446,7 @@ export const register: Register = on => {
     const { Text } = $.ui.resolve(e)
     return (
       <Text>
-        <Text color={spec.color}>⏺</Text> <Text bold>{spec.label}</Text>
+        <Text color={C[spec.tone]}>⏺</Text> <Text bold>{spec.label}</Text>
         <Text color={C.subtext}>({truncate(arg, room)})</Text>
       </Text>
     )

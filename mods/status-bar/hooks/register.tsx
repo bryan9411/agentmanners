@@ -1,19 +1,20 @@
 import type { EngineInterface, Register } from 'claude-code'
+import { loadTheme, themed } from './theme'
 
-// 狀態列：模型 · effort │ 路徑 │ git 分支 │ ctx │ 5h／7d 用量 │ 花費（Catppuccin Mocha 色塊）
+// 狀態列：模型 · effort │ 路徑 │ git 分支 │ ctx │ 5h／7d 用量 │ 花費（深色 Mocha、淺色 Latte 色塊，見 theme.ts）
 // 狀態列這個元件只在終端機出現；保險起見仍判斷，其他介面一律照原樣。
 
-const C = {
-  crust: '#11111b',
-  surface0: '#313244',
-  surface1: '#45475a',
-  mauve: '#cba6f7',
-  blue: '#89b4fa',
-  green: '#a6e3a1',
-  yellow: '#f9e2af',
-  red: '#f38ba8',
-  peach: '#fab387',
-}
+const C = themed(p => ({
+  crust: p.crust,
+  surface0: p.surface,
+  surface1: p.rule,
+  mauve: p.mauve,
+  blue: p.blue,
+  green: p.green,
+  yellow: p.yellow,
+  red: p.red,
+  peach: p.peach,
+}))
 
 // 把 token 數寫短：8123 → 8k、1000000 → 1M
 function short(n: number): string {
@@ -99,7 +100,9 @@ export const register: Register = on => {
   const ef: Effort = { turn: null, settingsAtTurn: null }
 
   // 只在有終端機的時候，每 5 秒重畫一次狀態列：/effort 切換、git 狀態變化能及時反映
+  // 開始對話時讀主題（這支已有 session.start，不另用 useTheme 以免重複註冊）
   on('session.start', async ($, e, next) => {
+    await loadTheme($).catch(() => undefined)
     const result = await next(e)
     try {
       if ((await $.session.surfaces()).includes('terminal')) {
