@@ -13,10 +13,10 @@ MARK_END="<!-- WORKFLOW_END -->"
 
 ALL_TOOLS="claude antigravity codex"
 REQUIRED_SKILLS="init-project diff-review"
-OPTIONAL_SKILLS="locate quick-fix mvp-spec"
+OPTIONAL_SKILLS="locate quick-fix mvp-spec commit"
 
 # 選用 mod：只支援 Claude Code，只在終端機生效。每個 mod 的檔案都是 MOD_FILES 這幾個
-OPTIONAL_MODS="turn-cards status-bar diff-view"
+OPTIONAL_MODS="turn-cards status-bar diff-view codegraph-guard env-guard"
 MOD_FILES=".claude-plugin/plugin.json hooks/hooks.json hooks/register.tsx"
 MARKET_NAME="my-ai-workflow"
 MARKET_DIR="$CONFIG_DIR/marketplace"
@@ -147,8 +147,8 @@ my-ai-workflow 安裝程式 $VERSION
   --yes             不跳選單，全部取預設值（非互動模式）
   --force           沒偵測到任何 AI 工具時仍繼續安裝
   --tools=a,b       指定工具：claude、antigravity、codex
-  --skills=a,b      指定選用 Skills：locate、quick-fix、mvp-spec
-  --mods=a,b        指定選用 mod（只支援 Claude Code）：turn-cards、status-bar、diff-view
+  --skills=a,b      指定選用 Skills：locate、quick-fix、mvp-spec、commit
+  --mods=a,b        指定選用 mod（只支援 Claude Code）：turn-cards、status-bar、diff-view、codegraph-guard、env-guard
   --ref=<tag|分支>   從指定的 tag 或分支下載（預設 ${VERSION}），例如測試用 --ref=main
   -h, --help        顯示這份說明
 
@@ -411,6 +411,7 @@ skill_desc() {
     locate) echo "用現象描述、畫面文字或 URL 找程式位置，不改碼" ;;
     quick-fix) echo "貼報錯極速定位根因並最小修復" ;;
     mvp-spec) echo "新專案 MVP 藍圖、初始專案，可拆任務卡" ;;
+    commit) echo "照固定格式寫具體的 commit 訊息並 commit，不加 AI 署名" ;;
     *) echo "" ;;
   esac
 }
@@ -421,6 +422,8 @@ mod_desc() {
     turn-cards) echo "問題卡片、每輪結尾分隔線、工具圓點" ;;
     status-bar) echo "彩色狀態列：模型、effort、git、ctx、花費" ;;
     diff-view) echo "改檔的 diff 預設收合，ctrl+o 展開成新樣式" ;;
+    codegraph-guard) echo "有 .codegraph/ 時，先提醒用 codegraph 再搜尋（桌面版也生效）" ;;
+    env-guard) echo "擋下讀取 .env 與印出環境變數（桌面版也生效）" ;;
     *) echo "" ;;
   esac
 }
@@ -761,7 +764,7 @@ skills_menu_text() {
     esac
     resolve_choices "$reply" "$OPTIONAL_SKILLS" 1
     if [ -n "$INVALID_CHOICES" ] || [ -z "$CHOICES" ]; then
-      warn "看不懂「${reply}」，請輸入 1 到 3 的編號，例如：1 2"
+      warn "看不懂「${reply}」，請輸入 1 到 $i 的編號，例如：1 2"
       continue
     fi
     info ""
@@ -773,7 +776,7 @@ select_skills() {
   local all="$REQUIRED_SKILLS $OPTIONAL_SKILLS"
   if [ -n "$OPT_SKILLS" ]; then
     resolve_choices "$OPT_SKILLS" "$all" 0
-    [ -z "$INVALID_CHOICES" ] || die "--skills 有不認得的 Skill：${INVALID_CHOICES}。可用的有：locate、quick-fix、mvp-spec。"
+    [ -z "$INVALID_CHOICES" ] || die "--skills 有不認得的 Skill：${INVALID_CHOICES}。可用的有：locate、quick-fix、mvp-spec、commit。"
   elif [ "$INTERACTIVE" = 1 ]; then
     skills_menu
   else
@@ -798,11 +801,11 @@ mods_menu() {
     return 0
   }
   gap
-  info "  選用 mod（只在終端機的 Claude Code 生效，不影響桌面版；不需要就直接按 Enter 跳過）："
+  info "  選用 mod（只支援 Claude Code；畫面類只改終端機，標「桌面版也生效」的會改變行為；不需要就直接按 Enter 跳過）："
   MENU_LABELS=()
   MENU_STATE=()
   for m in $OPTIONAL_MODS; do
-    MENU_LABELS[$i]="$(printf '%-12s' "$m") ${C_DIM}$(mod_desc "$m")${C_RESET}"
+    MENU_LABELS[$i]="$(printf '%-16s' "$m") ${C_DIM}$(mod_desc "$m")${C_RESET}"
     MENU_STATE[$i]=0
     i=$((i + 1))
   done
@@ -815,7 +818,7 @@ mods_menu() {
 mods_menu_text() {
   local m i=0 reply
   gap
-  info "  選用 mod（只在終端機的 Claude Code 生效，不影響桌面版）："
+  info "  選用 mod（只支援 Claude Code；畫面類只改終端機，標「桌面版也生效」的會改變行為）："
   for m in $OPTIONAL_MODS; do
     i=$((i + 1))
     info "  [$i] $m  $(mod_desc "$m")"
@@ -854,7 +857,7 @@ select_mods() {
   fi
   if [ -n "$OPT_MODS" ]; then
     resolve_choices "$OPT_MODS" "$OPTIONAL_MODS" 0
-    [ -z "$INVALID_CHOICES" ] || die "--mods 有不認得的 mod：${INVALID_CHOICES}。可用的有：turn-cards、status-bar、diff-view。"
+    [ -z "$INVALID_CHOICES" ] || die "--mods 有不認得的 mod：${INVALID_CHOICES}。可用的有：turn-cards、status-bar、diff-view、codegraph-guard、env-guard。"
   elif [ "$INTERACTIVE" = 1 ]; then
     mods_menu
   else
@@ -1440,7 +1443,7 @@ $s
     info "${C_BOLD}下一步：${C_RESET}開新對話，在專案中輸入 /init-project（Codex 請輸入 \$init-project）"
   fi
   if [ "$DRY_RUN" != 1 ] && [ -n "$SELECTED_MODS" ]; then
-    info "        mod 只在終端機的 Claude Code 生效，重開 Claude Code 後就會看到"
+    info "        重開 Claude Code 後 mod 就會生效"
   fi
 }
 

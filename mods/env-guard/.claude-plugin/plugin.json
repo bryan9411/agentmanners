@@ -1,0 +1,5 @@
+{
+  "name": "env-guard",
+  "version": "0.1.0",
+  "description": "Blocks reading or printing .env files and environment variables; .env.example stays readable."
+}

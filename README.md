@@ -7,8 +7,8 @@
 裝完會多這些東西：
 
 - **一份全域規則**：告訴 AI 怎麼工作，例如用繁體中文回覆、只改需要的地方、有風險先問你、寫完自己跑檢查。每次對話都會自動生效。
-- **5 個 Skills（指令）**：必裝 `/init-project`、`/diff-review`；選用 `/locate`、`/quick-fix`、`/mvp-spec`。只有你自己輸入才會執行，AI 不會自己跑。
-- **選用 mod（只支援 Claude Code）**：美化終端機畫面，例如把你的問題框成卡片、彩色狀態列。只在終端機生效，桌面版畫面不變。
+- **6 個 Skills（指令）**：必裝 `/init-project`、`/diff-review`；選用 `/locate`、`/quick-fix`、`/mvp-spec`、`/commit`。只有你自己輸入才會執行，AI 不會自己跑。
+- **選用 mod（只支援 Claude Code）**：美化終端機畫面（問題卡片、彩色狀態列、diff 收合），以及兩個守門功能（先用 codegraph 再搜尋、擋下讀取 `.env`）。
 
 ## 安裝
 
@@ -76,7 +76,7 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/ai-workflow/main/setup.sh
 
 規則原文見 [`global-rules.en.md`](global-rules.en.md)。規則用英文寫，AI 遵守得比較準。
 
-## 5 個 Skills
+## 6 個 Skills
 
 | Skill | 做什麼 | 範例 |
 |---|---|---|
@@ -85,12 +85,15 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/ai-workflow/main/setup.sh
 | `/locate` | 在不熟的專案裡找程式碼，只列出最多 5 個「檔案:行號」，不改任何東西 | `/locate 結帳按鈕沒反應` |
 | `/quick-fix` | 貼上錯誤訊息的最後約 10 行，找出原因，用最小的改動修好 | `/quick-fix TypeError: ...` |
 | `/mvp-spec` | 新專案規劃：先問幾個關鍵問題，產出 50 行內的 `SPEC.md`；空資料夾還會建好初始專案；可選拆成任務卡 | `/mvp-spec 團購記帳網站，Next.js + Supabase` |
+| `/commit` | 照固定格式 commit：前綴、標題加條列重點，寫出具體改了什麼（不寫「調整 plan-1」這種空泛內容），不加 AI 署名；只 commit 不 push | `/commit` |
 
 > Codex 請把 `/` 換成 `$`，例如 `$init-project`。
 
 ## 選用 mod（只支援 Claude Code）
 
-mod 是 Claude Code 的外掛，用來改變終端機畫面。安裝時有勾選 Claude Code、而且電腦上有 `claude` 指令，才會出現 mod 選單。
+mod 是 Claude Code 的外掛。安裝時有勾選 Claude Code、而且電腦上有 `claude` 指令，才會出現 mod 選單。分成兩類：
+
+**畫面類：只改終端機，桌面版畫面不變**
 
 | mod | 效果 |
 |---|---|
@@ -98,7 +101,14 @@ mod 是 Claude Code 的外掛，用來改變終端機畫面。安裝時有勾選
 | `status-bar` | 彩色狀態列：模型與 effort、目前資料夾、git 分支（✓ 沒有未 commit 的修改、± 有）、上下文用量（綠、黃、紅表示離自動壓縮多近）、這次對話的花費 |
 | `diff-view` | Claude 改檔時，diff 預設收合成一行摘要（加減幾行、改在第幾行）；按 ctrl+o 展開成新樣式：每個檔案一張框、行號、淡色底、標出同一行裡改了哪幾個字 |
 
-- **只在終端機生效**：桌面版的 Code 分頁也會載入 mod，但畫面完全不變。
+**守門類：改變 Claude 的行為，終端機與桌面版的 Code 分頁都生效**
+
+| mod | 效果 |
+|---|---|
+| `codegraph-guard` | 專案有 `.codegraph/` 時，Claude 這一輪還沒用 codegraph 就要全專案搜尋程式碼，先擋一次並提醒它用 codegraph。再搜一次就放行，所以找錯誤訊息這類字面文字、或 codegraph 查不到時不會卡住 |
+| `env-guard` | 擋下讀取 `.env`、`.env.local` 等檔案，以及 `printenv`、`env` 這類印出環境變數的指令；`.env.example` 照常可讀，用範本建立 `.env`（`cp .env.example .env`）也照常 |
+
+- **全域規則還是要留著**：Codex、Antigravity 和桌面版的一般聊天不會載入 mod；守門 mod 只是規則的保險，不是取代。
 - **你自己設定的狀態列優先**：`settings.json` 已經有 `statusLine` 時，`status-bar` 不會蓋掉它。
 - **diff 怎麼展開**：終端機沒辦法只點開某一個 diff，ctrl+o 會把整段對話的細節一起展開，再按一次收回。
 - mod 用 Claude Code 的 plugin 機制安裝，可以在 `/plugin` 裡看到，名稱後面會帶 `@my-ai-workflow`。檔案放在 `~/.config/my-ai-workflow/marketplace/`，不要手動刪除，要移除請用下面的移除指令。
@@ -121,7 +131,9 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/ai-workflow/main/setup.sh
 
 ## 機密資訊防護（.env）
 
-全域規則已經要求 AI 不讀 `.env*`，但這只是叮嚀，AI 還是有可能讀到。Claude Code 使用者可以自己把下面的設定加進 `~/.claude/settings.json`，直接擋下（`setup.sh` 不會自動改這個檔案）：
+全域規則已經要求 AI 不讀 `.env*`，但這只是叮嚀，AI 還是有可能讀到。Claude Code 使用者建議安裝 `env-guard` mod（見上一節），它會直接擋下，而且 `.env.example` 照常可讀。
+
+不想裝 mod 的話，也可以自己把下面的設定加進 `~/.claude/settings.json`（`setup.sh` 不會自動改這個檔案）：
 
 ```json
 {

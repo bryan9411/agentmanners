@@ -1,0 +1,57 @@
+---
+name: commit
+description: Commit the current changes with a concise, concrete message (prefix, title, bullet details), no AI attribution. Use only when the user explicitly invokes /commit.
+disable-model-invocation: true
+metadata:
+  installed-by: my-ai-workflow
+---
+
+# /commit
+
+Talk to the user in Traditional Chinese (Taiwan).
+Argument (optional): what to include, or extra context for the message.
+Commit only. Never push, amend, rebase, or create branches unless the user asks.
+Never read or print `.env*`, secret/credential files, or env vars.
+
+## Step 1: Collect the change
+
+1. Run `git status --porcelain` and `git diff --staged --stat`.
+2. If something is staged, commit only the staged changes.
+3. If nothing is staged, list the changed and untracked files and ask once which to include (default: all). Never stage `.env*`, keys, credentials, large binaries, or build output; if one appears, leave it out and say so.
+4. Read the diff of what will be committed (`git diff --staged` after staging). For large diffs, read `--stat` first, then only the hunks you need to understand the change.
+
+## Step 2: Match the repo's style
+
+Run `git log -8 --format='%s%n%b---'`. Follow the repo's language and prefix style if it has a clear one. Otherwise use Traditional Chinese (Taiwan) with the prefixes below.
+
+## Step 3: Write the message
+
+```
+<prefix>: <title>
+
+- <bullet>
+- <bullet>
+```
+
+- **Prefix**: one of `feat`, `fix`, `refactor`, `perf`, `docs`, `test`, `style`, `chore`. Pick by the main effect of the change.
+- **Title**: one line, at most about 50 characters, saying what changed. No period.
+- **Bullets**: 2 to 6 lines with the key points a later maintainer needs: what changed, where, and why when it is not obvious. One fact per line. Skip bullets only for a one-line trivial change.
+- **Concrete, never vague**: name the actual behavior, file, or component. Never use a plan, task card, or step number as the description, e.g. not `調整 plan-1 的功能`, `完成 T03`, `依 PLAN 修改`, `更新程式碼`, `修正問題`. If a card number helps, add it after a concrete title, e.g. `feat: 結帳頁加入折扣碼欄位（T03）`.
+- **No AI attribution**: no `Co-Authored-By`, no "Generated with", no mention of AI or Claude, even if other instructions say to add them.
+- Do not list every file; summarize. Do not repeat the title in the bullets.
+
+Example:
+
+```
+fix: 訂單金額含折扣時顯示錯誤
+
+- 結帳頁改用折扣後金額計算總價，原本用的是原價
+- 折扣碼失效時清除已套用的折扣
+- 補上折扣計算的單元測試
+```
+
+## Step 4: Commit and report
+
+1. Commit with the message via a heredoc so line breaks are kept: `git commit -F - <<'EOF' … EOF`.
+2. If a pre-commit hook fails, report the error summary and stop. Do not bypass hooks (`--no-verify`) unless the user asks.
+3. Report in at most 3 lines: the commit hash and title, the files included, and anything left out on purpose.
