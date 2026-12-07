@@ -1,0 +1,135 @@
+import { expect, test } from 'claude-code/testing'
+
+const prompt = (requestId: string, text: string, isExpanded = false) => ({
+  plugin: 'turn-cards',
+  component: 'UserMessage',
+  requestId,
+  props: { text, origin: { kind: 'composer' }, isExpanded },
+}) as const
+
+const END = {
+  plugin: 'turn-cards',
+  component: 'TurnDuration',
+  props: { word: 'Worked', durationMs: 21_000 },
+} as const
+
+const WELCOME = {
+  plugin: 'turn-cards',
+  component: 'Welcome',
+  props: { version: '2.1.332', model: 'Opus 5.5', plan: 'Max', cwd: '~/Documents/ai-workflow', agent: null, isLive: true },
+} as const
+
+const TOOL = {
+  plugin: 'turn-cards',
+  component: 'ToolUse',
+  props: {
+    tool_use_id: 't1', tool: 'Bash', input: { command: 'git status --short' },
+    isRunning: false, isErrored: false, isInterrupted: false,
+  },
+} as const
+
+// 測試環境沒有真的時鐘與 session，給固定值
+type TestOn = Parameters<Extract<Parameters<typeof test>[1], (...args: never[]) => unknown>>[1]
+
+function stubs(on: TestOn) {
+  const store = new Map<string, unknown>()
+  on('clock.now', () => ({ value: 0 }))
+  on('session.id', () => ({ value: 's1' }))
+  on('store.get', (_, e) => ({ value: store.get(e.key) }))
+  on('store.set', (_, e) => {
+    store.set(e.key, e.value)
+    return { value: undefined }
+  })
+  on('store.delete', (_, e) => {
+    store.delete(e.key)
+    return { value: undefined }
+  })
+  on('store.keys', () => ({ value: [...store.keys()] }))
+}
+
+async function texts(ui: { findAll: (q: { type: 'Text' }) => Promise<readonly { text?: unknown }[]> }) {
+  return (await ui.findAll({ type: 'Text' })).map(t => String(t.text ?? '')).join('\n')
+}
+
+test('terminal: prompts become numbered cards, numbering continues', async ($, on) => {
+  stubs(on)
+  const first = await $.ui.mount({ ...prompt('m1', '第一個問題'), surface: 'terminal' })
+  expect(await texts(first)).toContain(' 你 #1 ')
+  await first.unmount()
+
+  const second = await $.ui.mount({ ...prompt('m2', '第二個問題'), surface: 'terminal' })
+  expect(await texts(second)).toContain(' 你 #2 ')
+  await second.unmount()
+
+  // 同一則問題重畫（例如 /resume）沿用原本的編號
+  const again = await $.ui.mount({ ...prompt('m1', '第一個問題'), surface: 'terminal' })
+  expect(await texts(again)).toContain(' 你 #1 ')
+  await again.unmount()
+})
+
+test('terminal: a long prompt collapses, ctrl+o shows it all', async ($, on) => {
+  stubs(on)
+  const long = Array.from({ length: 10 }, (_, i) => `第 ${i + 1} 行`).join('\n')
+
+  const collapsed = await $.ui.mount({ ...prompt('m3', long), surface: 'terminal' })
+  const shown = await texts(collapsed)
+  expect(shown).toContain('還有 4 行')
+  expect(shown).not.toContain('第 10 行')
+  expect(shown).toContain('第 6 行')
+  await collapsed.unmount()
+
+  const expanded = await $.ui.mount({ ...prompt('m3', long, true), surface: 'terminal' })
+  const all = await texts(expanded)
+  expect(all).toContain('第 10 行')
+  expect(all).not.toContain('還有')
+  await expanded.unmount()
+})
+
+test('terminal: pasted content markers and blank lines are not shown', async ($, on) => {
+  stubs(on)
+  const pasted = '\n\n<pasted_content id="24f8">\n幫我排序：\nbanana\napple\n</pasted_content>\n'
+  const ui = await $.ui.mount({ ...prompt('m4', pasted), surface: 'terminal' })
+  const shown = await texts(ui)
+  expect(shown).not.toContain('pasted_content')
+  expect(shown).toContain('幫我排序：')
+  expect(shown).toContain('apple')
+  expect(shown).not.toContain('還有')
+  await ui.unmount()
+})
+
+test('terminal: the end-of-turn line lists the files changed this turn', async ($, on) => {
+  stubs(on)
+  on('session.cwd', () => ({ value: '/proj' }))
+  on('tool.call', () => ({ result: {} }) as never)
+  on('turn.complete', () => ({ text: 'done' }) as never)
+
+  await $.tool.call({ tool: 'Write', file_path: '/proj/hello.js', content: 'x' } as never)
+  await $.tool.call({ tool: 'Edit', file_path: '/proj/README.md', old_string: 'a', new_string: 'b' } as never)
+  await $.tool.call({ tool: 'Edit', file_path: '/proj/hello.js', old_string: 'x', new_string: 'y' } as never)
+  await $.turn.complete({ answer: 'done' } as never)
+
+  const ui = await $.ui.mount({ ...END, surface: 'terminal' })
+  expect(await texts(ui)).toContain('完成 · 21s · 改 hello.js、README.md · ')
+  await ui.unmount()
+})
+
+test('terminal: welcome box and tool row draw', async $ => {
+  const welcome = await $.ui.mount({ ...WELCOME, surface: 'terminal' })
+  expect(await texts(welcome)).toContain('Welcome to Claude Code!')
+  await welcome.unmount()
+
+  const tool = await $.ui.mount({ ...TOOL, surface: 'terminal' })
+  expect(await texts(tool)).toContain('Bash')
+  await tool.unmount()
+})
+
+test('desktop: everything stays as Claude Code draws it', async ($, on) => {
+  stubs(on)
+  for (const site of [prompt('m9', '桌面版問題'), END, TOOL]) {
+    const ui = await $.ui.mount({ ...site, surface: 'desktop' })
+    const shown = await texts(ui)
+    expect(shown).not.toContain(' 你 #')
+    expect(shown).not.toContain('完成 ·')
+    await ui.unmount()
+  }
+})

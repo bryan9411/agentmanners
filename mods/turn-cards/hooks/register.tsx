@@ -1,0 +1,357 @@
+import type { EngineInterface, Register } from 'claude-code'
+
+// 只在終端機生效：其他介面（桌面版、VS Code、手機）一律 next(e)，照原樣畫。
+// 配色：Catppuccin Mocha
+
+const C = {
+  mauve: '#cba6f7',
+  rosewater: '#f5e0dc',
+  peach: '#fab387',
+  green: '#a6e3a1',
+  blue: '#89b4fa',
+  sky: '#89dceb',
+  subtext: '#a6adc8',
+  overlay: '#6c7086',
+  divider: '#7f849c',
+}
+
+// 送出問題或一輪結束後，多久內第一次畫出的列才算「這次的」，才標上時間
+const FRESH_MS = 60_000
+// 問題超過幾列就收合（ctrl+o 檢視時照樣全部展開）
+const MAX_PROMPT_ROWS = 6
+// 本機最多記幾筆（問題、每輪結尾各自計算），超過就刪最舊的
+const MAX_STORED = 5000
+// 結尾分隔線最多列幾個檔名
+const MAX_FILES_SHOWN = 3
+// 算作「改檔」的工具
+const EDIT_TOOLS = new Set(['Edit', 'MultiEdit', 'Write', 'NotebookEdit'])
+
+// 存在 $.store 的每則問題：編號、送出時間（null = 不知道）
+type PromptRecord = { n: number; t: number | null }
+// 存在 $.store 的每輪結尾：結束時間、改過的檔案
+type EndRecord = { at: number; files: string[] }
+
+// 工具列：顯示名稱、圓點顏色、參數怎麼摘要；沒列到的工具照原樣畫
+const TOOLS: Record<string, { label: string; color: string; arg: (input: Record<string, unknown>) => unknown }> = {
+  Bash: { label: 'Bash', color: C.green, arg: i => i.command },
+  Edit: { label: 'Update', color: C.blue, arg: i => i.file_path },
+  MultiEdit: { label: 'Update', color: C.blue, arg: i => i.file_path },
+  Write: { label: 'Write', color: C.blue, arg: i => i.file_path },
+  Read: { label: 'Read', color: C.sky, arg: i => i.file_path },
+}
+
+function hhmm(ms: number): string {
+  const d = new Date(ms)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+function duration(ms: number): string {
+  const s = Math.round(ms / 1000)
+  if (s < 60) return `${s}s`
+  return `${Math.floor(s / 60)}m ${s % 60}s`
+}
+
+// 字串在終端機佔的欄數：中日韓全形字算 2 欄
+function cells(text: string): number {
+  let n = 0
+  for (const ch of text) {
+    const c = ch.codePointAt(0) ?? 0
+    n += c >= 0x1100 && (c <= 0x115f || (c >= 0x2e80 && c <= 0xa4cf) || (c >= 0xac00 && c <= 0xd7a3) ||
+      (c >= 0xf900 && c <= 0xfaff) || (c >= 0xfe30 && c <= 0xfe4f) || (c >= 0xff00 && c <= 0xff60) ||
+      (c >= 0xffe0 && c <= 0xffe6)) ? 2 : 1
+  }
+  return n
+}
+
+// 拿掉貼上內容的標記（<pasted_content …>），以及前後的空行
+function cleanPrompt(text: string): string {
+  const lines = text
+    .replace(/<\/?pasted_content[^>]*>/g, '')
+    .split('\n')
+    .map(l => l.replace(/\s+$/, ''))
+  while (lines.length > 0 && lines[0] === '') lines.shift()
+  while (lines.length > 0 && lines[lines.length - 1] === '') lines.pop()
+  return lines.join('\n')
+}
+
+// 依終端機欄數把文字切成一列一列（中文算 2 欄）
+function wrap(text: string, width: number): string[] {
+  const rows: string[] = []
+  for (const line of text.split('\n')) {
+    let row = ''
+    let used = 0
+    for (const ch of line) {
+      const w = cells(ch)
+      if (used + w > width) {
+        rows.push(row)
+        row = ''
+        used = 0
+      }
+      row += ch
+      used += w
+    }
+    rows.push(row)
+  }
+  return rows
+}
+
+function truncate(text: string, max: number): string {
+  const line = text.split('\n')[0] ?? ''
+  const cut = line.length > max ? `${line.slice(0, Math.max(1, max - 1))}…` : line
+  return text.includes('\n') && cut === line ? `${line} …` : cut
+}
+
+// 這次執行的狀態：每一列第一次畫出時決定好的內容，重畫時沿用
+type State = {
+  prompts: Map<string, PromptRecord>
+  ends: Map<string, string>
+  submittedAt: number | null
+  files: Set<string>
+  pendingEnd: EndRecord | null
+  maxSeen: number
+}
+
+// 問題的編號與時間：存在本機，/resume 回到舊對話時照樣顯示
+async function promptRecord($: EngineInterface, st: State, id: string): Promise<PromptRecord> {
+  const cached = st.prompts.get(id)
+  if (cached) return cached
+
+  // 本機儲存讀寫失敗時，改用這次執行內的編號，卡片照樣顯示
+  let stored: PromptRecord | undefined
+  let maxKey: string | null = null
+  let max = st.maxSeen
+  try {
+    stored = (await $.store.get(`p:${id}`)) as PromptRecord | undefined
+    maxKey = `max:${await $.session.id()}`
+    max = Math.max(max, Number((await $.store.get(maxKey)) ?? 0))
+  } catch {
+    stored = undefined
+  }
+
+  let record: PromptRecord
+  if (stored && typeof stored.n === 'number') {
+    record = stored
+  } else {
+    const at = st.submittedAt
+    const fresh = at !== null && (await $.clock.now()) - at < FRESH_MS
+    record = { n: max + 1, t: fresh ? at : null }
+    if (fresh) st.submittedAt = null
+    try {
+      await $.store.set(`p:${id}`, record)
+      await prune($, 'p:')
+    } catch {
+      // 存不了就只在這次執行有效
+    }
+  }
+  st.maxSeen = Math.max(st.maxSeen, record.n)
+  if (maxKey && record.n > max) {
+    try {
+      await $.store.set(maxKey, record.n)
+    } catch {
+      // 同上
+    }
+  }
+
+  st.prompts.set(id, record)
+  return record
+}
+
+// 每輪結尾的摘要：存在本機，/resume 回到舊對話時照樣顯示
+async function endSummary($: EngineInterface, st: State, id: string): Promise<string> {
+  const cached = st.ends.get(id)
+  if (cached !== undefined) return cached
+
+  let record: EndRecord | undefined
+  try {
+    record = (await $.store.get(`e:${id}`)) as EndRecord | undefined
+  } catch {
+    record = undefined
+  }
+
+  if (!record || typeof record.at !== 'number') {
+    const end = st.pendingEnd
+    if (end && (await $.clock.now()) - end.at < FRESH_MS) {
+      record = end
+      st.pendingEnd = null
+      try {
+        await $.store.set(`e:${id}`, record)
+        await prune($, 'e:')
+      } catch {
+        // 存不了就只在這次執行有效
+      }
+    }
+  }
+
+  let summary = ''
+  if (record && typeof record.at === 'number') {
+    const files = Array.isArray(record.files) ? record.files : []
+    if (files.length > MAX_FILES_SHOWN) {
+      summary += ` · 改 ${files.slice(0, MAX_FILES_SHOWN - 1).join('、')} 等 ${files.length} 個檔`
+    } else if (files.length > 0) {
+      summary += ` · 改 ${files.join('、')}`
+    }
+    summary += ` · ${hhmm(record.at)}`
+  }
+  st.ends.set(id, summary)
+  return summary
+}
+
+// 本機紀錄超過上限時，刪掉最舊的
+async function prune($: EngineInterface, prefix: string): Promise<void> {
+  const keys = (await $.store.keys()).filter(k => k.startsWith(prefix))
+  for (const key of keys.slice(0, Math.max(0, keys.length - MAX_STORED))) {
+    await $.store.delete(key)
+  }
+}
+
+export const register: Register = on => {
+  const st: State = {
+    prompts: new Map(),
+    ends: new Map(),
+    submittedAt: null,
+    files: new Set(),
+    pendingEnd: null,
+    maxSeen: 0,
+  }
+
+  // 只記時間與歸零，絕不擋下送出：出錯時照常送出
+  on('prompt.submit', async ($, e, next) => {
+    st.submittedAt = await $.clock.now()
+    st.files.clear()
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
+  // 只記下改過哪些檔（相對路徑），不改變工具呼叫；被拒絕的不算
+  on('tool.call', async ($, e, next) => {
+    const result = await next(e)
+    const path = (e as { file_path?: unknown }).file_path
+    if (!('deny' in result && result.deny !== undefined) && EDIT_TOOLS.has(e.tool) && typeof path === 'string') {
+      const cwd = await $.session.cwd()
+      st.files.add(path.startsWith(`${cwd}/`) ? path.slice(cwd.length + 1) : path)
+    }
+    return result
+  }).catch(($, e, next) => next(e))
+
+  on('turn.complete', async ($, e, next) => {
+    st.pendingEnd = { at: await $.clock.now(), files: [...st.files] }
+    return next(e)
+  })
+
+  // 歡迎框：紫色圓角框、橘色 ✻
+  on('ui.render', { component: 'Welcome' }, ($, e, next) => {
+    if (e.surface !== 'terminal') return next(e)
+
+    const { Box, Text } = $.ui.resolve(e)
+    const info = [e.props.model, e.props.cwd].filter(Boolean).join(' · ')
+    return (
+      <Box borderStyle="round" borderColor={C.mauve} paddingX={1} flexDirection="column" alignSelf="flex-start">
+        <Text>
+          <Text color={C.peach}>✻</Text> <Text bold>Welcome to Claude Code!</Text>
+          <Text color={C.subtext}> v{e.props.version}</Text>
+        </Text>
+        {info ? <Text color={C.subtext}>{info}</Text> : null}
+      </Box>
+    )
+  })
+
+  // 你的問題：紫色圓角卡片，上框線寫「你 #N · 時間」，淡粉色文字
+  // 框線自己畫（每列左右各一條），標題才能確實畫進上框線
+  on('ui.render', { component: 'UserMessage' }, async ($, e, next) => {
+    if (e.surface !== 'terminal' || e.props.origin.kind !== 'composer') return next(e)
+
+    const record = await promptRecord($, st, e.requestId)
+    const title = ` 你 #${record.n}${record.t !== null ? ` · ${hhmm(record.t)}` : ''} `
+
+    const width = Math.max(24, (e.viewport?.columns ?? 80) - 2)
+    const inner = width - 4 // 左右框線各佔「│ 」「 │」
+    const rows = wrap(cleanPrompt(e.props.text), inner - 2) // 每列前面留 2 欄給「> 」
+
+    // 太長就收合：只顯示前幾列，提示還有幾列
+    const isCollapsed = !e.props.isExpanded && rows.length > MAX_PROMPT_ROWS
+    const shown = isCollapsed ? rows.slice(0, MAX_PROMPT_ROWS) : rows
+    const more = `… 還有 ${rows.length - MAX_PROMPT_ROWS} 行（ctrl+o 展開）`
+
+    const bottom = `╰${'─'.repeat(width - 2)}╯`
+    const pad = (used: number) => ' '.repeat(Math.max(0, inner - used))
+
+    const { Box, Text } = $.ui.resolve(e)
+    return (
+      <Box flexDirection="column" marginTop={1}>
+        <Text>
+          <Text color={C.mauve}>╭─</Text>
+          <Text color={C.mauve} bold>{title}</Text>
+          <Text color={C.mauve}>{`${'─'.repeat(Math.max(0, width - 3 - cells(title)))}╮`}</Text>
+        </Text>
+        {shown.map((row, i) => (
+          <Text>
+            <Text color={C.mauve}>│ </Text>
+            <Text color={C.overlay}>{i === 0 ? '> ' : '  '}</Text>
+            <Text color={C.rosewater}>{row}</Text>
+            {pad(2 + cells(row))}
+            <Text color={C.mauve}> │</Text>
+          </Text>
+        ))}
+        {isCollapsed ? (
+          <Text>
+            <Text color={C.mauve}>│ </Text>
+            <Text color={C.overlay}>{`  ${more}`}</Text>
+            {pad(2 + cells(more))}
+            <Text color={C.mauve}> │</Text>
+          </Text>
+        ) : null}
+        <Text color={C.mauve}>{bottom}</Text>
+      </Box>
+    )
+  })
+
+  // 工具列：依工具換圓點顏色（Bash 綠、Update/Write 藍、Read 天藍）
+  // 執行中、出錯、中斷、展開檢視時照原樣畫，保留 Claude Code 的狀態提示
+  on('ui.render', { component: 'ToolUse' }, async ($, e, next) => {
+    const spec = TOOLS[e.props.tool]
+    const input = e.props.input
+    if (
+      e.surface !== 'terminal' || !spec || e.props.isRunning || e.props.isErrored ||
+      e.props.isInterrupted || e.props.isExpanded || typeof input !== 'object' || input === null
+    ) {
+      return next(e)
+    }
+
+    const raw = spec.arg(input as Record<string, unknown>)
+    if (typeof raw !== 'string' || raw === '') return next(e)
+
+    let arg = raw
+    if (spec.label !== 'Bash') {
+      const cwd = await $.session.cwd()
+      if (arg.startsWith(`${cwd}/`)) arg = arg.slice(cwd.length + 1)
+    }
+    const room = (e.viewport?.columns ?? 80) - cells(spec.label) - 6
+
+    const { Text } = $.ui.resolve(e)
+    return (
+      <Text>
+        <Text color={spec.color}>⏺</Text> <Text bold>{spec.label}</Text>
+        <Text color={C.subtext}>({truncate(arg, room)})</Text>
+      </Text>
+    )
+  })
+
+  // 每輪結尾：「──── 完成 · 8s · 改 hello.js、README.md · 14:12 ────」
+  on('ui.render', { component: 'TurnDuration' }, async ($, e, next) => {
+    if (e.surface !== 'terminal' || e.props.isExpanded || e.props.waitingFor) return next(e)
+
+    const summary = await endSummary($, st, e.requestId)
+    const label = ` 完成 · ${duration(e.props.durationMs)}${summary} `
+
+    const width = Math.max(cells(label) + 4, (e.viewport?.columns ?? 80) - 2)
+    const left = Math.floor((width - cells(label)) / 2)
+    const right = width - cells(label) - left
+
+    const { Box, Text } = $.ui.resolve(e)
+    return (
+      <Box marginTop={1}>
+        <Text color={C.divider}>{'─'.repeat(left) + label + '─'.repeat(right)}</Text>
+      </Box>
+    )
+  })
+}

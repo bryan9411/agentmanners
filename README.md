@@ -8,6 +8,7 @@
 
 - **一份全域規則**：告訴 AI 怎麼工作，例如用繁體中文回覆、只改需要的地方、有風險先問你、寫完自己跑檢查。每次對話都會自動生效。
 - **5 個 Skills（指令）**：必裝 `/init-project`、`/diff-review`；選用 `/locate`、`/quick-fix`、`/mvp-spec`。只有你自己輸入才會執行，AI 不會自己跑。
+- **選用 mod（只支援 Claude Code）**：美化終端機畫面，例如把你的問題框成卡片、彩色狀態列。只在終端機生效，桌面版畫面不變。
 
 ## 安裝
 
@@ -23,7 +24,7 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/ai-workflow/main/setup.sh
 curl -fsSL https://raw.githubusercontent.com/bryan9411/ai-workflow/main/setup.sh | bash
 ```
 
-安裝時用方向鍵移動、空白鍵勾選、Enter 確認，選擇要裝到哪些工具、要裝哪些選用 Skills。完整選項見 `bash setup.sh --help`。
+安裝時用方向鍵移動、空白鍵勾選、Enter 確認，選擇要裝到哪些工具、要裝哪些選用 Skills 和 mod。完整選項見 `bash setup.sh --help`。
 
 裝好之後要**開新對話**才會生效。
 
@@ -86,6 +87,20 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/ai-workflow/main/setup.sh
 | `/mvp-spec` | 新專案規劃：先問幾個關鍵問題，產出 50 行內的 `SPEC.md`；空資料夾還會建好初始專案；可選拆成任務卡 | `/mvp-spec 團購記帳網站，Next.js + Supabase` |
 
 > Codex 請把 `/` 換成 `$`，例如 `$init-project`。
+
+## 選用 mod（只支援 Claude Code）
+
+mod 是 Claude Code 的外掛，用來改變終端機畫面。安裝時有勾選 Claude Code、而且電腦上有 `claude` 指令，才會出現 mod 選單。
+
+| mod | 效果 |
+|---|---|
+| `turn-cards` | 你的問題框成卡片，上面標示「你 #編號 · 時間」；太長的問題自動收合；每輪結尾加一條分隔線，寫出花了幾秒、改了哪些檔案；用 `/resume` 回到舊對話時編號和時間都還在 |
+| `status-bar` | 彩色狀態列：模型與 effort、目前資料夾、git 分支（✓ 沒有未 commit 的修改、± 有）、上下文用量（綠、黃、紅表示離自動壓縮多近）、這次對話的花費 |
+
+- **只在終端機生效**：桌面版的 Code 分頁也會載入 mod，但畫面完全不變。
+- **你自己設定的狀態列優先**：`settings.json` 已經有 `statusLine` 時，`status-bar` 不會蓋掉它。
+- mod 用 Claude Code 的 plugin 機制安裝，可以在 `/plugin` 裡看到，名稱後面會帶 `@my-ai-workflow`。檔案放在 `~/.config/my-ai-workflow/marketplace/`，不要手動刪除，要移除請用下面的移除指令。
+- mod 用的 Claude Code 功能還在早期階段，Claude Code 改版後如果失效，畫面會回到原本的樣子，不會影響使用。
 
 ## 更新與移除
 

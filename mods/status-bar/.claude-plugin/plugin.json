@@ -1,0 +1,5 @@
+{
+  "name": "status-bar",
+  "version": "0.1.0",
+  "description": "Terminal only: a colored status line with model, effort, folder, git branch, context use and cost."
+}

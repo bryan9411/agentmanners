@@ -1,0 +1,5 @@
+{
+  "name": "turn-cards",
+  "version": "0.1.0",
+  "description": "Terminal only: frames each of your prompts as a card and turns the end-of-turn line into a divider."
+}

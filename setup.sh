@@ -15,6 +15,12 @@ ALL_TOOLS="claude antigravity codex"
 REQUIRED_SKILLS="init-project diff-review"
 OPTIONAL_SKILLS="locate quick-fix mvp-spec"
 
+# 選用 mod：只支援 Claude Code，只在終端機生效。每個 mod 的檔案都是 MOD_FILES 這幾個
+OPTIONAL_MODS="turn-cards status-bar"
+MOD_FILES=".claude-plugin/plugin.json hooks/hooks.json hooks/register.tsx"
+MARKET_NAME="my-ai-workflow"
+MARKET_DIR="$CONFIG_DIR/marketplace"
+
 # 參數解析結果（之後的 Commit 會用到）
 MODE="install"        # install | update | uninstall
 DRY_RUN=0
@@ -22,12 +28,15 @@ ASSUME_YES=0
 FORCE=0
 OPT_TOOLS=""          # --tools=a,b
 OPT_SKILLS=""         # --skills=a,b
+OPT_MODS=""           # --mods=a,b
 INTERACTIVE=0
 
 # 選單結果：以空白分隔
 DETECTED_TOOLS=""
 SELECTED_TOOLS=""
 SELECTED_SKILLS=""    # 含必裝的 init-project、diff-review
+SELECTED_MODS=""      # 選用 mod（只在選了 Claude Code 時才會有）
+LOG_MOD_FAILED=""     # 這次安裝或移除失敗的 mod
 
 # 階段 1 暫存區（trap 於結束時清除）
 TMP_DIR=""
@@ -139,11 +148,12 @@ my-ai-workflow 安裝程式 $VERSION
   --force           沒偵測到任何 AI 工具時仍繼續安裝
   --tools=a,b       指定工具：claude、antigravity、codex
   --skills=a,b      指定選用 Skills：locate、quick-fix、mvp-spec
+  --mods=a,b        指定選用 mod（只支援 Claude Code）：turn-cards、status-bar
   --ref=<tag|分支>   從指定的 tag 或分支下載（預設 ${VERSION}），例如測試用 --ref=main
   -h, --help        顯示這份說明
 
 範例：
-  bash setup.sh --yes --tools=claude,codex --skills=locate
+  bash setup.sh --yes --tools=claude,codex --skills=locate --mods=turn-cards
 EOF
 }
 
@@ -170,6 +180,7 @@ log_action() {
     "[搬移]") label="> 搬移" color=$C_CYAN ;;
     "[詢問]") label="? 詢問" color=$C_YELLOW ;;
     "[略過]") label="= 略過" color=$C_DIM ;;
+    "[執行]") label="▶ 執行" color=$C_CYAN ;;
   esac
   [ -z "$note" ] || note="${C_DIM}${note}${C_RESET}"
   info "${LOG_INDENT}${color}${label}${C_RESET} $(pretty_path "$target")${note}"
@@ -400,6 +411,15 @@ skill_desc() {
     locate) echo "用現象描述、畫面文字或 URL 找程式位置，不改碼" ;;
     quick-fix) echo "貼報錯極速定位根因並最小修復" ;;
     mvp-spec) echo "新專案 MVP 藍圖、初始專案，可拆任務卡" ;;
+    *) echo "" ;;
+  esac
+}
+
+# 選用 mod 的一句話說明（選單用）
+mod_desc() {
+  case "$1" in
+    turn-cards) echo "問題卡片、每輪結尾分隔線、工具圓點" ;;
+    status-bar) echo "彩色狀態列：模型、effort、git、ctx、花費" ;;
     *) echo "" ;;
   esac
 }
@@ -763,16 +783,97 @@ select_skills() {
   SELECTED_SKILLS=$CHOICES
 }
 
+has_claude_tool() {
+  case " $SELECTED_TOOLS " in
+    *" claude "*) return 0 ;;
+  esac
+  return 1
+}
+
+mods_menu() {
+  local m i=0
+  can_draw_menu || {
+    mods_menu_text
+    return 0
+  }
+  gap
+  info "  選用 mod（只在終端機的 Claude Code 生效，不影響桌面版；不需要就直接按 Enter 跳過）："
+  MENU_LABELS=()
+  MENU_STATE=()
+  for m in $OPTIONAL_MODS; do
+    MENU_LABELS[$i]="$(printf '%-12s' "$m") ${C_DIM}$(mod_desc "$m")${C_RESET}"
+    MENU_STATE[$i]=0
+    i=$((i + 1))
+  done
+  checkbox_menu
+  resolve_choices "$MENU_PICKED" "$OPTIONAL_MODS" 1
+  info ""
+}
+
+# 退回用：輸入編號
+mods_menu_text() {
+  local m i=0 reply
+  gap
+  info "  選用 mod（只在終端機的 Claude Code 生效，不影響桌面版）："
+  for m in $OPTIONAL_MODS; do
+    i=$((i + 1))
+    info "  [$i] $m  $(mod_desc "$m")"
+  done
+  while :; do
+    reply=$(ask "輸入編號（可多選，以空白或逗號分隔），直接按 Enter 全部跳過，q 取消：" "")
+    case "$reply" in
+      q | Q) cancel_install ;;
+      "")
+        CHOICES=""
+        info ""
+        return 0
+        ;;
+    esac
+    resolve_choices "$reply" "$OPTIONAL_MODS" 1
+    if [ -n "$INVALID_CHOICES" ] || [ -z "$CHOICES" ]; then
+      warn "看不懂「${reply}」，請輸入 1 到 $i 的編號，例如：1 2"
+      continue
+    fi
+    info ""
+    return 0
+  done
+}
+
+# mod 只支援 Claude Code，而且要用 claude 指令安裝；沒選 Claude Code 或沒有 claude 指令就不提供
+select_mods() {
+  SELECTED_MODS=""
+  if ! has_claude_tool; then
+    [ -z "$OPT_MODS" ] || die "--mods 只支援 Claude Code，請在 --tools 加上 claude。"
+    return 0
+  fi
+  if ! has_cmd claude; then
+    [ -z "$OPT_MODS" ] || die "找不到 claude 指令，無法安裝 mod。請先安裝 Claude Code 的指令列工具，或拿掉 --mods。"
+    [ "$INTERACTIVE" != 1 ] || info "  ${C_DIM}找不到 claude 指令，略過選用 mod。${C_RESET}"
+    return 0
+  fi
+  if [ -n "$OPT_MODS" ]; then
+    resolve_choices "$OPT_MODS" "$OPTIONAL_MODS" 0
+    [ -z "$INVALID_CHOICES" ] || die "--mods 有不認得的 mod：${INVALID_CHOICES}。可用的有：turn-cards、status-bar。"
+  elif [ "$INTERACTIVE" = 1 ]; then
+    mods_menu
+  else
+    CHOICES=""
+  fi
+  SELECTED_MODS=$CHOICES
+}
+
 print_selection() {
-  local t s tools="" skills=""
+  local t s tools="" skills="" mods=""
   for t in $SELECTED_TOOLS; do tools="${tools:+${tools}、}$(tool_label "$t")"; done
   for s in $SELECTED_SKILLS; do skills="${skills:+${skills} }/$s"; done
+  for s in $SELECTED_MODS; do mods="${mods:+${mods}、}$s"; done
   # 標題由 main 的 step 印出；欄名用固定寬度對齊（中文字佔 2 欄）
   if [ "$MODE" = update ]; then
     info "  ${C_DIM}版本${C_RESET}    $OLD_VERSION → $VERSION"
   fi
   info "  ${C_DIM}工具${C_RESET}    $tools"
   info "  ${C_DIM}Skills${C_RESET}  $skills"
+  [ -z "$mods" ] || info "  ${C_DIM}mod${C_RESET}     $mods"
 }
 
 # ---------------------------------------------------------------------------
@@ -854,7 +955,7 @@ rendered_rule() { printf '%s' "$RENDER_DIR/$1/global-rules.md"; }
 rendered_skill() { printf '%s' "$RENDER_DIR/$1/skills/$2/SKILL.md"; }
 
 stage_files() {
-  local s t count=0
+  local s t f count=0
   make_tmp_dir
   RENDER_DIR="$TMP_DIR/rendered"
 
@@ -866,6 +967,12 @@ stage_files() {
   fetch_file "global-rules.en.md"
   for s in $SELECTED_SKILLS; do
     fetch_file "skills/$s/SKILL.md"
+  done
+  for s in $SELECTED_MODS; do
+    for f in $MOD_FILES; do
+      fetch_file "mods/$s/$f"
+      count=$((count + 1))
+    done
   done
 
   for t in $SELECTED_TOOLS; do
@@ -993,18 +1100,21 @@ write_rule_block() {
 
 # 階段 2 開始時寫 manifest header；已有 manifest 時 tools、skills 取聯集，檔案紀錄去重保留
 manifest_begin() {
-  local old_tools="" old_skills="" tools skills
+  local old_tools="" old_skills="" old_mods="" tools skills mods
   if [ -f "$MANIFEST_FILE" ]; then
     old_tools=$(awk '/^tools=/ { sub(/^tools=/, ""); print; exit }' "$MANIFEST_FILE")
     old_skills=$(awk '/^skills=/ { sub(/^skills=/, ""); print; exit }' "$MANIFEST_FILE")
+    old_mods=$(awk '/^mods=/ { sub(/^mods=/, ""); print; exit }' "$MANIFEST_FILE")
   fi
   resolve_choices "$old_tools $SELECTED_TOOLS" "$ALL_TOOLS" 0
   tools=$CHOICES
   resolve_choices "$old_skills $SELECTED_SKILLS" "$REQUIRED_SKILLS $OPTIONAL_SKILLS" 0
   skills=$CHOICES
+  resolve_choices "$old_mods $SELECTED_MODS" "$OPTIONAL_MODS" 0
+  mods=$CHOICES
 
   {
-    printf 'version=%s\ntools=%s\nskills=%s\n' "$VERSION" "$tools" "$skills"
+    printf 'version=%s\ntools=%s\nskills=%s\nmods=%s\n' "$VERSION" "$tools" "$skills" "$mods"
     if [ -f "$MANIFEST_FILE" ]; then
       awk 'index($0, "|") > 0 && !seen[$0]++' "$MANIFEST_FILE"
     fi
@@ -1044,8 +1154,16 @@ load_manifest() {
   [ -z "$INVALID_CHOICES" ] || warn "安裝紀錄有不認得的 Skill，已略過：$INVALID_CHOICES"
   SELECTED_SKILLS=$CHOICES
 
-  if [ -n "$OPT_TOOLS" ] || [ -n "$OPT_SKILLS" ]; then
-    warn "更新模式沿用上次的選擇，--tools、--skills 不會生效。"
+  # 只更新這次能處理的 mod：要有 claude 指令；沒裝過的不會新增
+  resolve_choices "$(manifest_field mods)" "$OPTIONAL_MODS" 0
+  SELECTED_MODS=$CHOICES
+  if [ -n "$SELECTED_MODS" ] && ! has_cmd claude; then
+    warn "找不到 claude 指令，這次不更新 mod：$SELECTED_MODS"
+    SELECTED_MODS=""
+  fi
+
+  if [ -n "$OPT_TOOLS" ] || [ -n "$OPT_SKILLS" ] || [ -n "$OPT_MODS" ]; then
+    warn "更新模式沿用上次的選擇，--tools、--skills、--mods 不會生效。"
   fi
 }
 
@@ -1179,6 +1297,74 @@ skill_names_for() {
   printf '%s' "$1" | awk -F'|' -v t="$2" '$1 == t { print $2 }'
 }
 
+# ---------------------------------------------------------------------------
+# 階段 2：選用 mod（只支援 Claude Code）
+# mod 檔案放在 $MARKET_DIR，這個資料夾同時是一個本機 marketplace；
+# Claude Code 會直接讀資料夾裡的檔案，所以更新只要覆蓋檔案即可
+# ---------------------------------------------------------------------------
+
+# run_claude <說明> <claude 參數…>：預演時只列出指令；失敗時警告但不中止（規則與 Skills 已經裝好）
+run_claude() {
+  local desc=$1 out shown
+  shift
+  shown="claude $*"
+  log_action "[執行]" "${shown//$HOME/~}"
+  [ "$DRY_RUN" = 1 ] && return 0
+  if out=$(claude "$@" 2>&1 </dev/null); then
+    return 0
+  fi
+  warn "${desc}失敗：$(printf '%s' "$out" | tail -n 3)"
+  return 1
+}
+
+# write_marketplace <mod 清單>：列出所有已安裝與這次要裝的 mod
+write_marketplace() {
+  local list=$1 m first=1
+  {
+    printf '{\n  "name": "%s",\n  "owner": { "name": "my-ai-workflow" },\n  "plugins": [\n' "$MARKET_NAME"
+    for m in $list; do
+      [ "$first" = 1 ] || printf ',\n'
+      printf '    { "name": "%s", "source": "./mods/%s" }' "$m" "$m"
+      first=0
+    done
+    printf '\n  ]\n}\n'
+  } >"$TMP_DIR/marketplace.json"
+  fs_write "$MARKET_DIR/.claude-plugin/marketplace.json" <"$TMP_DIR/marketplace.json"
+}
+
+install_mods() {
+  local m f all="" recorded
+  [ -n "$SELECTED_MODS" ] || return 0
+  log_group "Claude Code mod"
+
+  for m in $SELECTED_MODS; do
+    for f in $MOD_FILES; do
+      fs_write "$MARKET_DIR/mods/$m/$f" <"$TMP_DIR/src/mods/$m/$f"
+    done
+  done
+
+  # marketplace 要列出以前裝過的 mod，避免它們從清單消失
+  recorded=$(awk -F'|' '$1 == "mod" { print $3 }' "$MANIFEST_FILE" 2>/dev/null || true)
+  resolve_choices "$recorded $SELECTED_MODS" "$OPTIONAL_MODS" 0
+  all=$CHOICES
+  write_marketplace "$all"
+
+  # 更新：覆蓋檔案就好，Claude Code 重開後讀到新版
+  [ "$MODE" != update ] || return 0
+
+  for m in $SELECTED_MODS; do
+    if grep -qxF -- "mod|claude|$m" "$MANIFEST_FILE" 2>/dev/null; then
+      log_action "[略過]" "$m" "（已安裝，檔案已更新）"
+      continue
+    fi
+    if run_claude "安裝 mod $m " plugin install "$m" --marketplace "$MARKET_DIR" -s user; then
+      manifest_add "mod|claude|$m"
+    else
+      LOG_MOD_FAILED="${LOG_MOD_FAILED:+$LOG_MOD_FAILED }$m"
+    fi
+  done
+}
+
 print_summary() {
   local t s list skipped
   gap
@@ -1210,6 +1396,21 @@ $s
     done
     info "  ${C_BOLD}$(printf '%-11s' "$(tool_label "$t")")${C_RESET}  ${list:-（沒有可更新的項目）}"
   done
+  if [ -n "$SELECTED_MODS" ]; then
+    list=""
+    for s in $SELECTED_MODS; do
+      case " $LOG_MOD_FAILED " in
+        *" $s "*) ;;
+        *) list="${list:+${list}、}$s" ;;
+      esac
+    done
+    [ -z "$list" ] || info "  ${C_BOLD}$(printf '%-11s' "mod")${C_RESET}  $list"
+  fi
+  if [ -n "$LOG_MOD_FAILED" ]; then
+    info ""
+    info "${C_YELLOW}沒有裝好的 mod：${C_RESET}$LOG_MOD_FAILED"
+    info "  可以之後手動安裝：claude plugin install <mod> --marketplace $(pretty_path "$MARKET_DIR") -s user"
+  fi
 
   if [ -n "$LOG_SKIPPED" ]; then
     info ""
@@ -1237,6 +1438,9 @@ $s
   else
     info "${C_BOLD}下一步：${C_RESET}開新對話，在專案中輸入 /init-project（Codex 請輸入 \$init-project）"
   fi
+  if [ "$DRY_RUN" != 1 ] && [ -n "$SELECTED_MODS" ]; then
+    info "        mod 只在終端機的 Claude Code 生效，重開 Claude Code 後就會看到"
+  fi
 }
 
 install_files() {
@@ -1260,6 +1464,7 @@ install_files() {
       fi
     done
   done
+  install_mods
   if [ "$MODE" = update ]; then
     log_group "安裝紀錄"
     manifest_set_version
@@ -1272,12 +1477,20 @@ install_files() {
 # ---------------------------------------------------------------------------
 
 UNINST_SKILLS=""   # 要移除的 Skill，以空白分隔的 <工具>:<name>
+UNINST_MODS=""     # 要移除的 mod，以空白分隔
 REMOVED_SKILLS=" " # 這次已刪除（或預演中假裝刪除）的 <工具>:<name>
 KEPT_ORIG=""       # 保留下來的 .bak.orig（一行一個）
 KEPT_BACKUPS=""    # 沒有搬回的撞名備份（一行一個）
 
 is_known_tool() {
   case " $ALL_TOOLS " in
+    *" $1 "*) return 0 ;;
+  esac
+  return 1
+}
+
+is_known_mod() {
+  case " $OPTIONAL_MODS " in
     *" $1 "*) return 0 ;;
   esac
   return 1
@@ -1305,6 +1518,14 @@ load_uninstall_manifest() {
   while IFS='|' read -r kind tool path rest; do
     case "$kind" in
       rule | skill) ;;
+      mod)
+        if [ "$tool" = claude ] && is_known_mod "$path"; then
+          UNINST_MODS=$(add_word "$UNINST_MODS" "$path")
+        else
+          warn "安裝紀錄有不認得的 mod，已略過：$kind|$tool|$path"
+        fi
+        continue
+        ;;
       *) continue ;;
     esac
     if ! is_known_tool "$tool"; then
@@ -1342,6 +1563,9 @@ scan_uninstall_targets() {
       fi
     done
   done
+  for s in $OPTIONAL_MODS; do
+    [ ! -d "$MARKET_DIR/mods/$s" ] || UNINST_MODS=$(add_word "$UNINST_MODS" "$s")
+  done
 }
 
 # 掃描結果先列給使用者確認；非互動模式必須加 --yes 才會繼續
@@ -1357,6 +1581,9 @@ confirm_scan_targets() {
   done
   for item in $UNINST_SKILLS; do
     info "    Skill：$(pretty_path "$(tool_skills_dir "${item%%:*}")/${item#*:}")/"
+  done
+  for item in $UNINST_MODS; do
+    info "    mod：$item（Claude Code）"
   done
   [ ! -d "$CONFIG_DIR" ] || info "    設定資料夾：$(pretty_path "$CONFIG_DIR")/"
   info ""
@@ -1476,6 +1703,26 @@ remove_skill() {
   return 0
 }
 
+# 先從 Claude Code 移除 mod 與 marketplace，再刪掉 mod 檔案
+remove_mods() {
+  local m
+  [ -n "$UNINST_MODS" ] || [ -d "$MARKET_DIR" ] || return 0
+  log_group "Claude Code mod"
+  if [ -n "$UNINST_MODS" ]; then
+    if has_cmd claude; then
+      for m in $UNINST_MODS; do
+        run_claude "移除 mod $m " plugin uninstall "$m@$MARKET_NAME" -s user ||
+          LOG_MOD_FAILED="${LOG_MOD_FAILED:+$LOG_MOD_FAILED }$m"
+      done
+      run_claude "移除 marketplace $MARKET_NAME " plugin marketplace remove "$MARKET_NAME" || true
+    else
+      warn "找不到 claude 指令，沒辦法從 Claude Code 移除 mod：$UNINST_MODS"
+      LOG_MOD_FAILED=$UNINST_MODS
+    fi
+  fi
+  fs_remove "$MARKET_DIR"
+}
+
 # 撞名時備份的 Skill：原位置空著才詢問是否搬回；沒搬回的保留並記下位置
 restore_backups() {
   local bdir="$CONFIG_DIR/backup" tdir entry tool name target
@@ -1564,6 +1811,13 @@ $LOG_SKIPPED
 EOF
   fi
 
+  if [ -n "$LOG_MOD_FAILED" ]; then
+    info ""
+    info "${C_YELLOW}沒有從 Claude Code 移除乾淨的 mod：${C_RESET}$LOG_MOD_FAILED"
+    info "  可以手動執行：claude plugin uninstall <mod>@$MARKET_NAME -s user"
+    info "  以及：claude plugin marketplace remove $MARKET_NAME"
+  fi
+
   if [ -n "$KEPT_ORIG" ]; then
     info ""
     info "${C_CYAN}安裝前的規則檔備份保留在（確認不需要後可自行刪除）：${C_RESET}"
@@ -1587,8 +1841,8 @@ EOF
 run_uninstall() {
   local t item title
   step 1 2 "找出要移除的項目"
-  if [ -n "$OPT_TOOLS" ] || [ -n "$OPT_SKILLS" ]; then
-    warn "移除模式依安裝紀錄移除，--tools、--skills 不會生效。"
+  if [ -n "$OPT_TOOLS" ] || [ -n "$OPT_SKILLS" ] || [ -n "$OPT_MODS" ]; then
+    warn "移除模式依安裝紀錄移除，--tools、--skills、--mods 不會生效。"
   fi
   make_tmp_dir
 
@@ -1619,6 +1873,7 @@ run_uninstall() {
       remove_skill "$t" "${item#*:}"
     done
   done
+  remove_mods
   if [ -d "$CONFIG_DIR" ]; then
     log_group "安裝紀錄與備份"
     restore_backups
@@ -1641,6 +1896,7 @@ parse_args() {
       --force) FORCE=1 ;;
       --tools=*) OPT_TOOLS=${1#--tools=} ;;
       --skills=*) OPT_SKILLS=${1#--skills=} ;;
+      --mods=*) OPT_MODS=${1#--mods=} ;;
       --ref=*)
         VERSION=${1#--ref=}
         case "$VERSION" in
@@ -1696,6 +1952,7 @@ main() {
       fi
       select_tools
       select_skills
+      select_mods
       step 2 3 "安裝內容"
       ;;
   esac
