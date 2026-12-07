@@ -421,7 +421,7 @@ mod_desc() {
   case "$1" in
     turn-cards) echo "問題卡片、每輪結尾分隔線、工具圓點" ;;
     status-bar) echo "彩色狀態列：模型、effort、git、ctx、花費" ;;
-    diff-view) echo "改檔的 diff 預設收合，ctrl+o 展開成新樣式" ;;
+    diff-view) echo "diff 與指令群組預設收合，點按鈕單獨展開" ;;
     codegraph-guard) echo "有 .codegraph/ 時，先提醒用 codegraph 再搜尋（桌面版也生效）" ;;
     env-guard) echo "擋下讀取 .env 與印出環境變數（桌面版也生效）" ;;
     *) echo "" ;;

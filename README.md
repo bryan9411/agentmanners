@@ -99,7 +99,7 @@ mod 是 Claude Code 的外掛。安裝時有勾選 Claude Code、而且電腦上
 |---|---|
 | `turn-cards` | 你的問題框成卡片，上面標示「你 #編號 · 時間」；太長的問題自動收合；每輪結尾加一條分隔線，寫出花了幾秒、改了哪些檔案；用 `/resume` 回到舊對話時編號和時間都還在 |
 | `status-bar` | 彩色狀態列：模型與 effort、目前資料夾、git 分支（✓ 沒有未 commit 的修改、± 有）、上下文用量（綠、黃、紅表示離自動壓縮多近）、這次對話的花費 |
-| `diff-view` | Claude 改檔時，diff 預設收合成一行摘要（加減幾行、改在第幾行）；按 ctrl+o 展開成新樣式：每個檔案一張框、行號、淡色底、標出同一行裡改了哪幾個字 |
+| `diff-view` | Claude 改檔時，diff 預設收合成一行摘要（加減幾行、改在第幾行），展開後是新樣式：每個檔案一張框、行號、淡色底、標出同一行裡改了哪幾個字。Claude Code 收成一行的指令群組（例如「Ran 1 shell command」）也加上展開按鈕 |
 
 **守門類：改變 Claude 的行為，終端機與桌面版的 Code 分頁都生效**
 
@@ -110,7 +110,7 @@ mod 是 Claude Code 的外掛。安裝時有勾選 Claude Code、而且電腦上
 
 - **全域規則還是要留著**：Codex、Antigravity 和桌面版的一般聊天不會載入 mod；守門 mod 只是規則的保險，不是取代。
 - **你自己設定的狀態列優先**：`settings.json` 已經有 `statusLine` 時，`status-bar` 不會蓋掉它。
-- **diff 怎麼展開**：終端機沒辦法只點開某一個 diff，ctrl+o 會把整段對話的細節一起展開，再按一次收回。
+- **怎麼展開**：收合的地方（長問題、diff、指令群組）最後都有 `[ 展開 ]` 按鈕，用滑鼠點一下只打開那一個，再點 `[ 收合 ]` 收回；想一次打開整段對話的所有細節，照舊按 ctrl+o。
 - mod 用 Claude Code 的 plugin 機制安裝，可以在 `/plugin` 裡看到，名稱後面會帶 `@my-ai-workflow`。檔案放在 `~/.config/my-ai-workflow/marketplace/`，不要手動刪除，要移除請用下面的移除指令。
 - mod 用的 Claude Code 功能還在早期階段，Claude Code 改版後如果失效，畫面會回到原本的樣子，不會影響使用。
 

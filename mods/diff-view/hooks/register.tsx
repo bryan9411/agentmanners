@@ -1,6 +1,7 @@
 import type { Register } from 'claude-code'
 
-// 改檔結果（Edit、Write）：平常收合成一行摘要；ctrl+o 展開時畫成新的 diff 樣式。
+// 改檔結果（Edit、Write）：平常收合成一行摘要；點「展開」只打開這一個，ctrl+o 則一次全部展開。
+// Claude Code 收成一行的工具群組（Ran 1 shell command、Read 3 files…）也加上「展開」按鈕。
 // 只在終端機生效；其他介面、出錯、被擋下待審核時都照 Claude Code 原樣畫。
 // 配色：Catppuccin Mocha
 
@@ -156,6 +157,45 @@ function rowsOf(hunks: Hunk[]): Row[] {
 }
 
 export const register: Register = on => {
+  // 使用者點「展開」打開的項目（重新載入後回到收合）
+  const opened = new Set<string>()
+  const flip = (id: string) => {
+    if (opened.has(id)) opened.delete(id)
+    else opened.add(id)
+  }
+
+  // 工具群組：收合時在同一行最後加「展開」；打開後展開成一列一列，最後加「收合」
+  on('ui.render', { component: 'ToolGroup' }, async ($, e, next) => {
+    if (e.surface !== 'terminal' || e.props.isActive || e.props.isExpanded) return next(e)
+    const { Box, Button } = $.ui.resolve(e)
+    const toggle = () => {
+      flip(e.requestId)
+      $.ui.invalidate('ui.render')
+    }
+
+    if (opened.has(e.requestId)) {
+      const rows = await next({ ...e, props: { ...e.props, isExpanded: true } })
+      return (
+        <Box flexDirection="column">
+          {rows}
+          <Box marginLeft={2}>
+            <Button key="toggle" label="收合" onPress={toggle} />
+          </Box>
+        </Box>
+      )
+    }
+
+    const row = await next(e)
+    return (
+      <Box flexDirection="row" alignItems="flex-end">
+        {row}
+        <Box marginLeft={1}>
+          <Button key="toggle" label="展開" onPress={toggle} />
+        </Box>
+      </Box>
+    )
+  })
+
   on('ui.render', { component: 'ToolResult' }, async ($, e, next) => {
     const tool = e.props.tool
     if (e.surface !== 'terminal' || e.props.isErrored || (tool !== 'Edit' && tool !== 'Write')) return next(e)
@@ -171,30 +211,38 @@ export const register: Register = on => {
     if (!isNew && hunks.length === 0) return next(e)
 
     const { add, del } = stats(hunks)
-    const { Box, Text } = $.ui.resolve(e)
+    const { Box, Text, Button } = $.ui.resolve(e)
+    const isOpen = opened.has(e.requestId)
+    const toggle = () => {
+      flip(e.requestId)
+      $.ui.invalidate('ui.render')
+    }
 
-    // 平常：一行摘要
-    if (!e.props.isExpanded) {
+    // 平常：一行摘要，最後加「展開」
+    if (!e.props.isExpanded && !isOpen) {
       let where: string
       if (isNew) where = ''
       else if (hunks.length === 1) where = ` · 第 ${firstChangedLine(hunks[0] as Hunk)} 行`
       else where = ` · ${hunks.length} 處修改（第 ${hunks.slice(0, 3).map(firstChangedLine).join('、')}${hunks.length > 3 ? '…' : ''} 行）`
       return (
-        <Text>
-          <Text color={C.overlay}>{'  ⎿  '}</Text>
-          {isNew ? (
-            <Text color={C.green}>{`新檔案 · ${newLines} 行`}</Text>
-          ) : (
-            <Text>
-              <Text color={C.green}>{`+${add}`}</Text> <Text color={C.red}>{`−${del}`}</Text>
-            </Text>
-          )}
-          <Text color={C.overlay}>{`${where} · ctrl+o 展開`}</Text>
-        </Text>
+        <Box flexDirection="row">
+          <Text>
+            <Text color={C.overlay}>{'  ⎿  '}</Text>
+            {isNew ? (
+              <Text color={C.green}>{`新檔案 · ${newLines} 行`}</Text>
+            ) : (
+              <Text>
+                <Text color={C.green}>{`+${add}`}</Text> <Text color={C.red}>{`−${del}`}</Text>
+              </Text>
+            )}
+            <Text color={C.overlay}>{`${where} `}</Text>
+          </Text>
+          <Button key="toggle" label="展開" onPress={toggle} />
+        </Box>
       )
     }
 
-    // ctrl+o 展開：每個檔案一張框
+    // 展開（點「展開」或 ctrl+o）：每個檔案一張框
     const cwd = await $.session.cwd()
     const path = out.filePath.startsWith(`${cwd}/`) ? out.filePath.slice(cwd.length + 1) : out.filePath
     const columns = e.viewport?.columns ?? 100
@@ -255,6 +303,7 @@ export const register: Register = on => {
           )
         })}
         {hidden > 0 ? <Text color={C.divider}>{`  ⋯ 其餘 ${hidden} 行，完整內容請看檔案`}</Text> : null}
+        {isOpen && !e.props.isExpanded ? <Button key="toggle" label="收合" onPress={toggle} /> : null}
       </Box>
     )
   })

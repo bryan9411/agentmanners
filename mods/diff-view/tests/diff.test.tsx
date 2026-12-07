@@ -48,9 +48,49 @@ test('terminal: an edit folds into a one-line summary', async ($, on) => {
   expect(shown).toContain('+2')
   expect(shown).toContain('−1')
   expect(shown).toContain('2 處修改（第 27、81 行）')
-  expect(shown).toContain('ctrl+o 展開')
+  expect(shown).not.toContain('裝好之後')
+  expect(await ui.find({ type: 'Button', key: 'toggle' })).toBeDefined()
+  await ui.unmount()
+})
+
+test('terminal: 展開 opens only that diff, 收合 folds it back', async ($, on) => {
+  stubs(on)
+  const ui = await $.ui.mount({ ...edit(false), requestId: 'r1', surface: 'terminal' } as never)
+  await ui.press({ key: 'toggle' })
+  let shown = await texts(ui)
+  expect(shown).toContain('⋯ 第 25–29 行')
+  expect(shown).toContain('裝好之後要開新對話。')
+
+  await ui.press({ key: 'toggle' })
+  shown = await texts(ui)
   expect(shown).not.toContain('裝好之後')
   await ui.unmount()
+
+  const other = await $.ui.mount({ ...edit(false), requestId: 'r2', surface: 'terminal' } as never)
+  expect(await texts(other)).not.toContain('裝好之後')
+  await other.unmount()
+})
+
+test('terminal: a finished tool group gets its own 展開 button', async ($, on) => {
+  stubs(on)
+  const group = {
+    plugin: 'diff-view', component: 'ToolGroup', requestId: 'g1', surface: 'terminal',
+    props: { calls: [], isActive: false, isExpanded: false },
+  } as const
+  const ui = await $.ui.mount(group as never)
+  const labelOf = (b: unknown) => {
+    const el = b as { label?: unknown; props?: { label?: unknown } } | undefined
+    return String(el?.props?.label ?? el?.label)
+  }
+  expect(labelOf(await ui.find({ type: 'Button', key: 'toggle' }))).toBe('展開')
+  await ui.press({ key: 'toggle' })
+  expect(labelOf(await ui.find({ type: 'Button', key: 'toggle' }))).toBe('收合')
+  await ui.unmount()
+
+  // 還在執行中的群組不加按鈕
+  const live = await $.ui.mount({ ...group, requestId: 'g2', props: { ...group.props, isActive: true } } as never)
+  expect(await live.find({ type: 'Button', key: 'toggle' })).toBeUndefined()
+  await live.unmount()
 })
 
 test('terminal: a new file folds into its line count', async ($, on) => {
@@ -81,7 +121,7 @@ test('desktop, errors and staged edits stay as Claude Code draws them', async ($
     { ...edit(false, { ...EDIT_OUTPUT, staged: true }), surface: 'terminal' as const },
   ]) {
     const ui = await $.ui.mount(site as never)
-    expect(await texts(ui)).not.toContain('ctrl+o 展開')
+    expect(await ui.find({ type: 'Button', key: 'toggle' })).toBeUndefined()
     await ui.unmount()
   }
 })

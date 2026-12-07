@@ -85,6 +85,29 @@ test('terminal: a long prompt collapses, ctrl+o shows it all', async ($, on) => 
   await expanded.unmount()
 })
 
+test('terminal: the 展開 button opens only that prompt, 收合 folds it back', async ($, on) => {
+  stubs(on)
+  const long = Array.from({ length: 10 }, (_, i) => `第 ${i + 1} 行`).join('\n')
+
+  const ui = await $.ui.mount({ ...prompt('m5', long), surface: 'terminal' })
+  expect(await ui.find({ type: 'Button', key: 'toggle' })).toBeDefined()
+  await ui.press({ key: 'toggle' })
+  let shown = await texts(ui)
+  expect(shown).toContain('第 10 行')
+  expect(shown).not.toContain('還有')
+
+  await ui.press({ key: 'toggle' })
+  shown = await texts(ui)
+  expect(shown).toContain('還有 4 行')
+  expect(shown).not.toContain('第 10 行')
+  await ui.unmount()
+
+  // 另一則長問題不受影響，維持收合
+  const other = await $.ui.mount({ ...prompt('m6', long), surface: 'terminal' })
+  expect(await texts(other)).toContain('還有 4 行')
+  await other.unmount()
+})
+
 test('terminal: pasted content markers and blank lines are not shown', async ($, on) => {
   stubs(on)
   const pasted = '\n\n<pasted_content id="24f8">\n幫我排序：\nbanana\napple\n</pasted_content>\n'

@@ -17,7 +17,7 @@ const C = {
 
 // 送出問題或一輪結束後，多久內第一次畫出的列才算「這次的」，才標上時間
 const FRESH_MS = 60_000
-// 問題超過幾列就收合（ctrl+o 檢視時照樣全部展開）
+// 問題超過幾列就收合；點「展開」只打開這一則，ctrl+o 則一次全部展開
 const MAX_PROMPT_ROWS = 6
 // 本機最多記幾筆（問題、每輪結尾各自計算），超過就刪最舊的
 const MAX_STORED = 5000
@@ -214,6 +214,8 @@ export const register: Register = on => {
     pendingEnd: null,
     maxSeen: 0,
   }
+  // 使用者點「展開」打開的問題卡片（重新載入後回到收合）
+  const opened = new Set<string>()
 
   // 只記時間與歸零，絕不擋下送出：出錯時照常送出
   on('prompt.submit', async ($, e, next) => {
@@ -267,15 +269,22 @@ export const register: Register = on => {
     const inner = width - 4 // 左右框線各佔「│ 」「 │」
     const rows = wrap(cleanPrompt(e.props.text), inner - 2) // 每列前面留 2 欄給「> 」
 
-    // 太長就收合：只顯示前幾列，提示還有幾列
-    const isCollapsed = !e.props.isExpanded && rows.length > MAX_PROMPT_ROWS
+    // 太長就收合：只顯示前幾列，旁邊放「展開」按鈕；打開後換成「收合」
+    const canFold = !e.props.isExpanded && rows.length > MAX_PROMPT_ROWS
+    const isCollapsed = canFold && !opened.has(e.requestId)
     const shown = isCollapsed ? rows.slice(0, MAX_PROMPT_ROWS) : rows
-    const more = `… 還有 ${rows.length - MAX_PROMPT_ROWS} 行（ctrl+o 展開）`
+    const label = isCollapsed ? `  … 還有 ${rows.length - MAX_PROMPT_ROWS} 行 ` : '  '
+    const action = isCollapsed ? '展開' : '收合'
+    const toggle = () => {
+      if (opened.has(e.requestId)) opened.delete(e.requestId)
+      else opened.add(e.requestId)
+      $.ui.invalidate('ui.render')
+    }
 
     const bottom = `╰${'─'.repeat(width - 2)}╯`
     const pad = (used: number) => ' '.repeat(Math.max(0, inner - used))
 
-    const { Box, Text } = $.ui.resolve(e)
+    const { Box, Text, Button } = $.ui.resolve(e)
     return (
       <Box flexDirection="column" marginTop={1}>
         <Text>
@@ -292,13 +301,14 @@ export const register: Register = on => {
             <Text color={C.mauve}> │</Text>
           </Text>
         ))}
-        {isCollapsed ? (
-          <Text>
+        {canFold ? (
+          <Box flexDirection="row">
             <Text color={C.mauve}>│ </Text>
-            <Text color={C.overlay}>{`  ${more}`}</Text>
-            {pad(2 + cells(more))}
+            <Text color={C.overlay}>{label}</Text>
+            <Button key="toggle" label={action} onPress={toggle} />
+            <Text>{pad(cells(label) + cells(`[ ${action} ]`))}</Text>
             <Text color={C.mauve}> │</Text>
-          </Text>
+          </Box>
         ) : null}
         <Text color={C.mauve}>{bottom}</Text>
       </Box>
