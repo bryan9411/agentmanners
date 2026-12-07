@@ -1,0 +1,5 @@
+{
+  "name": "code-frame",
+  "version": "0.1.0",
+  "description": "Terminal only: code blocks in Claude's replies get a frame with the language and line count; syntax colors are kept."
+}
