@@ -58,3 +58,23 @@ test('projects without .codegraph are never reminded', async ($, on) => {
   stubs(on, false)
   expect(await call($, { tool: 'Bash', command: 'rg -n createOrder src' })).toBe('allowed')
 })
+
+test('each reminder counts as a blocked search; a new prompt resets the count', async ($, on) => {
+  stubs(on, true)
+  // 測試這一層代表 Claude Code 保管 $.state：記下 codegraph-guard 寫進去的值
+  let blocked: unknown
+  let version = 0
+  on('state.get', () => ({ value: { value: blocked, version } }) as never)
+  on('state.set', (_, e) => {
+    blocked = (e as { value: unknown }).value
+    version += 1
+    return { value: { isSet: true, version } } as never
+  })
+
+  expect(await call($, { tool: 'Bash', command: 'rg createOrder' })).toBe('blocked')
+  expect(blocked).toBe(1)
+  expect(await call($, { tool: 'Bash', command: 'rg createOrder' })).toBe('allowed')
+  expect(blocked).toBe(1)
+  await $.prompt.submit({ text: 'next' } as never).catch(() => undefined)
+  expect(blocked).toBe(0)
+})

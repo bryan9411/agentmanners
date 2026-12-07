@@ -18,6 +18,8 @@ OPTIONAL_SKILLS="locate quick-fix mvp-spec commit"
 # 選用 mod：只支援 Claude Code，只在終端機生效。每個 mod 的檔案都是 MOD_FILES 這幾個
 OPTIONAL_MODS="turn-cards status-bar diff-view code-frame reply-style codegraph-guard env-guard"
 MOD_FILES=".claude-plugin/plugin.json hooks/hooks.json hooks/register.tsx"
+# 有公開 $.state 給其他 mod 讀的 mod，多一支型別檔（plugin.json 的 types 指向它）
+MODS_WITH_TYPES="codegraph-guard"
 MARKET_NAME="my-ai-workflow"
 MARKET_DIR="$CONFIG_DIR/marketplace"
 
@@ -962,6 +964,14 @@ render_template() {
 rendered_rule() { printf '%s' "$RENDER_DIR/$1/global-rules.md"; }
 rendered_skill() { printf '%s' "$RENDER_DIR/$1/skills/$2/SKILL.md"; }
 
+# 一個 mod 要裝的檔案
+mod_files() {
+  case " $MODS_WITH_TYPES " in
+    *" $1 "*) echo "$MOD_FILES types/index.d.ts" ;;
+    *) echo "$MOD_FILES" ;;
+  esac
+}
+
 stage_files() {
   local s t f count=0
   make_tmp_dir
@@ -977,7 +987,7 @@ stage_files() {
     fetch_file "skills/$s/SKILL.md"
   done
   for s in $SELECTED_MODS; do
-    for f in $MOD_FILES; do
+    for f in $(mod_files "$s"); do
       fetch_file "mods/$s/$f"
       count=$((count + 1))
     done
@@ -1438,7 +1448,7 @@ install_mods() {
   fi
 
   for m in $SELECTED_MODS; do
-    for f in $MOD_FILES; do
+    for f in $(mod_files "$m"); do
       fs_write "$MARKET_DIR/mods/$m/$f" <"$TMP_DIR/src/mods/$m/$f"
     done
   done

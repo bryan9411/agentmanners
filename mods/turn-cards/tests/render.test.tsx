@@ -175,3 +175,52 @@ test('desktop: everything stays as Claude Code draws it', async ($, on) => {
     await ui.unmount()
   }
 })
+
+test('terminal: while working, the spinner line counts reads, searches, commands and edits', async ($, on) => {
+  stubs(on)
+  on('session.cwd', () => ({ value: '/proj' }))
+  on('tool.call', () => ({ result: {} }) as never)
+  // 測試這一層代表 Claude Code：記下 turn-cards 交給它的 suffix
+  let suffix = ''
+  on('ui.render', { component: 'Spinner' }, (_, e, next) => {
+    suffix = String((e as { props: { suffix: unknown } }).props.suffix)
+    return next(e)
+  })
+
+  const spinner = {
+    plugin: 'turn-cards', component: 'Spinner', requestId: 'main', surface: 'terminal',
+    props: { word: 'Sauteing', message: null, suffix: '…', mode: 'tool-use' },
+  } as const
+  const idle = await $.ui.mount(spinner as never)
+  expect(suffix).toBe('…')
+  await idle.unmount()
+
+  await $.tool.call({ tool: 'Read', file_path: '/proj/a.ts' } as never)
+  await $.tool.call({ tool: 'Read', file_path: '/proj/a.ts' } as never)
+  await $.tool.call({ tool: 'Read', file_path: '/proj/b.ts' } as never)
+  await $.tool.call({ tool: 'Grep', pattern: 'x' } as never)
+  await $.tool.call({ tool: 'Bash', command: 'npm test' } as never)
+  await $.tool.call({ tool: 'Edit', file_path: '/proj/a.ts', old_string: 'a', new_string: 'b' } as never)
+
+  const busy = await $.ui.mount(spinner as never)
+  expect(suffix).toBe('… · 讀 2 檔 · 搜 1 · 跑 1 指令 · 改 1 檔')
+  await busy.unmount()
+})
+
+test('terminal: the end-of-turn line shows CodeGraph queries and searches codegraph-guard blocked', async ($, on) => {
+  stubs(on)
+  on('tool.call', () => ({ result: {} }) as never)
+  on('turn.complete', () => ({ text: 'done' }) as never)
+  on('state.get', (_, e) => {
+    const ref = e as { plugin?: string; key?: string }
+    return { value: ref.plugin === 'codegraph-guard' && ref.key === 'blocked' ? { value: 1, version: 1 } : { value: undefined, version: 0 } } as never
+  })
+
+  await $.tool.call({ tool: 'mcp__codegraph__codegraph_explore', query: 'x', projectPath: '/proj' } as never)
+  await $.tool.call({ tool: 'Bash', command: 'codegraph explore "y"' } as never)
+  await $.turn.complete({ answer: 'done' } as never)
+
+  const ui = await $.ui.mount({ ...END, requestId: 'end-cg', surface: 'terminal' })
+  expect(await texts(ui)).toContain('完成 · 21s · CodeGraph 2 次、擋下 1 次搜尋 · ')
+  await ui.unmount()
+})

@@ -1,5 +1,6 @@
 {
   "name": "codegraph-guard",
   "version": "0.1.0",
-  "description": "In projects with a .codegraph/ index, asks Claude to use codegraph_explore before searching code with grep or rg; a second search goes through."
+  "description": "In projects with a .codegraph/ index, asks Claude to use codegraph_explore before searching code with grep or rg; a second search goes through.",
+  "types": "./types/index.d.ts"
 }

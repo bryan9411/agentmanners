@@ -1,8 +1,12 @@
+import { update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 // 專案有 .codegraph/ 時，Claude 這一輪還沒用過 codegraph 就要全專案搜尋程式碼，先擋一次並提醒。
 // 擋過一次後同一輪再搜就放行：找字面字串（錯誤訊息、i18n key、設定值）或 codegraph 查不到時不會卡住。
 // 這是行為上的提醒，終端機與桌面版的 Code 分頁都會生效。
+
+// 這一輪擋下幾次：turn-cards 讀來顯示在每輪結尾的分隔線
+const BLOCKED = { plugin: 'codegraph-guard', key: 'blocked' } as const
 
 // 每個 agent（主對話、子代理）各自記錄這一輪的狀態
 type Turn = { usedCodegraph: boolean; reminded: boolean }
@@ -81,8 +85,9 @@ export const register: Register = on => {
   }
 
   // 新的一輪：全部重來
-  on('prompt.submit', ($, e, next) => {
+  on('prompt.submit', async ($, e, next) => {
     turns.clear()
+    await $.state.set(BLOCKED, 0).catch(() => undefined)
     return next(e)
   }).catch(($, e, next) => next(e))
 
@@ -104,6 +109,7 @@ export const register: Register = on => {
     if (!root) return next(e)
 
     turn.reminded = true
+    await update($, BLOCKED, n => (n ?? 0) + 1).catch(() => undefined)
     return { deny: reminder(root) }
   }).catch(($, e, next) => next(e)) // 判斷出錯時一律放行，不影響正常工作
 }

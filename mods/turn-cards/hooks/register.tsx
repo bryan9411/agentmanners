@@ -25,12 +25,32 @@ const MAX_STORED = 5000
 const MAX_FILES_SHOWN = 3
 // 算作「改檔」的工具
 const EDIT_TOOLS = new Set(['Edit', 'MultiEdit', 'Write', 'NotebookEdit'])
+// 算作「搜尋」的工具；名稱含 codegraph 的 MCP 工具另外算 CodeGraph
+const SEARCH_TOOLS = new Set(['Grep', 'Glob'])
+// codegraph-guard 公開的「這一輪擋下幾次全專案搜尋」；沒裝 codegraph-guard 時讀到 undefined
+// 型別照 codegraph-guard/types/index.d.ts；不列為 dependencies，codegraph-guard 是選用的
+declare module 'claude-code' {
+  interface PluginState {
+    'codegraph-guard': { blocked: number }
+  }
+}
+const GUARD_BLOCKED = { plugin: 'codegraph-guard', key: 'blocked' } as const
 
 // 存在 $.store 的每則問題：編號、送出時間（null = 不知道）
 type PromptRecord = { n: number; t: number | null }
 // 存在 $.store 的每輪結尾：結束時間、改過的檔案、這輪的 Token（送出含快取／輸出）與估計花費
 // tok、usd 是後來加的，舊紀錄沒有，就不顯示
-type EndRecord = { at: number; files: string[]; tok?: { in: number; out: number }; usd?: number }
+// cg 是後來加的：這輪查 CodeGraph 幾次（q）、codegraph-guard 擋下幾次全專案搜尋（b）
+type EndRecord = {
+  at: number
+  files: string[]
+  tok?: { in: number; out: number }
+  usd?: number
+  cg?: { q: number; b: number }
+}
+
+// 這一輪到目前為止做了什麼：工作中顯示在轉圈那一行
+type Progress = { reads: Set<string>; bash: number; search: number; codegraph: number }
 
 // 工具列：顯示名稱、圓點顏色、參數怎麼摘要；沒列到的工具照原樣畫
 const TOOLS: Record<string, { label: string; color: string; arg: (input: Record<string, unknown>) => unknown }> = {
@@ -61,6 +81,27 @@ function usageText(record: EndRecord): string {
   if (tok && typeof tok.in === 'number' && typeof tok.out === 'number') parts.push(`↑${short(tok.in)} ↓${short(tok.out)}`)
   if (typeof record.usd === 'number') parts.push(`約$${record.usd.toFixed(2)}`)
   return parts.join(' ')
+}
+
+// 「CodeGraph 2 次、擋下 1 次搜尋」：兩個都是 0 就不顯示
+function codegraphText(record: EndRecord): string {
+  const cg = record.cg
+  if (!cg || typeof cg.q !== 'number' || typeof cg.b !== 'number') return ''
+  const parts: string[] = []
+  if (cg.q > 0) parts.push(`CodeGraph ${cg.q} 次`)
+  if (cg.b > 0) parts.push(`擋下 ${cg.b} 次搜尋`)
+  return parts.join('、')
+}
+
+// 「讀 6 檔 · 搜 2 · 跑 3 指令 · 改 1 檔」：是 0 的項目不顯示
+function progressText(p: Progress, edited: number): string {
+  const parts: string[] = []
+  if (p.reads.size > 0) parts.push(`讀 ${p.reads.size} 檔`)
+  const search = p.search + p.codegraph
+  if (search > 0) parts.push(`搜 ${search}`)
+  if (p.bash > 0) parts.push(`跑 ${p.bash} 指令`)
+  if (edited > 0) parts.push(`改 ${edited} 檔`)
+  return parts.join(' · ')
 }
 
 function duration(ms: number): string {
@@ -125,6 +166,7 @@ type State = {
   ends: Map<string, string>
   submittedAt: number | null
   files: Set<string>
+  progress: Progress
   pendingEnd: EndRecord | null
   maxSeen: number
   usdAtStart: number | null
@@ -209,6 +251,8 @@ async function endSummary($: EngineInterface, st: State, id: string): Promise<st
     } else if (files.length > 0) {
       summary += ` · 改 ${files.join('、')}`
     }
+    const cg = codegraphText(record)
+    if (cg) summary += ` · ${cg}`
     const usage = usageText(record)
     if (usage) summary += ` · ${usage}`
     summary += ` · ${hhmm(record.at)}`
@@ -231,6 +275,7 @@ export const register: Register = on => {
     ends: new Map(),
     submittedAt: null,
     files: new Set(),
+    progress: { reads: new Set(), bash: 0, search: 0, codegraph: 0 },
     pendingEnd: null,
     maxSeen: 0,
     usdAtStart: null,
@@ -242,17 +287,32 @@ export const register: Register = on => {
   on('prompt.submit', async ($, e, next) => {
     st.submittedAt = await $.clock.now()
     st.files.clear()
+    st.progress = { reads: new Set(), bash: 0, search: 0, codegraph: 0 }
     return next(e)
   }).catch(($, e, next) => next(e))
 
-  // 只記下改過哪些檔（相對路徑），不改變工具呼叫；被拒絕的不算
+  // 只記下讀了、搜了、跑了、改了什麼（檔案用相對路徑），不改變工具呼叫；被拒絕的不算
   on('tool.call', async ($, e, next) => {
     const result = await next(e)
+    if ('deny' in result && result.deny !== undefined) return result
     const path = (e as { file_path?: unknown }).file_path
-    if (!('deny' in result && result.deny !== undefined) && EDIT_TOOLS.has(e.tool) && typeof path === 'string') {
+    const command = (e as { command?: unknown }).command
+    const p = st.progress
+    if (EDIT_TOOLS.has(e.tool) && typeof path === 'string') {
       const cwd = await $.session.cwd()
       st.files.add(path.startsWith(`${cwd}/`) ? path.slice(cwd.length + 1) : path)
+    } else if (e.tool === 'Read' && typeof path === 'string') {
+      p.reads.add(path)
+    } else if (/codegraph/i.test(e.tool) || (e.tool === 'Bash' && typeof command === 'string' && /(^|[\s;&|(])codegraph\s/.test(command))) {
+      p.codegraph += 1
+    } else if (SEARCH_TOOLS.has(e.tool)) {
+      p.search += 1
+    } else if (e.tool === 'Bash') {
+      p.bash += 1
+    } else {
+      return result
     }
+    $.ui.invalidate('ui.render')
     return result
   }).catch(($, e, next) => next(e))
 
@@ -266,6 +326,8 @@ export const register: Register = on => {
   on('turn.complete', async ($, e, next) => {
     if (e.agentId) return next(e)
     const end: EndRecord = { at: await $.clock.now(), files: [...st.files] }
+    const blocked = (await $.state.get(GUARD_BLOCKED).catch(() => null))?.value
+    end.cg = { q: st.progress.codegraph, b: typeof blocked === 'number' ? blocked : 0 }
     const u = e.usage
     if (u) {
       end.tok = {
@@ -278,6 +340,15 @@ export const register: Register = on => {
     st.usdAtStart = null
     st.pendingEnd = end
     return next(e)
+  })
+
+  // 工作中轉圈那一行：在「Sauteing…」後面接上這一輪到目前為止讀、搜、跑、改了多少
+  // 經過時間與 Token 照 Claude Code 原本的畫法
+  on('ui.render', { component: 'Spinner' }, ($, e, next) => {
+    if (e.surface !== 'terminal') return next(e)
+    const text = progressText(st.progress, st.files.size)
+    if (!text) return next(e)
+    return next({ ...e, props: { ...e.props, suffix: `${e.props.suffix} · ${text}` } })
   })
 
   // 歡迎框：紫色圓角框、橘色 ✻
@@ -386,7 +457,7 @@ export const register: Register = on => {
     )
   })
 
-  // 每輪結尾：「──── 完成 · 8s · 改 hello.js、README.md · ↑120k ↓3k 約$0.42 · 14:12 ────」
+  // 每輪結尾：「──── 完成 · 8s · 改 hello.js、README.md · CodeGraph 2 次 · ↑120k ↓3k 約$0.42 · 14:12 ────」
   on('ui.render', { component: 'TurnDuration' }, async ($, e, next) => {
     if (e.surface !== 'terminal' || e.props.isExpanded || e.props.waitingFor) return next(e)
 
