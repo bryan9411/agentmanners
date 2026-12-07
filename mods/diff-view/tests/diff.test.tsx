@@ -1,4 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
+import { LATTE, MOCHA, pickTheme } from '../hooks/theme'
 
 type TestOn = Parameters<Extract<Parameters<typeof test>[1], (...args: never[]) => unknown>>[1]
 
@@ -461,5 +462,38 @@ test('terminal: a group whose edit failed is marked ✗ even when its commands p
   expect(shown).toContain('✗ 改檔失敗')
   expect(shown).toContain('String to replace not found in file.')
   expect(shown).not.toContain('✓')
+  await ui.unmount()
+})
+
+test('theme: own setting wins, auto follows Claude Code, then COLORFGBG, else dark', () => {
+  expect(pickTheme('latte', 'dark', undefined)).toBe('latte')
+  expect(pickTheme('mocha', 'light', undefined)).toBe('mocha')
+  expect(pickTheme('auto', 'light-daltonized', undefined)).toBe('latte')
+  expect(pickTheme(undefined, 'dark-ansi', '0;15')).toBe('mocha')
+  expect(pickTheme(undefined, undefined, '0;15')).toBe('mocha')
+  expect(pickTheme(undefined, 'auto', '0;15')).toBe('latte')
+  expect(pickTheme(undefined, 'auto', '15;0')).toBe('mocha')
+})
+
+test('terminal: with a light Claude Code theme, the diff draws in Latte colors', async ($, on) => {
+  stubs(on)
+  // Claude Code 設成淺色主題：mod 開始對話時讀 ~/.claude.json
+  on('env.get', (_, e) => ({ value: (e as { name?: string }).name === 'HOME' ? '/home/u' : undefined }) as never)
+  on('fs.read', (_, e) => {
+    if ((e as { path?: unknown }).path === '/home/u/.claude.json') return { value: '{"theme":"light"}' } as never
+    throw new Error('no such file')
+  })
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  await $.session.start({ cwd: '/proj', surface: 'terminal', isInteractive: true })
+  const ui = await $.ui.mount({
+    plugin: 'diff-view', component: 'ToolResult', requestId: 'theme1', surface: 'terminal',
+    props: {
+      tool_use_id: 'w', tool: 'Write', input: { file_path: '/proj/a.txt', content: 'x' }, isErrored: false, isExpanded: true,
+      output: { type: 'create', filePath: '/proj/a.txt', content: 'x', structuredPatch: [{ oldStart: 0, oldLines: 0, newStart: 1, newLines: 1, lines: ['+x'] }] },
+    },
+  } as never)
+  const colors = (await ui.findAll({ type: 'Text' })).map(t => String((t as { props?: { color?: unknown } }).props?.color ?? ''))
+  expect(colors).toContain(LATTE.greenText)
+  expect(colors).not.toContain(MOCHA.greenText)
   await ui.unmount()
 })

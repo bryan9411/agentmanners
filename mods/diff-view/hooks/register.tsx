@@ -1,30 +1,30 @@
 import { atom, read, update } from 'claude-code'
 import type { Elements, Register, Timer } from 'claude-code'
+import { T, themed, useTheme } from './theme'
 
 // 改檔結果（Edit、Write，以及指令改到的檔案）：平常收合成一行摘要；點「展開」只打開這一個，ctrl+o 則一次全部展開。
 // Claude Code 收成一行的工具群組（Ran 1 shell command、Read 3 files…）也加上「展開」按鈕，
 // 群組裡有指令時標出成功（✓）或失敗（✗）；單獨一列的失敗指令加上紅框。
 // 「失敗」也包含 exit code 是 0、但 Claude Code 從輸出看出測試或檢查失敗的指令（如 npm test | tail）。
 // 只在終端機生效；其他介面、出錯、被擋下待審核時都照 Claude Code 原樣畫。
-// 配色：Catppuccin Mocha
+// 配色：深色 Catppuccin Mocha、淺色 Latte，依 Claude Code 主題自動切換（見 theme.ts）
 
-const BASE = '#1e1e2e'
-const C = {
-  text: '#cdd6f4',
-  subtext: '#a6adc8',
-  overlay: '#6c7086',
-  divider: '#7f849c',
-  border: '#585b70',
-  header: '#181825',
-  red: '#f38ba8',
-  green: '#a6e3a1',
-  redText: '#f2cdcd',
-  greenText: '#d9f2d4',
-  blue: '#89b4fa',
-  sky: '#89dceb',
-  mauve: '#cba6f7',
-  peach: '#fab387',
-}
+const C = themed(p => ({
+  text: p.text,
+  subtext: p.subtext,
+  overlay: p.overlay,
+  divider: p.muted,
+  border: p.border,
+  header: p.header,
+  red: p.red,
+  green: p.green,
+  redText: p.redText,
+  greenText: p.greenText,
+  blue: p.blue,
+  sky: p.sky,
+  mauve: p.mauve,
+  peach: p.peach,
+}))
 
 // 失敗原因最多顯示幾欄
 const MAX_REASON = 60
@@ -49,15 +49,15 @@ type EditResult = {
 // 在底色上疊一層半透明顏色，算出終端機用的實色
 function blend(color: string, alpha: number): string {
   const ch = (hex: string, i: number) => parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16)
-  const out = [0, 1, 2].map(i => Math.round(ch(BASE, i) + (ch(color, i) - ch(BASE, i)) * alpha))
+  const out = [0, 1, 2].map(i => Math.round(ch(T.base, i) + (ch(color, i) - ch(T.base, i)) * alpha))
   return `#${out.map(n => n.toString(16).padStart(2, '0')).join('')}`
 }
-const BG = {
-  del: blend(C.red, 0.12),
-  add: blend(C.green, 0.12),
-  delWord: blend(C.red, 0.38),
-  addWord: blend(C.green, 0.38),
-}
+const BG = themed(p => ({
+  del: blend(p.red, 0.12),
+  add: blend(p.green, 0.12),
+  delWord: blend(p.red, 0.38),
+  addWord: blend(p.green, 0.38),
+}))
 
 // 字串在終端機佔的欄數：中日韓全形字算 2 欄
 function cellsOf(ch: string): number {
@@ -466,7 +466,7 @@ function diffBox(ui: Ui, f: FileDiff, columns: number) {
           <Text backgroundColor={bg}>
             <Text color={isAdd ? C.green : C.red}>{gutter}</Text>
             <Text color={fg}>{chars.slice(0, a).join('')}</Text>
-            <Text color="#ffffff" backgroundColor={isAdd ? BG.addWord : BG.delWord}>{chars.slice(a, b).join('')}</Text>
+            <Text color={T.wordText} backgroundColor={isAdd ? BG.addWord : BG.delWord}>{chars.slice(a, b).join('')}</Text>
             <Text color={fg}>{chars.slice(b).join('')}</Text>
             {pad}
           </Text>
@@ -532,6 +532,7 @@ function elapsed(ms: number): string {
 }
 
 export const register: Register = on => {
+  useTheme(on)
   // 執行中的指令：tool_use_id → 開始時間；有指令在跑時每秒更新 TICK
   const started = new Map<string, number>()
   // 找不到開始時間時，第一次畫出來的時間

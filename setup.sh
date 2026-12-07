@@ -20,6 +20,8 @@ OPTIONAL_MODS="turn-cards status-bar diff-view code-frame reply-style codegraph-
 MOD_FILES=".claude-plugin/plugin.json hooks/hooks.json hooks/register.tsx"
 # 有用到 $.state 的 mod，多一支型別檔（plugin.json 的 types 指向它）
 MODS_WITH_TYPES="codegraph-guard diff-view"
+# 畫面類 mod，多一支共用配色檔（每支內容相同，深色 Mocha／淺色 Latte）
+MODS_WITH_THEME="diff-view code-frame"
 MARKET_NAME="my-ai-workflow"
 MARKET_DIR="$CONFIG_DIR/marketplace"
 
@@ -966,10 +968,10 @@ rendered_skill() { printf '%s' "$RENDER_DIR/$1/skills/$2/SKILL.md"; }
 
 # 一個 mod 要裝的檔案
 mod_files() {
-  case " $MODS_WITH_TYPES " in
-    *" $1 "*) echo "$MOD_FILES types/index.d.ts" ;;
-    *) echo "$MOD_FILES" ;;
-  esac
+  local files="$MOD_FILES"
+  case " $MODS_WITH_THEME " in *" $1 "*) files="$files hooks/theme.ts" ;; esac
+  case " $MODS_WITH_TYPES " in *" $1 "*) files="$files types/index.d.ts" ;; esac
+  echo "$files"
 }
 
 stage_files() {

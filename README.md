@@ -112,6 +112,8 @@ AI 寫完會自己跑 lint、typecheck 和相關測試，全部通過才算完�
 | `code-frame` | 回答裡的程式碼區塊加上框，標出語言和行數，保留語法上色 |
 | `reply-style` | 回答排版美化：標題加色條與細線、行內程式碼加底色、檔案路徑加底線、清單符號上色；「注意／警告／提示／建議」開頭的引用變成彩色框，表格加框，結尾的問句加亮。程式碼區塊不動，複製出來仍是原文 |
 
+畫面類 mod 共用一套配色：深色終端機用 Catppuccin Mocha，淺色用 Latte（字色調深，淺底上也看得清楚）。預設跟著 Claude Code 的主題（`/theme`）自動選；Claude Code 選「auto」時改看終端機的背景色，看不出來就用深色。想固定一種，建立 `~/.config/my-ai-workflow/theme.json`，內容寫 `{"theme": "latte"}`（或 `"mocha"`、`"auto"`）。換主題後重開對話或輸入 `/reload-plugins` 才會套用。
+
 **守門類：改變 AI 的行為，終端機和桌面版的 Code 分頁都生效**
 
 | mod | 效果 |

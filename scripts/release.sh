@@ -192,6 +192,14 @@ if ! HOME="$TMP/home" PATH="$TMP/bin:$PATH" WORKFLOW_LOCAL_DIR="$PWD" NO_COLOR=1
 fi
 ok "預演安裝全部工具、Skill、mod 成功"
 
+# 畫面類 mod 的共用配色檔必須每份都一樣，改一份就要全部一起改
+for f in mods/*/hooks/theme.ts; do
+  if ! cmp -s "$f" mods/diff-view/hooks/theme.ts; then
+    die "$f 和 mods/diff-view/hooks/theme.ts 不一樣，共用配色檔要每份都相同。"
+  fi
+done
+ok "共用配色檔 theme.ts 每份都相同"
+
 if command -v claude >/dev/null 2>&1; then
   for dir in mods/*/; do
     name=$(basename "$dir")
