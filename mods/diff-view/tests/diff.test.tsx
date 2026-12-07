@@ -166,3 +166,78 @@ test('terminal: a failed command on its own gets a red frame with exit code and 
   expect(await texts(desktop)).not.toContain('✗')
   await desktop.unmount()
 })
+
+const BASH_EDIT = {
+  stdout: 'syntax-ok', stderr: '', interrupted: false,
+  bashEditDiff: {
+    files: [
+      { filePath: '/proj/setup.sh', hunks: [{ oldStart: 18, oldLines: 2, newStart: 18, newLines: 4, lines: [' a', '+b', '+c', ' d'] }] },
+      { filePath: '/proj/new.txt', created: true, hunks: [{ oldStart: 0, oldLines: 0, newStart: 1, newLines: 2, lines: ['+x', '+y'] }] },
+      { filePath: '/proj/old.txt', deleted: true, hunks: [{ oldStart: 1, oldLines: 1, newStart: 0, newLines: 0, lines: ['-z'] }] },
+      { filePath: '/proj/four.txt', hunks: [] },
+    ],
+    moreFiles: 2,
+  },
+}
+
+test('terminal: files a shell command changed fold into one line each, 展開 draws the diff', async ($, on) => {
+  stubs(on)
+  // 測試這一層代表 Claude Code：記下交給它畫的 output
+  let drawn: unknown
+  on('ui.render', { component: 'ToolResult' }, (_, e, next) => {
+    drawn = (e as { props: { output: unknown } }).props.output
+    return next(e)
+  })
+  const result = {
+    plugin: 'diff-view', component: 'ToolResult', requestId: 'b1', surface: 'terminal',
+    props: { tool_use_id: 'b1', tool: 'Bash', output: BASH_EDIT, isErrored: false, isExpanded: false },
+  } as const
+
+  const ui = await $.ui.mount(result as never)
+  expect(drawn).not.toHaveProperty('bashEditDiff')
+  expect(drawn).toHaveProperty('stdout', 'syntax-ok')
+  let shown = await texts(ui)
+  expect(shown).toContain('setup.sh')
+  expect(shown).toContain('新檔案 · 2 行')
+  expect(shown).toContain('已刪除 · 1 行')
+  expect(shown).not.toContain('four.txt')
+  expect(shown).toContain('還有 3 個檔')
+  expect(shown).not.toContain('  ⋯ 第 18–21 行')
+
+  await ui.press({ key: 'toggle' })
+  shown = await texts(ui)
+  expect(shown).toContain('⋯ 第 18–21 行')
+  expect(shown).toContain('four.txt')
+  expect(shown).toContain('還有 2 個檔')
+  await ui.unmount()
+
+  // ctrl+o：照 Claude Code 原樣
+  const full = await $.ui.mount({ ...result, requestId: 'b2', props: { ...result.props, isExpanded: true } } as never)
+  expect(drawn).toHaveProperty('bashEditDiff')
+  await full.unmount()
+})
+
+test('terminal: exit 0 but tests failed (npm test | tail) is marked failed, not ✓', async ($, on) => {
+  stubs(on)
+  const output = { stdout: 'Tests: 2 failed, 46 passed, 48 total', stderr: '', interrupted: false, hiddenRunFailure: 'tests' }
+
+  const group = await $.ui.mount({
+    plugin: 'diff-view', component: 'ToolGroup', requestId: 'g9', surface: 'terminal',
+    props: {
+      calls: [{ tool_use_id: 'b', tool: 'Bash', input: { command: 'npm test | tail' }, isRunning: false, isErrored: false, isInterrupted: false, output }],
+      isActive: false, isExpanded: false,
+    },
+  } as never)
+  let shown = await texts(group)
+  expect(shown).toContain('✗ 測試失敗 · 46 通過 · 2 失敗')
+  expect(shown).not.toContain('✓')
+  await group.unmount()
+
+  const alone = await $.ui.mount({
+    plugin: 'diff-view', component: 'ToolResult', requestId: 'b3', surface: 'terminal',
+    props: { tool_use_id: 'b3', tool: 'Bash', output, isErrored: false, isExpanded: false },
+  } as never)
+  shown = await texts(alone)
+  expect(shown).toContain('✗ 測試失敗 · exit 0 · 46 通過 · 2 失敗')
+  await alone.unmount()
+})

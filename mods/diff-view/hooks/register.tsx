@@ -1,8 +1,9 @@
-import type { Register } from 'claude-code'
+import type { Elements, Register } from 'claude-code'
 
-// 改檔結果（Edit、Write）：平常收合成一行摘要；點「展開」只打開這一個，ctrl+o 則一次全部展開。
+// 改檔結果（Edit、Write，以及指令改到的檔案）：平常收合成一行摘要；點「展開」只打開這一個，ctrl+o 則一次全部展開。
 // Claude Code 收成一行的工具群組（Ran 1 shell command、Read 3 files…）也加上「展開」按鈕，
 // 群組裡有指令時標出成功（✓）或失敗（✗）；單獨一列的失敗指令加上紅框。
+// 「失敗」也包含 exit code 是 0、但 Claude Code 從輸出看出測試或檢查失敗的指令（如 npm test | tail）。
 // 只在終端機生效；其他介面、出錯、被擋下待審核時都照 Claude Code 原樣畫。
 // 配色：Catppuccin Mocha
 
@@ -25,6 +26,9 @@ const MAX_REASON = 60
 
 // 展開時最多畫幾行 diff，超過就註明還有幾行
 const MAX_LINES = 80
+// 指令改到的檔案：收合時最多列幾個、展開時最多畫幾張框
+const MAX_FILES_LISTED = 3
+const MAX_FILES_DRAWN = 10
 
 type Hunk = { oldStart: number; oldLines: number; newStart: number; newLines: number; lines: string[] }
 type EditResult = {
@@ -75,8 +79,12 @@ function fit(text: string, width: number): string {
 }
 
 function hunksOf(out: EditResult): Hunk[] {
-  if (!Array.isArray(out.structuredPatch)) return []
-  return out.structuredPatch.filter(
+  return hunkList(out.structuredPatch)
+}
+
+function hunkList(list: unknown): Hunk[] {
+  if (!Array.isArray(list)) return []
+  return list.filter(
     (h): h is Hunk => typeof h === 'object' && h !== null && Array.isArray((h as Hunk).lines),
   )
 }
@@ -151,6 +159,128 @@ function outputText(output: unknown): string {
 
 function isInterrupted(output: unknown): boolean {
   return !!output && typeof output === 'object' && (output as { interrupted?: unknown }).interrupted === true
+}
+
+// exit code 是 0，但 Claude Code 從輸出看出測試或檢查失敗（例如接了管線的 npm test | tail）
+export function hiddenFailure(output: unknown): string {
+  if (!output || typeof output !== 'object') return ''
+  const kind = (output as { hiddenRunFailure?: unknown }).hiddenRunFailure
+  if (kind === 'tests') return '測試失敗'
+  if (kind === 'other') return '檢查失敗'
+  return ''
+}
+
+type Ui = Elements['terminal']
+// 一個檔案的修改：new 新檔案、gone 刪除、edit 修改
+type FileDiff = { path: string; hunks: Hunk[]; kind: 'new' | 'gone' | 'edit' }
+
+function relative(path: string, cwd: string): string {
+  return path.startsWith(`${cwd}/`) ? path.slice(cwd.length + 1) : path
+}
+
+// 指令改到的檔案（Claude Code 放在 Bash 結果的 bashEditDiff）；沒有就是 null
+export function bashDiffs(output: unknown, cwd: string): { files: FileDiff[]; more: number } | null {
+  if (!output || typeof output !== 'object') return null
+  const d = (output as { bashEditDiff?: unknown }).bashEditDiff
+  if (!d || typeof d !== 'object') return null
+  const list = (d as { files?: unknown }).files
+  if (!Array.isArray(list)) return null
+  const files: FileDiff[] = []
+  for (const f of list) {
+    if (!f || typeof f !== 'object' || typeof (f as { filePath?: unknown }).filePath !== 'string') continue
+    const file = f as { filePath: string; hunks?: unknown; created?: unknown; deleted?: unknown }
+    files.push({
+      path: relative(file.filePath, cwd),
+      hunks: hunkList(file.hunks),
+      kind: file.created === true ? 'new' : file.deleted === true ? 'gone' : 'edit',
+    })
+  }
+  if (files.length === 0) return null
+  const more = (d as { moreFiles?: unknown }).moreFiles
+  return { files, more: typeof more === 'number' && more > 0 ? more : 0 }
+}
+
+// 拿掉 bashEditDiff，讓 Claude Code 只畫指令的輸出
+function withoutDiff(output: unknown): unknown {
+  const { bashEditDiff: _diff, ...rest } = output as Record<string, unknown>
+  return rest
+}
+
+// 「+12 −2」「新檔案 · 8 行」「已刪除 · 30 行」
+function statText(f: FileDiff): string {
+  const { add, del } = stats(f.hunks)
+  if (f.kind === 'new') return `新檔案 · ${add} 行`
+  if (f.kind === 'gone') return `已刪除 · ${del} 行`
+  return `+${add} −${del}${f.hunks.length > 1 ? ` · ${f.hunks.length} 處` : ''}`
+}
+
+function statLabel(ui: Ui, f: FileDiff) {
+  const { Text } = ui
+  const { add, del } = stats(f.hunks)
+  if (f.kind === 'new') return <Text color={C.green}>{statText(f)}</Text>
+  if (f.kind === 'gone') return <Text color={C.red}>{statText(f)}</Text>
+  return (
+    <Text>
+      <Text color={C.green}>{`+${add}`}</Text> <Text color={C.red}>{`−${del}`}</Text>
+      <Text color={C.divider}>{f.hunks.length > 1 ? ` · ${f.hunks.length} 處` : ''}</Text>
+    </Text>
+  )
+}
+
+// 一個檔案一張框：上方檔名與增刪行數，下面每一行有行號、淡色底，並標出改了哪幾個字
+function diffBox(ui: Ui, f: FileDiff, columns: number) {
+  const { Box, Text } = ui
+  const inner = Math.max(30, columns - 3 - 2 - 2) // 左縮排 3、框線 2、左右留白 2
+
+  const rows = rowsOf(f.hunks)
+  const shown = rows.slice(0, MAX_LINES)
+  const hidden = rows.slice(MAX_LINES).filter(r => r.kind === 'line').length
+  const digits = String(Math.max(1, ...rows.map(r => (r.kind === 'line' ? r.no : 0)))).length
+
+  const name = fit(f.path, Math.max(10, inner - cells(statText(f)) - 2))
+  const gap = ' '.repeat(Math.max(1, inner - cells(name) - cells(statText(f))))
+
+  return (
+    <Box marginLeft={3} borderStyle="round" borderColor={C.border} flexDirection="column" paddingX={1}>
+      <Text>
+        <Text bold color={C.text}>{name}</Text>
+        {gap}
+        {statLabel(ui, f)}
+      </Text>
+      {shown.map(row => {
+        if (row.kind === 'gap') return <Text color={C.divider}>{fit(`  ${row.text}`, inner)}</Text>
+
+        const gutter = `${String(row.no).padStart(digits)} ${row.sign === ' ' ? ' ' : row.sign === '+' ? '+' : '−'} `
+        const room = inner - cells(gutter)
+        const text = fit(row.text, room)
+        const pad = ' '.repeat(Math.max(0, room - cells(text)))
+        if (row.sign === ' ') {
+          return (
+            <Text>
+              <Text color={C.overlay}>{gutter}</Text>
+              <Text color={C.subtext}>{text}</Text>
+            </Text>
+          )
+        }
+
+        const isAdd = row.sign === '+'
+        const bg = isAdd ? BG.add : BG.del
+        const fg = isAdd ? C.greenText : C.redText
+        const chars = [...text]
+        const [a, b] = row.word && text === row.text ? row.word : [chars.length, chars.length]
+        return (
+          <Text backgroundColor={bg}>
+            <Text color={isAdd ? C.green : C.red}>{gutter}</Text>
+            <Text color={fg}>{chars.slice(0, a).join('')}</Text>
+            <Text color="#ffffff" backgroundColor={isAdd ? BG.addWord : BG.delWord}>{chars.slice(a, b).join('')}</Text>
+            <Text color={fg}>{chars.slice(b).join('')}</Text>
+            {pad}
+          </Text>
+        )
+      })}
+      {hidden > 0 ? <Text color={C.divider}>{`  ⋯ 其餘 ${hidden} 行，完整內容請看檔案`}</Text> : null}
+    </Box>
+  )
 }
 
 type Row =
@@ -233,11 +363,15 @@ export const register: Register = on => {
 
     // 群組裡的指令：有失敗就標紅色 ✗ 和原因，全部成功標綠色 ✓；被中斷的不算
     const shells = e.props.calls.filter(c => c.tool === 'Bash' && !c.isRunning && !c.isInterrupted)
-    const failed = shells.filter(c => c.isErrored)
+    const failed = shells.filter(c => c.isErrored || hiddenFailure(c.output))
     let badge = null
     if (failed.length > 0) {
-      const { code, reason } = failureOf(outputText(failed[0]?.output))
-      const head = failed.length > 1 ? `✗ ${failed.length} 個指令失敗` : `✗ 失敗${code !== null ? ` · exit ${code}` : ''}`
+      const first = failed[0]?.output
+      const hidden = hiddenFailure(first)
+      // exit 0 卻失敗：原因寫測試結果；真的失敗：原因寫錯誤訊息第一行
+      const { code, reason } = hidden ? { code: null, reason: testSummary(outputText(first)) } : failureOf(outputText(first))
+      const head =
+        failed.length > 1 ? `✗ ${failed.length} 個指令失敗` : `✗ ${hidden || '失敗'}${code !== null ? ` · exit ${code}` : ''}`
       badge = (
         <Text>
           <Text color={C.red} bold>{head}</Text>
@@ -275,6 +409,75 @@ export const register: Register = on => {
       <Box marginLeft={2} borderStyle="round" borderColor={C.red} flexDirection="column" paddingX={1}>
         <Text color={C.red} bold>{head}</Text>
         {body}
+      </Box>
+    )
+  })
+
+  // 成功結束的指令：改到的檔案收合成每檔一行摘要（點「展開」畫 diff 框）；
+  // exit 0 卻被看出測試或檢查失敗時加紅框。ctrl+o 時照 Claude Code 原樣畫
+  on('ui.render', { component: 'ToolResult', props: { tool: 'Bash', isErrored: false } }, async ($, e, next) => {
+    if (e.surface !== 'terminal' || e.props.isExpanded) return next(e)
+    const out = e.props.output
+    const diffs = bashDiffs(out, await $.session.cwd())
+    const failure = hiddenFailure(out)
+    if (!diffs && !failure) return next(e)
+
+    const body = diffs ? await next({ ...e, props: { ...e.props, output: withoutDiff(out) } }) : await next(e)
+    const ui = $.ui.resolve(e)
+    const { Box, Text, Button } = ui
+    const isOpen = opened.has(e.requestId)
+    const toggle = () => {
+      flip(e.requestId)
+      $.ui.invalidate('ui.render')
+    }
+
+    let changes = null
+    if (diffs) {
+      const listed = isOpen ? diffs.files.slice(0, MAX_FILES_DRAWN) : diffs.files.slice(0, MAX_FILES_LISTED)
+      const rest = diffs.files.length - listed.length + diffs.more
+      changes = isOpen ? (
+        <Box flexDirection="column">
+          {listed.map(f => diffBox(ui, f, e.viewport?.columns ?? 100))}
+          {rest > 0 ? <Text color={C.divider}>{`     還有 ${rest} 個檔`}</Text> : null}
+          <Box marginLeft={3}>
+            <Button key="toggle" label="收合" onPress={toggle} />
+          </Box>
+        </Box>
+      ) : (
+        <Box flexDirection="column">
+          {listed.map((f, i) => (
+            <Box flexDirection="row">
+              <Text>
+                <Text color={C.overlay}>{'  ⎿  '}</Text>
+                <Text color={C.text}>{`${f.path} `}</Text>
+                {statLabel(ui, f)}
+                {' '}
+              </Text>
+              {i === 0 ? <Button key="toggle" label="展開" onPress={toggle} /> : null}
+            </Box>
+          ))}
+          {rest > 0 ? <Text color={C.divider}>{`     還有 ${rest} 個檔`}</Text> : null}
+        </Box>
+      )
+    }
+
+    if (!failure) {
+      return (
+        <Box flexDirection="column">
+          {body}
+          {changes}
+        </Box>
+      )
+    }
+
+    const tests = testSummary(outputText(out))
+    return (
+      <Box flexDirection="column">
+        <Box marginLeft={2} borderStyle="round" borderColor={C.red} flexDirection="column" paddingX={1}>
+          <Text color={C.red} bold>{['✗ ' + failure, 'exit 0', tests].filter(Boolean).join(' · ')}</Text>
+          {body}
+        </Box>
+        {changes}
       </Box>
     )
   })
@@ -327,66 +530,15 @@ export const register: Register = on => {
 
     // 展開（點「展開」或 ctrl+o）：每個檔案一張框
     const cwd = await $.session.cwd()
-    const path = out.filePath.startsWith(`${cwd}/`) ? out.filePath.slice(cwd.length + 1) : out.filePath
-    const columns = e.viewport?.columns ?? 100
-    const inner = Math.max(30, columns - 3 - 2 - 2) // 左縮排 3、框線 2、左右留白 2
-
-    const rows = rowsOf(hunks)
-    const shown = rows.slice(0, MAX_LINES)
-    const hidden = rows.slice(MAX_LINES).filter(r => r.kind === 'line').length
-    const digits = String(Math.max(1, ...rows.map(r => (r.kind === 'line' ? r.no : 0)))).length
-
-    const statText = isNew ? `新檔案 · ${newLines} 行` : `+${add} −${del}${hunks.length > 1 ? ` · ${hunks.length} 處` : ''}`
-    const name = fit(path, Math.max(10, inner - cells(statText) - 2))
-    const gap = ' '.repeat(Math.max(1, inner - cells(name) - cells(statText)))
-
+    const file: FileDiff = { path: relative(out.filePath, cwd), hunks, kind: isNew ? 'new' : 'edit' }
+    const box = diffBox($.ui.resolve(e), file, e.viewport?.columns ?? 100)
+    if (!isOpen || e.props.isExpanded) return box
     return (
-      <Box marginLeft={3} borderStyle="round" borderColor={C.border} flexDirection="column" paddingX={1}>
-        <Text>
-          <Text bold color={C.text}>{name}</Text>
-          {gap}
-          {isNew ? (
-            <Text color={C.green}>{statText}</Text>
-          ) : (
-            <Text>
-              <Text color={C.green}>{`+${add}`}</Text> <Text color={C.red}>{`−${del}`}</Text>
-              <Text color={C.divider}>{hunks.length > 1 ? ` · ${hunks.length} 處` : ''}</Text>
-            </Text>
-          )}
-        </Text>
-        {shown.map(row => {
-          if (row.kind === 'gap') return <Text color={C.divider}>{fit(`  ${row.text}`, inner)}</Text>
-
-          const gutter = `${String(row.no).padStart(digits)} ${row.sign === ' ' ? ' ' : row.sign === '+' ? '+' : '−'} `
-          const room = inner - cells(gutter)
-          const text = fit(row.text, room)
-          const pad = ' '.repeat(Math.max(0, room - cells(text)))
-          if (row.sign === ' ') {
-            return (
-              <Text>
-                <Text color={C.overlay}>{gutter}</Text>
-                <Text color={C.subtext}>{text}</Text>
-              </Text>
-            )
-          }
-
-          const isAdd = row.sign === '+'
-          const bg = isAdd ? BG.add : BG.del
-          const fg = isAdd ? C.greenText : C.redText
-          const chars = [...text]
-          const [a, b] = row.word && text === row.text ? row.word : [chars.length, chars.length]
-          return (
-            <Text backgroundColor={bg}>
-              <Text color={isAdd ? C.green : C.red}>{gutter}</Text>
-              <Text color={fg}>{chars.slice(0, a).join('')}</Text>
-              <Text color="#ffffff" backgroundColor={isAdd ? BG.addWord : BG.delWord}>{chars.slice(a, b).join('')}</Text>
-              <Text color={fg}>{chars.slice(b).join('')}</Text>
-              {pad}
-            </Text>
-          )
-        })}
-        {hidden > 0 ? <Text color={C.divider}>{`  ⋯ 其餘 ${hidden} 行，完整內容請看檔案`}</Text> : null}
-        {isOpen && !e.props.isExpanded ? <Button key="toggle" label="收合" onPress={toggle} /> : null}
+      <Box flexDirection="column">
+        {box}
+        <Box marginLeft={3}>
+          <Button key="toggle" label="收合" onPress={toggle} />
+        </Box>
       </Box>
     )
   })
