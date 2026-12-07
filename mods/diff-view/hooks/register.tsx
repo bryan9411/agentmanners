@@ -1,7 +1,8 @@
 import type { Register } from 'claude-code'
 
 // 改檔結果（Edit、Write）：平常收合成一行摘要；點「展開」只打開這一個，ctrl+o 則一次全部展開。
-// Claude Code 收成一行的工具群組（Ran 1 shell command、Read 3 files…）也加上「展開」按鈕。
+// Claude Code 收成一行的工具群組（Ran 1 shell command、Read 3 files…）也加上「展開」按鈕，
+// 群組裡有指令時標出成功（✓）或失敗（✗）；單獨一列的失敗指令加上紅框。
 // 只在終端機生效；其他介面、出錯、被擋下待審核時都照 Claude Code 原樣畫。
 // 配色：Catppuccin Mocha
 
@@ -18,6 +19,9 @@ const C = {
   redText: '#f2cdcd',
   greenText: '#d9f2d4',
 }
+
+// 失敗原因最多顯示幾欄
+const MAX_REASON = 60
 
 // 展開時最多畫幾行 diff，超過就註明還有幾行
 const MAX_LINES = 80
@@ -110,6 +114,45 @@ function changedRange(a: string, b: string): { pre: number; sufA: number; sufB: 
   return { pre, sufA: x.length - suf, sufB: y.length - suf }
 }
 
+// 指令輸出裡的測試結果：「48 passed」「2 failed」（jest、vitest、pytest、mocha 的寫法），取最後一次出現的數字
+export function testSummary(text: string): string {
+  const last = (re: RegExp): number | null => {
+    let n: number | null = null
+    for (const m of text.matchAll(re)) n = Number(m[1])
+    return n
+  }
+  const passed = last(/(\d+) (?:passed|passing)\b/gi)
+  const failed = last(/(\d+) (?:failed|failing)\b/gi)
+  const parts: string[] = []
+  if (passed !== null) parts.push(`${passed} 通過`)
+  if (failed !== null && failed > 0) parts.push(`${failed} 失敗`)
+  return parts.join(' · ')
+}
+
+// 失敗指令的錯誤文字：「Exit code 1\n…」；拿出 exit code 和第一行原因
+export function failureOf(text: string): { code: number | null; reason: string } {
+  const code = /Exit code (\d+)/.exec(text)
+  const reason = text
+    .split('\n')
+    .map(l => l.trim())
+    .find(l => l !== '' && !/^Exit code \d+$/.test(l)) ?? ''
+  return { code: code ? Number(code[1]) : null, reason }
+}
+
+// 指令的輸出文字：成功時是 { stdout, stderr }，失敗時是錯誤文字
+function outputText(output: unknown): string {
+  if (typeof output === 'string') return output
+  if (output && typeof output === 'object') {
+    const o = output as { stdout?: unknown; stderr?: unknown }
+    return [o.stdout, o.stderr].filter((t): t is string => typeof t === 'string').join('\n')
+  }
+  return ''
+}
+
+function isInterrupted(output: unknown): boolean {
+  return !!output && typeof output === 'object' && (output as { interrupted?: unknown }).interrupted === true
+}
+
 type Row =
   | { kind: 'gap'; text: string }
   | { kind: 'line'; sign: ' ' | '+' | '-'; no: number; text: string; word?: [number, number] }
@@ -186,12 +229,52 @@ export const register: Register = on => {
     }
 
     const row = await next(e)
+    const { Text } = $.ui.resolve(e)
+
+    // 群組裡的指令：有失敗就標紅色 ✗ 和原因，全部成功標綠色 ✓；被中斷的不算
+    const shells = e.props.calls.filter(c => c.tool === 'Bash' && !c.isRunning && !c.isInterrupted)
+    const failed = shells.filter(c => c.isErrored)
+    let badge = null
+    if (failed.length > 0) {
+      const { code, reason } = failureOf(outputText(failed[0]?.output))
+      const head = failed.length > 1 ? `✗ ${failed.length} 個指令失敗` : `✗ 失敗${code !== null ? ` · exit ${code}` : ''}`
+      badge = (
+        <Text>
+          <Text color={C.red} bold>{head}</Text>
+          {reason ? <Text color={C.redText}>{` · ${fit(reason, MAX_REASON)}`}</Text> : null}
+        </Text>
+      )
+    } else if (shells.length > 0) {
+      const tests = testSummary(outputText(shells[shells.length - 1]?.output))
+      badge = <Text color={C.green}>{tests ? `✓ ${tests}` : '✓'}</Text>
+    }
+
     return (
       <Box flexDirection="row" alignItems="flex-end">
         {row}
+        {badge ? <Box marginLeft={1}>{badge}</Box> : null}
         <Box marginLeft={1}>
           <Button key="toggle" label="展開" onPress={toggle} />
         </Box>
+      </Box>
+    )
+  })
+
+  // 單獨一列的失敗指令：紅框，上方寫 exit code 與測試結果；框裡照 Claude Code 原樣畫錯誤內容
+  on('ui.render', { component: 'ToolResult', props: { tool: 'Bash', isErrored: true } }, async ($, e, next) => {
+    if (e.surface !== 'terminal' || e.props.isExpanded || isInterrupted(e.props.output)) return next(e)
+    const text = outputText(e.props.output)
+    if (/interrupted/i.test(text.slice(0, 200))) return next(e)
+
+    const { code } = failureOf(text)
+    const tests = testSummary(text)
+    const head = ['✗ 指令失敗', code !== null ? `exit ${code}` : '', tests].filter(Boolean).join(' · ')
+    const body = await next(e)
+    const { Box, Text } = $.ui.resolve(e)
+    return (
+      <Box marginLeft={2} borderStyle="round" borderColor={C.red} flexDirection="column" paddingX={1}>
+        <Text color={C.red} bold>{head}</Text>
+        {body}
       </Box>
     )
   })

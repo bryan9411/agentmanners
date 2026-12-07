@@ -125,3 +125,44 @@ test('desktop, errors and staged edits stay as Claude Code draws them', async ($
     await ui.unmount()
   }
 })
+
+test('terminal: a finished command group says ✓ with test counts, or ✗ with exit code and reason', async ($, on) => {
+  stubs(on)
+  const group = (requestId: string, calls: unknown[]) => ({
+    plugin: 'diff-view', component: 'ToolGroup', requestId, surface: 'terminal',
+    props: { calls, isActive: false, isExpanded: false },
+  }) as never
+  const bash = (output: unknown, isErrored = false) => ({
+    tool_use_id: 'b', tool: 'Bash', input: { command: 'npm test' }, isRunning: false, isErrored, isInterrupted: false, output,
+  })
+
+  const ok = await $.ui.mount(group('g1', [bash({ stdout: 'Tests: 48 passed, 48 total', stderr: '', interrupted: false })]))
+  expect(await texts(ok)).toContain('✓ 48 通過')
+  await ok.unmount()
+
+  const bad = await $.ui.mount(group('g2', [bash('Exit code 1\nFAIL src/auth.test.ts > login', true)]))
+  const shown = await texts(bad)
+  expect(shown).toContain('✗ 失敗 · exit 1')
+  expect(shown).toContain('FAIL src/auth.test.ts > login')
+  await bad.unmount()
+
+  // 沒有指令的群組（只讀檔、搜尋）不標
+  const reads = await $.ui.mount(group('g3', [{ tool: 'Read', input: {}, isRunning: false, isErrored: false, isInterrupted: false }]))
+  expect(await texts(reads)).not.toContain('✓')
+  await reads.unmount()
+})
+
+test('terminal: a failed command on its own gets a red frame with exit code and test counts', async ($, on) => {
+  stubs(on)
+  const failed = {
+    plugin: 'diff-view', component: 'ToolResult', surface: 'terminal',
+    props: { tool_use_id: 'b1', tool: 'Bash', output: 'Exit code 1\n2 failed, 46 passed in 1.2s', isErrored: true, isExpanded: false },
+  } as const
+  const ui = await $.ui.mount(failed as never)
+  expect(await texts(ui)).toContain('✗ 指令失敗 · exit 1 · 46 通過 · 2 失敗')
+  await ui.unmount()
+
+  const desktop = await $.ui.mount({ ...failed, surface: 'desktop' } as never)
+  expect(await texts(desktop)).not.toContain('✗')
+  await desktop.unmount()
+})
