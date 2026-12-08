@@ -1,0 +1,156 @@
+import { expect, mock, test } from 'claude-code/testing'
+import { duration, message, parseConfig, questionText } from '../hooks/register'
+
+type TestOn = Parameters<Extract<Parameters<typeof test>[1], (...args: never[]) => unknown>>[1]
+type Sent = { text: string; title?: string }
+
+// 測試這一層代表 Claude Code：時鐘、工作資料夾、工具結果，並記下送出的通知
+function engine(on: TestOn, results: Record<string, unknown> = {}) {
+  const sent: Sent[] = []
+  let now = 0
+  on('clock.now', () => ({ value: now }))
+  on('session.cwd', () => ({ value: '/Users/u/ai-workflow' }))
+  on('turn.start', (_, e) => ({ turnId: (e as { turnId?: string }).turnId ?? 't' }) as never)
+  on('turn.complete', () => ({ text: 'done' }) as never)
+  on('tool.call', (_, e) => {
+    const r = results[String((e as { command?: unknown }).command ?? e.tool)]
+    return (r ?? { result: {} }) as never
+  })
+  on('ui.notify', (_, e) => {
+    sent.push({ text: e.text, title: e.title })
+    return { value: { isSent: true, channel: 'iterm2' } } as never
+  })
+  return { sent, at: (ms: number) => { now = ms } }
+}
+
+const complete = (durationMs: number, extra: Record<string, unknown> = {}) =>
+  ({ answer: '改好了', durationMs, isAborted: false, turnId: 't1', reason: 'answer', ...extra }) as never
+
+test('a turn of 60s or more notifies with what it did; a shorter one does not', async ($, on) => {
+  const eng = engine(on, {
+    Write: { result: { structuredPatch: [{ lines: ['+a', '+b', '-c'] }] } },
+    'npm test': { result: { stdout: 'Tests: 17 passed', stderr: '' } },
+  })
+  await $.turn.start({ text: 'x', turnId: 't1' } as never)
+  await $.tool.call({ tool: 'Write', file_path: '/p/a.ts', content: 'a' } as never)
+  await $.tool.call({ tool: 'Bash', command: 'npm test' } as never)
+  await $.turn.complete(complete(134_000))
+  expect(eng.sent).toEqual([{ title: '✓ ai-workflow 完成 · 2m 14s', text: '改 1 檔 +2 −1 · 跑 1 指令 · 測試 17 通過' }])
+
+  await $.turn.start({ text: 'y', turnId: 't2' } as never)
+  await $.turn.complete(complete(20_000))
+  expect(eng.sent.length).toBe(1)
+})
+
+test('a short turn whose command still fails notifies; one fixed later in the turn does not', async ($, on) => {
+  const results: Record<string, unknown> = {
+    'npm test': { isError: true, result: 'Exit code 1\nTests: 2 failed, 15 passed' },
+  }
+  const eng = engine(on, results)
+  await $.turn.start({ text: 'x', turnId: 't1' } as never)
+  await $.tool.call({ tool: 'Bash', command: 'npm test' } as never)
+  await $.turn.complete(complete(8_000))
+  expect(eng.sent).toEqual([{ title: '✗ ai-workflow 完成，1 個指令失敗 · 8s', text: 'npm test · exit 1 · 15 通過 · 2 失敗' }])
+
+  await $.turn.start({ text: 'y', turnId: 't2' } as never)
+  await $.tool.call({ tool: 'Bash', command: 'npm test' } as never)
+  results['npm test'] = { result: { stdout: 'Tests: 17 passed', stderr: '' } }
+  await $.tool.call({ tool: 'Bash', command: 'npm test' } as never)
+  await $.turn.complete(complete(8_000))
+  expect(eng.sent.length).toBe(1)
+})
+
+test('an interrupted turn and a subagent turn do not notify', async ($, on) => {
+  const eng = engine(on)
+  await $.turn.start({ text: 'x', turnId: 't1' } as never)
+  await $.turn.complete(complete(300_000, { isAborted: true, reason: 'aborted' }))
+  await $.turn.complete(complete(300_000, { agentId: 'a1' }))
+  expect(eng.sent.length).toBe(0)
+})
+
+test('a question after 60s notifies once; one asked right away does not', async ($, on) => {
+  const eng = engine(on)
+  const ask = { tool: 'AskUserQuestion', questions: [{ question: '要用哪個資料庫？' }] }
+  await $.turn.start({ text: 'x', turnId: 't1' } as never)
+  await $.tool.call(ask as never)
+  expect(eng.sent.length).toBe(0)
+
+  eng.at(90_000)
+  await $.tool.call(ask as never)
+  await $.tool.call(ask as never)
+  expect(eng.sent).toEqual([{ title: '❓ ai-workflow 等你回答', text: '要用哪個資料庫？' }])
+})
+
+test('settings, durations and texts', () => {
+  expect(parseConfig(null)).toEqual({ enabled: true, seconds: 60 })
+  expect(parseConfig({ seconds: 90 })).toEqual({ enabled: true, seconds: 90 })
+  expect(parseConfig({ enabled: false })).toEqual({ enabled: false, seconds: 60 })
+  expect(duration(45_000)).toBe('45s')
+  expect(duration(65_000)).toBe('1m 05s')
+  expect(questionText('ExitPlanMode', {})).toBe('規劃好了，等你確認')
+  expect(questionText('Read', {})).toBe(null)
+  expect(message({ ms: 70_000, project: '', files: 0, added: 0, removed: 0, bash: 0, tests: '', failures: [], answer: '查好了，原因是快取', isError: false }))
+    .toEqual({ title: '✓ 完成 · 1m 10s', text: '查好了，原因是快取' })
+})
+
+function session(on: TestOn, surface: string, notifyJson: string | null) {
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.surfaces', () => ({ value: [surface] }) as never)
+  on('env.get', (_, e) => ({ value: (e as { name?: string }).name === 'HOME' ? '/home/u' : undefined }) as never)
+  on('fs.read', (_, e) => {
+    if (notifyJson !== null && (e as { path?: unknown }).path === '/home/u/.config/my-ai-workflow/notify.json') return { value: notifyJson } as never
+    throw new Error('no such file')
+  })
+}
+
+test('desktop: nothing is sent, the app has its own notifications', async ($, on) => {
+  const eng = engine(on)
+  session(on, 'desktop', null)
+  await $.session.start({ cwd: '/p', surface: 'desktop', isInteractive: true })
+  await $.turn.start({ text: 'x', turnId: 't1' } as never)
+  await $.turn.complete(complete(300_000))
+  expect(eng.sent.length).toBe(0)
+})
+
+test('notify.json changes the threshold, or turns notifications off', async ($, on) => {
+  const eng = engine(on)
+  session(on, 'terminal', '{"seconds": 120}')
+  await $.session.start({ cwd: '/p', surface: 'terminal', isInteractive: true })
+  await $.turn.start({ text: 'x', turnId: 't1' } as never)
+  await $.turn.complete(complete(90_000))
+  expect(eng.sent.length).toBe(0)
+  await $.turn.start({ text: 'y', turnId: 't2' } as never)
+  await $.turn.complete(complete(150_000))
+  expect(eng.sent.length).toBe(1)
+})
+
+test('a command Blast Radius holds is notified right away, once', async ($, on) => {
+  const sent: Sent[] = []
+  let held: unknown = null
+  const clock = mock.clock(on, { now: 1_000_000 })
+  on('session.cwd', () => ({ value: '/Users/u/ai-workflow' }))
+  on('turn.start', (_, e) => ({ turnId: (e as { turnId?: string }).turnId ?? 't' }) as never)
+  on('turn.complete', () => ({ text: 'done' }) as never)
+  on('state.get', (_, e) => {
+    const ref = e as { plugin?: string; key?: string }
+    const value = ref.plugin === 'blast-radius' && ref.key === 'held' ? held : undefined
+    return { value: { value, version: 1 } } as never
+  })
+  on('ui.notify', (_, e) => {
+    sent.push({ text: e.text, title: e.title })
+    return { value: { isSent: true, channel: 'iterm2' } } as never
+  })
+
+  await $.turn.start({ text: 'x', turnId: 't1' } as never)
+  clock.advance(3_000)
+  await clock.settle()
+  expect(sent.length).toBe(0)
+
+  held = { id: 'h1', command: 'rm -rf build\nls', summary: 'Deletes files' }
+  clock.advance(1_000)
+  await clock.settle()
+  clock.advance(5_000)
+  await clock.settle()
+  expect(sent).toEqual([{ title: '⚠ ai-workflow 有指令等你確認（Deletes files）', text: '$ rm -rf build' }])
+  await $.turn.complete(complete(10_000))
+})
