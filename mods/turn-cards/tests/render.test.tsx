@@ -1,4 +1,5 @@
 import { expect, test } from 'claude-code/testing'
+import { originLabel } from '../hooks/register'
 
 const prompt = (requestId: string, text: string, isExpanded = false) => ({
   plugin: 'turn-cards',
@@ -225,4 +226,38 @@ test('terminal: the end-of-turn line shows CodeGraph queries and searches codegr
   const ui = await $.ui.mount({ ...END, requestId: 'end-cg', surface: 'terminal' })
   expect(await texts(ui)).toContain('完成 · 21s · CodeGraph 2 次、擋下 1 次搜尋 · ')
   await ui.unmount()
+})
+
+const fromElsewhere = (requestId: string, origin: Record<string, unknown>) => ({
+  plugin: 'turn-cards',
+  component: 'UserMessage',
+  requestId,
+  props: { text: 'Background command "npm test" completed', origin, isExpanded: false },
+}) as const
+
+test('terminal: a message you did not type gets a small label saying where it came from, content untouched', async ($, on) => {
+  stubs(on)
+  const ui = await $.ui.mount({ ...fromElsewhere('o1', { kind: 'task-notification' }), surface: 'terminal' } as never)
+  const shown = await texts(ui)
+  expect(shown).toContain('🔔 背景任務完成')
+  expect(shown).not.toContain(' 你 #')
+  // 內容交給 Claude Code 原樣畫
+  expect(JSON.stringify(await ui.drawn())).toContain('"type":"engine"')
+  await ui.unmount()
+
+  const other = await $.ui.mount({ ...fromElsewhere('o2', { kind: 'sdk' }), surface: 'terminal' } as never)
+  expect(await texts(other)).not.toContain('🔔')
+  await other.unmount()
+
+  const desktop = await $.ui.mount({ ...fromElsewhere('o3', { kind: 'task-notification' }), surface: 'desktop' } as never)
+  expect(await texts(desktop)).not.toContain('背景任務完成')
+  await desktop.unmount()
+})
+
+test('origin labels', () => {
+  expect(originLabel({ kind: 'scheduled-trigger' })).toContain('排程')
+  expect(originLabel({ kind: 'channel', server: 'slack' })).toBe('💬 從 slack 頻道傳來')
+  expect(originLabel({ kind: 'plugin', name: 'turn-notify' })).toBe('🧩 turn-notify 送出')
+  expect(originLabel({ kind: 'composer' })).toBe(null)
+  expect(originLabel({ kind: 'unclassified' })).toBe(null)
 })

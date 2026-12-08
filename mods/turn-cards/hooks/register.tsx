@@ -60,6 +60,23 @@ const TOOLS: Record<string, { label: string; tone: 'green' | 'blue' | 'sky'; arg
   Read: { label: 'Read', tone: 'sky', arg: i => i.file_path },
 }
 
+// 不是你在終端機打的訊息：上面加一行淡色小標說明從哪來；沒列到的來源照原樣
+export function originLabel(origin: { kind: string; name?: unknown; server?: unknown }): string | null {
+  switch (origin.kind) {
+    case 'task-notification': return '🔔 背景任務完成'
+    case 'scheduled-trigger': return '🔁 排程觸發（/loop、排程任務）'
+    case 'peer':
+    case 'peer-send-message': return '💬 其他 Claude 對話或子代理傳來'
+    case 'projects-relay': return '↪ 轉送來的訊息'
+    case 'bridge': return '📱 從遠端（手機）傳來'
+    case 'channel': return `💬 從 ${typeof origin.server === 'string' ? origin.server : '外部'} 頻道傳來`
+    case 'slack-ping': return '💬 從 Slack 傳來'
+    case 'coordinator': return '🧭 協調對話交辦的工作'
+    case 'plugin': return `🧩 ${typeof origin.name === 'string' ? origin.name : '外掛'} 送出`
+    default: return null
+  }
+}
+
 function hhmm(ms: number): string {
   const d = new Date(ms)
   const pad = (n: number) => String(n).padStart(2, '0')
@@ -366,7 +383,20 @@ export const register: Register = on => {
   // 你的問題：紫色圓角卡片，上框線寫「你 #N · 時間」，淡粉色文字
   // 框線自己畫（每列左右各一條），標題才能確實畫進上框線
   on('ui.render', { component: 'UserMessage' }, async ($, e, next) => {
-    if (e.surface !== 'terminal' || e.props.origin.kind !== 'composer') return next(e)
+    if (e.surface !== 'terminal') return next(e)
+    if (e.props.origin.kind !== 'composer') {
+      // 其他來源：內容照 Claude Code 原樣，只在上面加一行小標
+      const label = originLabel(e.props.origin as { kind: string; name?: unknown; server?: unknown })
+      if (!label) return next(e)
+      const body = await next(e)
+      const { Box, Text } = $.ui.resolve(e)
+      return (
+        <Box flexDirection="column" marginTop={1}>
+          <Text color={C.divider}>{label}</Text>
+          {body}
+        </Box>
+      )
+    }
 
     const record = await promptRecord($, st, e.requestId)
     const title = ` 你 #${record.n}${record.t !== null ? ` · ${hhmm(record.t)}` : ''} `
