@@ -78,3 +78,47 @@ test('each reminder counts as a blocked search; a new prompt resets the count', 
   await $.prompt.submit({ text: 'next' } as never).catch(() => undefined)
   expect(blocked).toBe(0)
 })
+
+// 有裝 am-report（記帳資料夾存在）時，擋下一次就在記帳檔記一筆
+function ledgerFs(on: TestOn, exists: (path: string) => boolean) {
+  const files = new Map<string, { text: string; version: number }>()
+  on('env.get', (_, e) => ({ value: (e as { name: string }).name === 'HOME' ? '/home/me' : undefined }) as never)
+  on('clock.now', () => ({ value: new Date(2026, 11, 8, 10).getTime() }))
+  on('session.root', () => ({ value: '/proj' }))
+  on('fs.exists', (_, e) => {
+    const path = (e as { path: string }).path
+    return { value: exists(path) || files.has(path) } as never
+  })
+  on('fs.stat', (_, e) => {
+    const f = files.get((e as { path: string }).path)
+    if (!f) throw new Error('ENOENT')
+    return { value: { kind: 'file', size: f.text.length, mtimeMs: 0, isLink: false, version: f.version } } as never
+  })
+  on('fs.read', (_, e) => ({ value: files.get((e as { path: string }).path)?.text ?? '' }) as never)
+  on('fs.write', (_, e) => {
+    const { path, text } = e as { path: string; text: string }
+    const version = (files.get(path)?.version ?? 0) + 1
+    files.set(path, { text, version })
+    return { value: { isSet: true, version } } as never
+  })
+  return () => {
+    const f = files.get('/home/me/.config/agentmanners/data/stats.json')
+    return f ? (JSON.parse(f.text) as { days: Record<string, unknown> }).days : null
+  }
+}
+
+test('with am-report installed, each reminder is counted in the ledger', async ($, on) => {
+  on('tool.call', () => ({ result: { ran: true } }) as never)
+  on('session.cwd', () => ({ value: '/proj/app' }))
+  const days = ledgerFs(on, p => p === '/proj/.codegraph/codegraph.db' || p === '/home/me/.config/agentmanners/data')
+  expect(await call($, { tool: 'Bash', command: 'rg -n createOrder src' })).toBe('blocked')
+  expect(days()).toEqual({ '2026-12-08': { '/proj': { 'codegraph-guard': { blocked: 1 } } } })
+})
+
+test('without am-report nothing is written', async ($, on) => {
+  on('tool.call', () => ({ result: { ran: true } }) as never)
+  on('session.cwd', () => ({ value: '/proj/app' }))
+  const days = ledgerFs(on, p => p === '/proj/.codegraph/codegraph.db')
+  expect(await call($, { tool: 'Bash', command: 'rg -n createOrder src' })).toBe('blocked')
+  expect(days()).toBe(null)
+})

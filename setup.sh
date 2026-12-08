@@ -16,7 +16,7 @@ REQUIRED_SKILLS="init-project diff-review"
 OPTIONAL_SKILLS="locate quick-fix mvp-spec commit"
 
 # 選用 mod：只支援 Claude Code。每個 mod 的檔案都是 MOD_FILES 這幾個，再加上 mod_files 列的額外檔案
-OPTIONAL_MODS="turn-cards status-bar diff-view code-frame reply-style turn-notify codegraph-guard secret-guard blast-radius"
+OPTIONAL_MODS="turn-cards status-bar diff-view code-frame reply-style turn-notify codegraph-guard secret-guard blast-radius am-report"
 MOD_FILES=".claude-plugin/plugin.json hooks/hooks.json hooks/register.tsx"
 # 有用到 $.state 的 mod，多一支型別檔（plugin.json 的 types 指向它）
 MODS_WITH_TYPES="codegraph-guard diff-view blast-radius secret-guard"
@@ -29,6 +29,11 @@ ALL_MODS="$OPTIONAL_MODS $EXTERNAL_MODS"
 REPLACED_MODS="env-guard@agentmanners:secret-guard secret-guard@claude-code-mods:secret-guard blast-radius@claude-code-mods:blast-radius"
 # 畫面類 mod，多一支共用配色檔（每支內容相同，深色 Mocha／淺色 Latte）
 MODS_WITH_THEME="turn-cards status-bar diff-view code-frame reply-style"
+# 會記帳給 am-report 的 mod，多一支共用記帳檔 hooks/stats.ts（每支內容相同）
+MODS_WITH_STATS="am-report codegraph-guard secret-guard blast-radius"
+# am-report 的記帳資料與存過的報告，跟設定放在同一個資料夾；移除時會問要不要一起刪
+REPORT_DATA_DIR="$CONFIG_DIR/data"
+KEPT_REPORT_DATA=0  # 移除時選擇保留記帳資料：設定資料夾不整個刪掉
 MARKET_NAME="agentmanners"
 MARKET_DIR="$CONFIG_DIR/marketplace"
 
@@ -160,13 +165,13 @@ AgentManners 安裝程式 $VERSION
   --delete          勾選要刪除的 Skill、mod（可全選）；全域規則不動。
                     非互動時用 --skills、--mods 指定，例如 --delete --mods=now-playing
   --doctor          健康檢查：規則、Skills、mod 是否正常（只讀）
-  --config          設定選單：mod 配色、通知門檻、啟用或停用 mod
+  --config          設定選單：mod 配色、通知門檻、報告保留天數、啟用或停用 mod
   --dry-run         只列出將執行的動作，不寫入任何檔案
   --yes             不跳選單，全部取預設值（非互動模式）
   --force           沒偵測到任何 AI 工具時仍繼續安裝
   --tools=a,b       指定工具：claude、antigravity、codex
   --skills=a,b      指定選用 Skills：locate、quick-fix、mvp-spec、commit
-  --mods=a,b        指定選用 mod（只支援 Claude Code）：turn-cards、status-bar、diff-view、code-frame、reply-style、turn-notify、codegraph-guard、secret-guard、blast-radius；
+  --mods=a,b        指定選用 mod（只支援 Claude Code）：turn-cards、status-bar、diff-view、code-frame、reply-style、turn-notify、codegraph-guard、secret-guard、blast-radius、am-report；
                     外部 mod（從 hamzafer/claude-code-mods 安裝）：where-am-i、md-preview、browser-lanes、now-playing
   --ref=<tag|分支>   從指定的 tag 或分支下載（預設 ${VERSION}），例如測試用 --ref=main
   -h, --help        顯示這份說明
@@ -447,6 +452,7 @@ mod_desc() {
     codegraph-guard) echo "有 .codegraph/ 時，先提醒用 codegraph 再搜尋（桌面版也生效）" ;;
     secret-guard) echo "擋讀 .env 與環境變數、遮掉輸出裡的金鑰、commit 前檢查（桌面版也生效）" ;;
     blast-radius) echo "危險的 Bash 指令先攔下，預覽會動到哪些檔案再放行（桌面版也生效）" ;;
+    am-report) echo "/am-report 報表：Token、花費、有沒有跑檢查、守門 mod 擋了什麼" ;;
     where-am-i) echo "[外部] 輸入框上方顯示目標、正在做什麼、下一步（每輪多呼叫一次模型）" ;;
     md-preview) echo "[外部] 旁邊面板預覽 AI 改的 Markdown，前後對照（/md）" ;;
     browser-lanes) echo "[外部] 管理 Playwright 瀏覽器，避免多個 agent 搶同一個" ;;
@@ -1048,9 +1054,11 @@ mod_files() {
   local files="$MOD_FILES"
   case " $MODS_WITH_THEME " in *" $1 "*) files="$files hooks/theme.ts" ;; esac
   case " $MODS_WITH_TYPES " in *" $1 "*) files="$files types/index.d.ts" ;; esac
+  case " $MODS_WITH_STATS " in *" $1 "*) files="$files hooks/stats.ts" ;; esac
   case "$1" in
     secret-guard) files="$files hooks/env.ts hooks/secrets.ts hooks/rules.ts LICENSE" ;;
     blast-radius) files="$files hooks/bands.ts LICENSE" ;;
+    am-report) files="$files hooks/checks.ts hooks/report.ts hooks/transcripts.ts" ;;
   esac
   echo "$files"
 }
@@ -2038,6 +2046,19 @@ remove_mods() {
   fs_remove "$MARKET_DIR"
 }
 
+# am-report 的記帳資料與存過的報告：問要不要一起刪，預設保留（非互動時也保留）
+remove_report_data() {
+  [ -d "$REPORT_DATA_DIR" ] || return 0
+  log_group "am-report 的記帳資料與報告"
+  if ask_yes_no "$REPORT_DATA_DIR" "（會問要不要一起刪除，預設保留）" \
+    "  要一起刪掉 am-report 的記帳資料和存過的報告嗎？（$(pretty_path "$REPORT_DATA_DIR")）[y/N]："; then
+    fs_remove "$REPORT_DATA_DIR"
+  else
+    KEPT_REPORT_DATA=1
+    log_action "[略過]" "$REPORT_DATA_DIR" "（保留；不要了可以自己刪掉這個資料夾）"
+  fi
+}
+
 # 外部 marketplace 上還有沒有不在移除清單裡的 mod（重新查一次清單）
 ext_market_in_use() {
   local list
@@ -2097,10 +2118,15 @@ restore_backups() {
 
 # 沒有保留任何備份時才刪掉整個設定資料夾，否則只刪 manifest
 cleanup_config_dir() {
-  if [ -z "$KEPT_BACKUPS" ]; then
+  local f
+  if [ -z "$KEPT_BACKUPS" ] && [ "$KEPT_REPORT_DATA" != 1 ]; then
     fs_remove "$CONFIG_DIR"
-  else
-    fs_remove "$MANIFEST_FILE"
+    return 0
+  fi
+  fs_remove "$MANIFEST_FILE"
+  # 只為了保留 am-report 的資料才留下資料夾：設定檔一起拿掉
+  if [ -z "$KEPT_BACKUPS" ]; then
+    for f in theme.json notify.json report.json; do fs_remove "$CONFIG_DIR/$f"; done
   fi
 }
 
@@ -2154,6 +2180,11 @@ EOF
     print_paths "$KEPT_BACKUPS" "📦"
   fi
 
+  if [ "$KEPT_REPORT_DATA" = 1 ]; then
+    info ""
+    info "${C_CYAN}am-report 的記帳資料與報告保留在：${C_RESET}$(pretty_path "$REPORT_DATA_DIR")/"
+  fi
+
   info ""
   if [ "$DRY_RUN" = 1 ]; then
     info "${C_YELLOW}如要執行，請拿掉 --dry-run 再跑一次${C_RESET}"
@@ -2198,6 +2229,8 @@ run_uninstall() {
     done
   done
   remove_mods
+  # am-report 的資料在設定資料夾裡：先問要不要保留，再清設定資料夾
+  remove_report_data
   if [ -d "$CONFIG_DIR" ]; then
     log_group "安裝紀錄與備份"
     restore_backups
@@ -2402,6 +2435,7 @@ run_delete() {
   step 2 2 "$title"
   delete_skills
   delete_mods
+  ! has_word "$DEL_MODS" am-report || remove_report_data
 
   gap
   if [ "$DRY_RUN" = 1 ]; then
@@ -2687,6 +2721,24 @@ config_notify() {
   info ""
 }
 
+config_report() {
+  local cur reply
+  cur=$(json_value "$CONFIG_DIR/report.json" keepDays)
+  case "$cur" in "" | *[!0-9]* | 0) cur=90 ;; esac
+  info "  ${C_BOLD}am-report 報告保留天數${C_RESET}（目前：${cur} 天；超過的存檔報告自動刪除，記帳資料不受影響）"
+  while :; do
+    reply=$(ask "  輸入天數（例如 30），直接按 Enter 保留目前，q 取消：" "")
+    case "$reply" in
+      "") NEW_REPORT=""; break ;;
+      q | Q) cancel_install ;;
+      *[!0-9]* | 0) warn "請輸入大於 0 的整數天數" ;;
+      *) NEW_REPORT="{\"keepDays\": $((10#$reply))}"; break ;;
+    esac
+  done
+  [ "$NEW_REPORT" != "{\"keepDays\": $cur}" ] || NEW_REPORT=""
+  info ""
+}
+
 # 已安裝的 mod 用核取方塊開關；結果放在 MOD_TOGGLES（每項 enable:名稱 或 disable:名稱）
 config_mods() {
   local mods=$1 m i=0 was picked
@@ -2727,11 +2779,12 @@ run_config() {
   local mods x changed=0
   NEW_THEME=""
   NEW_NOTIFY=""
+  NEW_REPORT=""
   MOD_TOGGLES=""
   CANCEL_WHAT="設定"
   step 1 2 "選擇設定（直接按 Enter 保留目前的值）"
   [ "$INTERACTIVE" = 1 ] ||
-    die "--config 需要在終端機互動執行；也可以手動編輯 $(pretty_path "$CONFIG_DIR") 裡的 theme.json、notify.json。"
+    die "--config 需要在終端機互動執行；也可以手動編輯 $(pretty_path "$CONFIG_DIR") 裡的 theme.json、notify.json、report.json。"
   [ -f "$MANIFEST_FILE" ] || die "找不到安裝紀錄（$(pretty_path "$MANIFEST_FILE")），請先安裝。"
   resolve_choices "$(rename_mods "$(manifest_field mods)")" "$ALL_MODS" 0
   mods=$CHOICES
@@ -2743,6 +2796,7 @@ run_config() {
 
   ! any_mod_in "$mods" "$MODS_WITH_THEME" || config_theme
   ! has_word "$mods" turn-notify || config_notify
+  ! has_word "$mods" am-report || config_report
   config_mods "$mods"
 
   if [ "$DRY_RUN" = 1 ]; then x="將執行的動作"; else x="寫入設定"; fi
@@ -2753,6 +2807,10 @@ run_config() {
   fi
   if [ -n "$NEW_NOTIFY" ]; then
     printf '%s\n' "$NEW_NOTIFY" | fs_write "$CONFIG_DIR/notify.json"
+    changed=1
+  fi
+  if [ -n "$NEW_REPORT" ]; then
+    printf '%s\n' "$NEW_REPORT" | fs_write "$CONFIG_DIR/report.json"
     changed=1
   fi
   for x in $MOD_TOGGLES; do

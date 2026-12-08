@@ -40,7 +40,7 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 |---|---|---|
 | 全域規則 | 規範 AI 怎麼工作（見[AI 的工作規則](#ai-的工作規則)），每次對話自動生效 | 三種都支援 |
 | Skills（指令） | `/init-project`、`/diff-review` 必裝；`/locate`、`/quick-fix`、`/mvp-spec`、`/commit` 選用。只有你輸入才會執行 | 三種都支援 |
-| mod | 選用。美化終端機畫面、三個守門功能，以及可一併安裝的外部 mod | 只有 Claude Code |
+| mod | 選用。美化終端機畫面、三個守門功能、使用報表，以及可一併安裝的外部 mod | 只有 Claude Code |
 
 安裝時會依序出現三個選單：要裝到哪些工具、選用 Skills、選用 mod。
 
@@ -147,6 +147,12 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 | `secret-guard` | 擋下讀取 `.env` 和印出環境變數；工具輸出裡的金鑰先遮掉才給 AI 看；寫檔、commit、push 帶到金鑰時先問你 |
 | `blast-radius` | 危險的 Bash 指令（刪除、覆寫等）先攔下，列出會動到哪些檔案，你按確認才執行 |
 
+**報表類**：
+
+| mod | 一句話 |
+|---|---|
+| `am-report` | 輸入 `/am-report` 看報表：Token、花費、改了檔案有沒有跑檢查、守門 mod 擋了什麼；在本機計算，不花 Token |
+
 **外部 mod**：不在本專案，勾選後從 [hamzafer/claude-code-mods](https://github.com/hamzafer/claude-code-mods) 安裝，跟著原作者的最新版；`--update` 會一起更新。
 
 | mod | 一句話 |
@@ -202,8 +208,31 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 - 金鑰偵測移植自 hamzafer/claude-code-mods 的 secret-guard（MIT 授權）。舊版的 `env-guard` 跑 `--update` 時會自動換成 `secret-guard`。
 
 **blast-radius**
+
+| 會攔下等你確認 | 不會攔 |
+|---|---|
+| 遞迴刪除（`rm -r`、`rm -rf`）專案或家目錄裡的資料夾，例如 `rm -rf dist`、`rm -rf ~/tmp/x` | 刪單一檔案（`rm a.txt`）、`mv`、`git reset` 等其他指令 |
+| 遞迴刪除時路徑用了變數或指令替換，例如 `rm -rf $DIR/x`、`` rm -rf `mktemp -d` ``（沒辦法預覽會刪到哪） | 遞迴刪除的目標全部在系統暫存資料夾底下、而且路徑寫死，例如 `rm -rf /tmp/build-123`、`cd /tmp/work && rm -rf out`（macOS 的 `/tmp`、`/private/tmp`、`/var/folders`，Linux 的 `/tmp`） |
+| 刪暫存資料夾本身或可能跳出去的寫法：`rm -rf /tmp`、`/tmp/*`、`/tmp/../x`、結尾有斜線的 `/tmp/x/` | heredoc 裡要寫進檔案的文字，例如 `cat > a.md <<'EOF'` 到 `EOF` 之間出現的 `rm -rf` |
+| `git push --force`、`-f` | 一般的 `git push` |
+| 資料庫 migration（`prisma migrate`、`rails db:migrate`、`alembic upgrade` 等） | |
+| 交給 shell 執行的 heredoc 裡有上面這些，例如 `bash <<EOF`、`ssh 主機 <<EOF` | |
+
 - 等你確認的時間預設 60 秒，逾時就取消；指令裡的路徑用到變數時沒辦法預覽，會請你自己檢查。
-- 移植自 hamzafer/claude-code-mods（MIT 授權）。
+- 移植自 hamzafer/claude-code-mods（MIT 授權）；暫存資料夾放行與 heredoc 判斷是本專案加的。
+
+**am-report**
+- 用法：`/am-report`（最近 7 天）、`today`、`yesterday`、`2026-12-05`（某一天）、`30d`、`month`；加 `here` 只看目前這個專案，加 `save` 另存成 Markdown（例如 `/am-report today here save`）；`/am-report clean` 刪掉存過的報告；`/am-report forget <專案>` 刪掉某個專案的統計，`/am-report forget all` 全部清掉重新計算。
+- 內容：對話數與輪數、Token、花費（和前一段期間比較）、改了檔案的對話有幾個跑了 lint／typecheck／test（沒跑的列出標題）、三個守門 mod 各擋了幾次；看全部專案時多一塊「各專案」，依花費列出前 5 個專案；單日報表多列出每個對話與它的專案。
+- 分專案：所有統計都照專案（對話開始時的資料夾）分開記。專案資料夾刪掉後統計還在，名稱旁標「（已刪除）」；搬家或改名會當成新專案，舊的統計留在舊名稱底下，跟其他資料一樣超過一年合併成每月一筆。
+- 刪掉某個專案的統計：`/am-report forget <專案名稱>` 先列出會刪什麼，確定後加 `confirm` 再跑一次才真的刪（例如 `/am-report forget old-site confirm`）。名稱用報表「各專案」裡的名稱，或填完整路徑；同名的專案要填完整路徑。會刪掉記帳資料和用 `here save` 存的報告；Claude Code 的對話紀錄不會動，只是刪除前的對話不再算進報表。之後在這個專案開的新對話照常統計。
+- 全部清掉、重新計算（例如換了新環境）：`/am-report forget all` 先列出會刪什麼，再跑 `/am-report forget all confirm`。會刪掉所有專案的記帳資料和所有存過的報告，現在以前的對話都不再算進報表，從現在開始重新統計。真的有專案叫 `all` 時，刪它請填完整路徑。
+- 有沒有跑檢查：比對專案 `CLAUDE.md`、`CLAUDE.local.md` 的 Commands 區塊列出的指令；沒有這個區塊的專案用關鍵字推測，報表會標「推測」。
+- 花費是 Claude Code 自己算的金額（跟 `/cost` 同一個來源），裝了 am-report 之後每輪結束記一次，之前的對話只有 Token。這是換算成 API 價格的估計，訂閱方案不會另外收費。
+- 報表只顯示給你看，不會送給 AI，也不會呼叫模型。
+- 資料跟 AgentManners 的設定放在一起，在 `~/.config/agentmanners/data/`：記帳檔 `stats.json` 每天、每個專案、每個 mod 一筆次數（不記指令或檔案內容），超過一年合併成每月一筆，一年大約幾十到幾百 KB；存檔的報告在 `reports/`，超過 90 天自動刪除（天數可在 `--config` 改）。
+- Claude Code 的對話紀錄預設約 30 天後清掉；每次產生報表會把每天的總數存進記帳檔，舊的日子仍看得到總數，只是沒有逐筆對話。
+- 沒裝 am-report 時，守門 mod 不會記帳。`--uninstall` 或 `--delete` 移除 am-report 時，會問要不要一起刪掉記帳資料與報告，預設保留。
 
 </details>
 
@@ -213,6 +242,7 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 |---|---|
 | 怎麼展開收合的內容 | 用滑鼠點 `[ 展開 ]` 只打開那一個，再點 `[ 收合 ]` 收回；ctrl+o 一次展開整段對話 |
 | 通知太多、太少，或想關掉 | 跑 `--config` 選單調整門檻秒數或關閉 |
+| 報告想留久一點或短一點 | 跑 `--config` 選單改 am-report 的報告保留天數 |
 | 通知出不來 | 到 macOS 系統設定 → 通知，確認終端機 App（如 iTerm2）允許通知 |
 | 裝了守門 mod，全域規則還要嗎 | 要。Codex、Antigravity 和桌面版一般聊天不會載入 mod，守門 mod 只是規則的保險 |
 | 在哪裡看已安裝的 mod | Claude Code 裡輸入 `/plugin`；本專案的名稱後面帶 `@agentmanners`，外部 mod 帶 `@claude-code-mods` |
@@ -227,7 +257,7 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 # 更新到最新版（沿用上次的選擇）
 curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.sh | bash -s -- --update
 
-# 改 mod 設定：配色、通知門檻、啟用或停用 mod
+# 改 mod 設定：配色、通知門檻、報告保留天數、啟用或停用 mod
 curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.sh | bash -s -- --config
 
 # 健康檢查：規則、Skills、mod、設定檔有沒有問題（只讀，不改任何檔案）

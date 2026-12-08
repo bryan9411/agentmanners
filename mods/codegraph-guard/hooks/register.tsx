@@ -1,6 +1,8 @@
 import { update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
+import { tally } from './stats'
+
 // 專案有 .codegraph/ 時，Claude 這一輪還沒用過 codegraph 就要全專案搜尋程式碼，先擋一次並提醒。
 // 擋過一次後同一輪再搜就放行：找字面字串（錯誤訊息、i18n key、設定值）或 codegraph 查不到時不會卡住。
 // 這是行為上的提醒，終端機與桌面版的 Code 分頁都會生效。
@@ -110,6 +112,8 @@ export const register: Register = on => {
 
     turn.reminded = true
     await update($, BLOCKED, n => (n ?? 0) + 1).catch(() => undefined)
+    // 有裝 am-report 時記一筆，給 /am-report 統計
+    await tally($, 'codegraph-guard', 'blocked')
     return { deny: reminder(root) }
   }).catch(($, e, next) => next(e)) // 判斷出錯時一律放行，不影響正常工作
 }

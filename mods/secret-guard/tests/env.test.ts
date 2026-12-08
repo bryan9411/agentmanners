@@ -55,3 +55,24 @@ test('ordinary commands still run', async ($, on) => {
     expect(`${command} → ${await call($, { tool: 'Bash', command })}`).toBe(`${command} → allowed`)
   }
 })
+
+// 有裝 am-report（記帳資料夾存在）時，擋下讀 .env 就在記帳檔記一筆
+test('with am-report installed, a blocked .env read is counted', async ($, on) => {
+  bottom(on)
+  const files = new Map<string, { text: string; version: number }>()
+  on('env.get', (_, e) => ({ value: (e as { name: string }).name === 'HOME' ? '/home/me' : undefined }) as never)
+  on('session.root', () => ({ value: '/proj' }))
+  on('clock.now', () => ({ value: new Date(2026, 11, 8, 10).getTime() }))
+  on('fs.exists', (_, e) => ({ value: (e as { path: string }).path === '/home/me/.config/agentmanners/data' }) as never)
+  on('fs.stat', () => {
+    throw new Error('ENOENT')
+  })
+  on('fs.write', (_, e) => {
+    const { path, text } = e as { path: string; text: string }
+    files.set(path, { text, version: 1 })
+    return { value: { isSet: true, version: 1 } } as never
+  })
+  expect(await call($, { tool: 'Read', file_path: '/proj/.env' })).toBe('blocked')
+  const f = files.get('/home/me/.config/agentmanners/data/stats.json')!
+  expect(JSON.parse(f.text).days['2026-12-08']).toEqual({ '/proj': { 'secret-guard': { env: 1 } } })
+})

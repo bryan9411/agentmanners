@@ -1,6 +1,6 @@
 import { describe, expect, mock, test } from 'claude-code/testing'
 
-import { classify, resetBandOrder, timeoutFrom } from '../hooks/register'
+import { classify, inTempDir, resetBandOrder, timeoutFrom } from '../hooks/register'
 
 const PANE = { component: 'Pane', requestId: 'blast-radius', props: { title: 'Blast Radius', isFocused: true, bodyColumns: 100, placement: 'dock' } }
 
@@ -93,14 +93,15 @@ describe('blast-radius', () => {
     on('tool.call', () => ({ result: {}, text: 'ok' }) as any)
     on('process.run', async (_$: any, e: any) => {
       if (e.argv[0] === 'sleep') await new Promise(done => (globalThis as any).setTimeout(done, 5))
-      const stdout = e.argv[0] === 'bash' ? 'S 4\nF /tmp/deep/demo/build/chunk-1.js' : ''
+      const stdout = e.argv[0] === 'bash' ? 'S 4\nF /work/deep/demo/build/chunk-1.js' : ''
       return { value: { exitCode: 0, stdout, stderr: '' } } as any
     })
     on('ui.open', () => ({ value: { isPlaced: true } }) as any)
     on('ui.close', () => ({ value: undefined }) as any)
     on('session.surfaces', () => ({ value: ['terminal'] }) as any)
     mock.clock(on)
-    const call = $.tool.call({ tool: 'Bash', command: 'rm -rf /tmp/deep/demo/build' } as any)
+    // 不在暫存資料夾（暫存資料夾裡的刪除會直接放行）
+    const call = $.tool.call({ tool: 'Bash', command: 'rm -rf /work/deep/demo/build' } as any)
     const ui = await heldPane($)
     expect(await ui.find({ type: 'Text', text: /^  build\/chunk-1\.js$/ })).toBeDefined()
     await ui.press({ key: 'cancel' })
@@ -307,4 +308,95 @@ describe('blast-radius', () => {
     expect(ran).toEqual(['git push --force'])
     await next.unmount()
   })
+})
+
+// 有裝 am-report（記帳資料夾存在）時，每次攔下都記一筆：攔下幾次、你放行或取消
+function ledgerFs(on: any) {
+  on('session.root', () => ({ value: '/work' }))
+  const files = new Map<string, { text: string; version: number }>()
+  on('fs.exists', (_$: any, e: any) => ({ value: e.path === '/home/me/.config/agentmanners/data' || files.has(e.path) }))
+  on('fs.stat', (_$: any, e: any) => {
+    const f = files.get(e.path)
+    if (!f) throw new Error('ENOENT')
+    return { value: { kind: 'file', size: f.text.length, mtimeMs: 0, isLink: false, version: f.version } }
+  })
+  on('fs.read', (_$: any, e: any) => ({ value: files.get(e.path)?.text ?? '' }))
+  on('fs.write', (_$: any, e: any) => {
+    const version = (files.get(e.path)?.version ?? 0) + 1
+    files.set(e.path, { text: e.text, version })
+    return { value: { isSet: true, version } }
+  })
+  return () => {
+    const f = files.get('/home/me/.config/agentmanners/data/stats.json')
+    const days = f ? (JSON.parse(f.text).days as Record<string, any>) : {}
+    return Object.values(days)[0]?.['/work']?.['blast-radius']
+  }
+}
+
+test('with am-report installed, each hold and its answer are counted', async ($, on) => {
+  const ran: string[] = []
+  engine(on, ran)
+  const counts = ledgerFs(on)
+  const first = $.tool.call({ tool: 'Bash', command: 'rm -rf build' } as any)
+  const ui = await heldPane($)
+  await ui.press({ key: 'cancel' })
+  await first
+  await ui.unmount()
+  const second = $.tool.call({ tool: 'Bash', command: 'rm -rf dist' } as any)
+  const again = await heldPane($)
+  await again.press({ key: 'proceed' })
+  await second
+  await again.unmount()
+  expect(counts()).toEqual({ held: 2, cancel: 1, proceed: 1 })
+})
+
+// 暫存資料夾放行：目標全部確定在系統暫存資料夾底下、路徑寫死時不攔；其他照舊攔
+test('deleting inside the system temp folders goes through; anything unsure is still held', () => {
+  for (const command of [
+    'rm -rf /tmp/build-123',
+    'rm -rf /private/tmp/claude-501/scratch/home',
+    'rm -rf /var/folders/xy/abc/T/npm-cache',
+    'rm -r /tmp/a /private/tmp/b',
+    'cd /tmp/work && rm -rf out',
+    'rm -rf "/tmp/with space"',
+  ]) {
+    expect(`${command} → ${classify(command)?.risk ?? 'runs'}`).toBe(`${command} → runs`)
+  }
+  for (const command of [
+    'rm -rf $SP/home', // 變數：不知道會刪到哪
+    'rm -rf $TMPDIR/x',
+    'rm -rf `mktemp -d`',
+    'rm -rf ~/tmp/x', // 家目錄底下，不是系統暫存
+    'rm -rf /tmp', // 暫存資料夾本身
+    'rm -rf /tmp/', // 結尾斜線
+    'rm -rf /tmp/*',
+    'rm -rf /tmp/../Users/me', // .. 跳出去
+    'rm -rf /tmp/link/', // 結尾斜線可能跟著連結刪到別處
+    'rm -rf /tmp/x /Users/me/proj', // 只要有一個不在暫存資料夾
+    'rm -rf build', // 專案裡的資料夾
+    'cd web && rm -rf dist',
+    'cd $DIR && rm -rf out',
+    'rm -rf /tmpfoo/x',
+  ]) {
+    expect(`${command} → ${classify(command)?.risk ?? 'runs'}`).toBe(`${command} → delete`)
+  }
+  expect(inTempDir('/tmp/./x', undefined)).toBe(true)
+  expect(inTempDir('/tmp/.', undefined)).toBe(false)
+})
+
+// heredoc 裡要寫進檔案的文字不是指令；交給 shell 執行的 heredoc 照樣檢查
+test('text in a heredoc for cat or python is not checked; a heredoc fed to a shell is', () => {
+  const write = ["cat > notes.md <<'EOF'", 'how to clean: rm -rf build', 'EOF', 'echo done'].join('\n')
+  expect(classify(write)).toBeNull()
+  const script = ['python3 - <<EOF', "print('rm -rf dist')", 'EOF'].join('\n')
+  expect(classify(script)).toBeNull()
+  const indented = ['cat <<-END > a.txt', '\trm -rf build', '\tEND'].join('\n')
+  expect(classify(indented)).toBeNull()
+  // heredoc 結束後的指令照樣檢查
+  expect(classify(["cat > a <<'EOF'", 'x', 'EOF', 'rm -rf build'].join('\n'))?.risk).toBe('delete')
+  // 交給 shell 的 heredoc 會被執行
+  expect(classify(['bash <<EOF', 'rm -rf build', 'EOF'].join('\n'))?.risk).toBe('delete')
+  expect(classify(['ssh server <<EOF', 'rm -rf /srv/app', 'EOF'].join('\n'))?.risk).toBe('delete')
+  // <<< 不是 heredoc
+  expect(classify('rm -rf build <<< y')?.risk).toBe('delete')
 })

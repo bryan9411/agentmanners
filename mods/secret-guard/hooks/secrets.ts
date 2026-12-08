@@ -13,6 +13,7 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import { ENV_CHECK_FAILED, envDeny } from './env'
 import { addedLines, builtin, describe, type Finding, mapStrings, MARKER, redact, unique } from './rules'
+import { tally } from './stats'
 
 // `git`, then any global options (`-c k=v`, `-C dir`, `--no-pager`), then the subcommand.
 // The three option forms can't match the same text, so a long run of them can't backtrack.
@@ -37,6 +38,11 @@ const stats: Stats = { hidden: new Map(), held: 0, blocked: 0 }
 // undefined: not looked for yet; null: not installed (looked for again after 5 minutes).
 let gitleaks: string | null | undefined
 let gitleaksCheckedAt = 0
+
+// 擋下、遮掉、詢問時，有裝 am-report 就記一筆次數（不記內容），給 /am-report 統計
+async function count($: EngineInterface, key: string, n = 1) {
+  await tally($, 'secret-guard', key, n)
+}
 
 export const registerSecrets: Register = (on, options) => {
   const redactOutput = options.redactOutput !== false
@@ -87,25 +93,31 @@ export const registerSecrets: Register = (on, options) => {
       if (diff === null) {
         // git couldn't say what goes in (not a repo, a timeout): ask rather than wave it through.
         stats.held++
+        await count($, 'asked')
         if (await allow($, `Couldn't read what this ${step} adds (git gave no answer in ${short(cwd)}), so it wasn't checked for keys.`)) continue
         stats.blocked++
+        await count($, 'blocked')
         return { deny: `secret-guard: the user blocked this ${step}: secret-guard couldn't read what it adds, so it wasn't checked for keys.` }
       }
       const found = await findInDiff($, diff, useGitleaks)
       if (found.length === 0 && diff.endsWith(TRUNCATED)) {
         // Over 4 MiB of changes: the rest wasn't read, so say so instead of passing it as clean.
         stats.held++
+        await count($, 'asked')
         if (await allow($, `This ${step} is too big to check whole: secret-guard read part of it and found no keys there.`)) continue
         stats.blocked++
+        await count($, 'blocked')
         return { deny: `secret-guard: the user blocked this ${step}: it was too big for secret-guard to check whole.` }
       }
       if (found.length === 0) continue
       const what = `${describe(found.map(f => f.finding))} in ${[...new Set(found.map(f => f.file))].slice(0, 3).join(', ')}`
       stats.held++
+      await count($, 'asked')
       // A cut diff with a key in its start: one ask says both, so Allow once can't skip the cut.
       const cut = diff.endsWith(TRUNCATED) ? ` It's also too big to check whole: secret-guard read only part of it.` : ''
       if (await allow($, `This ${step} adds what looks like ${what}.${cut}`)) continue
       stats.blocked++
+      await count($, 'blocked')
       return {
         deny: `secret-guard: the user blocked this ${step}: it adds what looks like ${what}. Take the secret out of the code (read it from an environment variable or a git-ignored file), ${step === 'push' ? 'rewrite the commit that added it, ' : 'unstage it, '}then try again. If the key was real, tell the user to rotate it.`,
       }
@@ -122,7 +134,10 @@ export const registerSecrets: Register = (on, options) => {
     } catch {
       envDenied = ENV_CHECK_FAILED
     }
-    if (envDenied) return { deny: envDenied }
+    if (envDenied) {
+      await count($, 'env')
+      return { deny: envDenied }
+    }
     const r = await next(e)
     if (!redactOutput || SKIP.has(e.tool) || r.deny !== undefined || typeof r.text !== 'string') return r
     // The tool's own record is scanned, string by string: the text the model reads is mapped
@@ -141,6 +156,7 @@ export const registerSecrets: Register = (on, options) => {
     if (found.length === 0 && left.length === 0) return r
     const all = [...found, ...left]
     for (const f of all) stats.hidden.set(f.kind, (stats.hidden.get(f.kind) ?? 0) + 1)
+    await count($, 'masked', all.length)
     $.ui.toast(`secret-guard: hid ${describe(all)} from Claude (${e.tool} output)`)
     // Context entries other hooks attached can't be rewritten or dropped, only withheld with the
     // result: so a secret there, an error, or one only the mapped text shows withholds it all.
@@ -214,8 +230,10 @@ async function checkWrite($: EngineInterface, path: string, text: string, useGit
     return undefined
   }
   stats.held++
+  await count($, 'asked')
   if (await allow($, `This write to ${short(path)} adds what looks like ${what}, in a file git would commit.`)) return undefined
   stats.blocked++
+  await count($, 'blocked')
   return `secret-guard: the user blocked writing ${what} to ${path}. Don't put secrets in files git commits: read it from an environment variable, or put it in a git-ignored file such as .env.`
 }
 

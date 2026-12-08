@@ -1,10 +1,13 @@
 // 移植自 hamzafer/claude-code-mods 的 blast-radius 0.2.6（MIT 授權，見 ../LICENSE）。
+// AgentManners 的改動：遞迴刪除的目標全部在系統暫存資料夾底下、而且路徑寫死時直接放行（見 inTempDir）；
+// heredoc 裡要寫進檔案的文字不當成指令檢查（見 stripHeredocs）。
 // Blast Radius: holds risky Bash commands and shows what they would change.
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { HeldCommand } from '../types'
 import { bandsFile, orderRows, parseOrder, stackBands } from './bands'
+import { tallyAll } from './stats'
 
 const PANE = 'blast-radius'
 const MAX_LISTED = 200
@@ -89,6 +92,9 @@ export const register: Register = (on, options) => {
       decisions.delete(one.id)
       await update($, held, () => null)
       await $.ui.close({ id: PANE })
+      // 有裝 am-report 時記一筆（攔下、放行／取消／逾時），給 /am-report 統計
+      const outcome = decision === 'proceed' ? 'proceed' : isTimedOut ? 'timeout' : 'cancel'
+      await tallyAll($, 'blast-radius', { held: 1, [outcome]: 1 })
 
       if (decision === 'proceed') return next(e) // runs as written
       if (isTimedOut) {
@@ -190,7 +196,7 @@ export function timeoutFrom(value: unknown): number {
 // Which risky kind a command is, if any, looking at each part of a compound command.
 export function classify(command: string): Risk | null {
   let cwd: string | undefined
-  for (const part of command.split(/&&|\|\||;|\n/)) {
+  for (const part of stripHeredocs(command).split(/&&|\|\||;|\n/)) {
     const words = split(part.trim())
     if (words[0] === 'cd' && words[1]) cwd = words[1]
     const at = words.findIndex(w => w === 'rm')
@@ -199,7 +205,10 @@ export function classify(command: string): Risk | null {
       const flags = args.filter(a => a.startsWith('-'))
       const isRecursive = flags.some(f => f === '--recursive' || (/^-[a-zA-Z]+$/.test(f) && /[rR]/.test(f)))
       // Quotes are gone after split: remember they were there, so '~' or '$HOME' are not expanded as if bare.
-      if (isRecursive) return { risk: 'delete', cwd, targets: args.filter(a => !a.startsWith('-')), ...(/['"\\]/.test(command) ? { hasQuotes: true } : {}) }
+      const targets = args.filter(a => !a.startsWith('-'))
+      // 只刪系統暫存資料夾裡的東西：不用攔，看下一段
+      if (isRecursive && targets.length > 0 && targets.every(t => inTempDir(t, cwd))) continue
+      if (isRecursive) return { risk: 'delete', cwd, targets, ...(/['"\\]/.test(command) ? { hasQuotes: true } : {}) }
     }
     if (words[0] === 'git' && words.includes('push') && words.some(w => w === '-f' || w.startsWith('--force') || /^\+/.test(w))) {
       return { risk: 'force-push', cwd }
@@ -207,6 +216,48 @@ export function classify(command: string): Risk | null {
     if (MIGRATION.test(part)) return { risk: 'migration', cwd }
   }
   return null
+}
+
+// 接收 heredoc 後會把內容當指令執行的程式：這些的 heredoc 內容照樣檢查
+const RUNS_INPUT = /(^|[\s(])(sudo\s+)?(bash|sh|zsh|dash|ksh|fish|ssh|eval|xargs|source|\.)(\s|$)/
+
+// heredoc（<<EOF 到 EOF 之間）是交給 cat、python 這類程式的文字，不是要執行的指令：檢查前先拿掉。
+// 交給 shell（bash、sh、ssh…）的 heredoc 會被執行，照樣保留檢查。<<< 不是 heredoc，不處理。
+export function stripHeredocs(command: string): string {
+  const lines = command.split('\n')
+  const out: string[] = []
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!
+    out.push(line)
+    const docs: { end: string; tabs: boolean; keep: boolean }[] = []
+    for (const m of line.matchAll(/(?<!<)<<(-?)[ \t]*(['"]?)([A-Za-z_][\w.-]*)\2/g)) {
+      const receiver = line.slice(0, m.index).split(/&&|\|\||;|\|/).pop() ?? ''
+      docs.push({ end: m[3]!, tabs: m[1] === '-', keep: RUNS_INPUT.test(receiver) })
+    }
+    for (const d of docs) {
+      for (i++; i < lines.length; i++) {
+        const l = lines[i]!
+        if ((d.tabs ? l.replace(/^\t+/, '') : l) === d.end) break
+        if (d.keep) out.push(l)
+      }
+    }
+  }
+  return out.join('\n')
+}
+
+// 系統暫存資料夾：macOS 的 /tmp（就是 /private/tmp）與 /var/folders（$TMPDIR 所在），Linux 的 /tmp
+const TEMP_ROOTS = ['/tmp/', '/private/tmp/', '/var/folders/', '/private/var/folders/']
+
+// 這個刪除目標是否確定在暫存資料夾「底下」（不是暫存資料夾本身）。
+// 只認寫死的路徑：用了變數（$）、指令替換（`）、~、反斜線、..、結尾斜線（可能跟著連結刪到別處）都不算。
+// 相對路徑要看前面 cd 到的資料夾，那個資料夾也要寫死、在暫存資料夾裡。
+export function inTempDir(target: string, cwd: string | undefined): boolean {
+  const literal = (p: string) => p !== '' && !/[$`~\\]/.test(p) && !p.split('/').includes('..')
+  if (!literal(target) || target.endsWith('/')) return false
+  const full = target.startsWith('/') ? target : cwd && cwd.startsWith('/') && literal(cwd) ? `${cwd.replace(/\/+$/, '')}/${target}` : ''
+  if (!full) return false
+  const path = full.replace(/\/{2,}/g, '/').replace(/\/\.(?=\/|$)/g, '')
+  return TEMP_ROOTS.some(root => path.startsWith(root) && path.length > root.length && path.slice(root.length) !== '*')
 }
 
 // What the command would touch, from the tools' own commands.

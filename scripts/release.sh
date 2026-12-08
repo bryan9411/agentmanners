@@ -200,6 +200,14 @@ for f in mods/*/hooks/theme.ts; do
 done
 ok "共用配色檔 theme.ts 每份都相同"
 
+# 會記帳的 mod 共用記帳檔，正本是 am-report 的，改一份就要全部一起改
+for f in mods/*/hooks/stats.ts; do
+  if ! cmp -s "$f" mods/am-report/hooks/stats.ts; then
+    die "$f 和 mods/am-report/hooks/stats.ts 不一樣，共用記帳檔要每份都相同。"
+  fi
+done
+ok "共用記帳檔 stats.ts 每份都相同"
+
 if command -v claude >/dev/null 2>&1; then
   for dir in mods/*/; do
     name=$(basename "$dir")
