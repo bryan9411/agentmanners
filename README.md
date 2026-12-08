@@ -130,13 +130,14 @@ AI 寫完會自己跑 lint、typecheck 和相關測試，全部通過才算完�
 | 我已經有自己的狀態列 | `settings.json` 已經設定 `statusLine` 時，`status-bar` 不會蓋掉它 |
 | 在哪裡看已安裝的 mod | Claude Code 裡輸入 `/plugin`，名稱後面帶 `@my-ai-workflow` |
 | 檔案放在哪裡 | `~/.config/my-ai-workflow/marketplace/`，不要手動刪除，要移除請用下面的移除指令 |
-| Claude Code 改版後失效怎麼辦 | mod 用的功能還在早期階段；失效時畫面會回到原本的樣子，不影響使用 |
+| Claude Code 改版後失效怎麼辦 | mod 用的功能還在早期階段；失效時畫面會回到原本的樣子，不影響使用。跑 `--doctor` 可以查出是哪個 mod 不相容，以及規則區塊、Skills、`theme.json`、`notify.json` 有沒有問題 |
 
 ## 更新與移除
 
 | 要做什麼 | 指令 |
 |---|---|
 | 更新 | `curl -fsSL https://raw.githubusercontent.com/bryan9411/ai-workflow/main/setup.sh \| bash -s -- --update` |
+| 健康檢查（只讀，不改任何檔案） | `curl -fsSL https://raw.githubusercontent.com/bryan9411/ai-workflow/main/setup.sh \| bash -s -- --doctor` |
 | 新增選用 Skill 或 mod | 再跑一次一般安裝，在選單勾選；已裝的不會重複安裝 |
 | 移除 | `curl -fsSL https://raw.githubusercontent.com/bryan9411/ai-workflow/main/setup.sh \| bash -s -- --uninstall` |
 

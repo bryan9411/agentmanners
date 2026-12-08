@@ -26,7 +26,7 @@ MARKET_NAME="my-ai-workflow"
 MARKET_DIR="$CONFIG_DIR/marketplace"
 
 # 參數解析結果（之後的 Commit 會用到）
-MODE="install"        # install | update | uninstall
+MODE="install"        # install | update | uninstall | doctor
 DRY_RUN=0
 ASSUME_YES=0
 FORCE=0
@@ -149,6 +149,7 @@ my-ai-workflow 安裝程式 $VERSION
 選項：
   --update          沿用上次的選擇，更新到這個版本
   --uninstall       移除本工作流安裝的規則區塊與 Skills
+  --doctor          健康檢查：規則、Skills、mod 是否正常（只讀）
   --dry-run         只列出將執行的動作，不寫入任何檔案
   --yes             不跳選單，全部取預設值（非互動模式）
   --force           沒偵測到任何 AI 工具時仍繼續安裝
@@ -2019,6 +2020,173 @@ run_uninstall() {
 }
 
 # ---------------------------------------------------------------------------
+# 健康檢查（--doctor）：只讀，不寫任何檔案
+# ---------------------------------------------------------------------------
+
+DOC_FAIL=0
+DOC_WARN=0
+
+doc_ok() { info "  ${C_GREEN}✔${C_RESET} $*"; }
+doc_warn() {
+  info "  ${C_YELLOW}⚠${C_RESET} $*"
+  DOC_WARN=$((DOC_WARN + 1))
+}
+doc_fail() {
+  info "  ${C_RED}✗${C_RESET} $*"
+  DOC_FAIL=$((DOC_FAIL + 1))
+}
+doc_hint() { info "    ${C_DIM}$*${C_RESET}"; }
+
+# plugin_enabled <id>：claude plugin list --json 裡這個 plugin 的 enabled 值（true／false；找不到印空字串）
+plugin_enabled() {
+  printf '%s\n' "$CLAUDE_PLUGINS" | awk -v id="\"$1\"" '
+    index($0, "\"id\"") > 0 { hit = index($0, id) > 0; next }
+    hit && index($0, "\"enabled\"") > 0 { v = $0; sub(/.*"enabled"[ \t]*:[ \t]*/, "", v); sub(/[ \t,].*/, "", v); print v; exit }'
+}
+
+# json_shape_ok <檔案>：粗檢是否為單一 JSON 物件（第一個非空字元是 {、最後一個是 }）
+json_shape_ok() {
+  tr -d ' \t\r\n' <"$1" | grep -q '^{.*}$'
+}
+
+doctor_rules() {
+  local t file state
+  for t in $1; do
+    file=$(tool_rule_file "$t")
+    state=$(marker_state "$file")
+    case "$state" in
+      replace) doc_ok "$(tool_label "$t") 規則區塊完整：$(pretty_path "$file")" ;;
+      new) doc_fail "$(tool_label "$t") 找不到規則檔：$(pretty_path "$file")" && doc_hint "重新安裝：bash setup.sh --update" ;;
+      append) doc_fail "$(tool_label "$t") 規則檔沒有 WORKFLOW 區塊：$(pretty_path "$file")" && doc_hint "重新安裝：bash setup.sh --update" ;;
+      corrupt) doc_fail "$(tool_label "$t") WORKFLOW 標記損毀：$(pretty_path "$file")" && doc_hint "$MARK_START 與 $MARK_END 必須各只有一行、各自獨佔一行且 START 在前" ;;
+      *) doc_fail "$(tool_label "$t") 規則檔無法讀取：$(pretty_path "$file")" ;;
+    esac
+  done
+}
+
+doctor_skills() {
+  local t s dir missing
+  for t in $1; do
+    missing=""
+    for s in $2; do
+      dir="$(tool_skills_dir "$t")/$s"
+      [ "$(skill_state "$dir")" = ours ] || missing="${missing:+$missing }$s"
+    done
+    if [ -z "$missing" ]; then
+      doc_ok "$(tool_label "$t") Skills 都在（$(printf '%s' "$2" | wc -w | tr -d ' ') 個）"
+    else
+      doc_warn "$(tool_label "$t") 少了 Skill：$missing"
+      doc_hint "你自己刪的可以不理；要補回來：bash setup.sh --update"
+    fi
+  done
+}
+
+doctor_mods() {
+  local mods=$1 m state out
+  [ -n "$mods" ] || return 0
+  if ! has_cmd claude; then
+    doc_warn "找不到 claude 指令，略過 mod 檢查"
+    return 0
+  fi
+  doc_ok "Claude Code $(claude --version 2>/dev/null </dev/null | awk '{ print $1; exit }')"
+  load_claude_lists
+  for m in $mods; do
+    state=""
+    [ "$CLAUDE_PLUGINS" = "?" ] || state=$(plugin_enabled "$m@$MARKET_NAME")
+    if [ "$CLAUDE_PLUGINS" != "?" ] && [ -z "$state" ]; then
+      doc_warn "$m 沒有安裝在 Claude Code"
+      doc_hint "你自己移除的可以不理；要裝回來：再跑一次一般安裝並勾選"
+      continue
+    fi
+    if [ ! -d "$MARKET_DIR/mods/$m" ]; then
+      doc_fail "$m 的檔案不見了：$(pretty_path "$MARKET_DIR/mods/$m")"
+      doc_hint "重新安裝：bash setup.sh --update"
+      continue
+    fi
+    if ! out=$(claude plugin validate "$MARKET_DIR/mods/$m" 2>&1 </dev/null); then
+      doc_fail "$m 跟目前的 Claude Code 不相容"
+      # 只取「Found N error」區段裡的 ❯ 行（前 2 行；上架目錄的檢查不算），路徑縮成 ~，太長截斷
+      printf '%s\n' "$out" | awk '/Found [0-9]+ error/ { on = 1; next } on && /^(Validating|Plugin directory|[⚠✘✔])/ { on = 0 } on && /❯/ { sub(/^[ \t]*❯[ \t]*/, ""); print; if (++n == 2) exit }' |
+        while IFS= read -r line; do
+          line=${line//$HOME/\~}
+          [ "${#line}" -le 160 ] || line="${line:0:157}..."
+          doc_hint "$line"
+        done
+      doc_hint "先試更新：bash setup.sh --update；還是不行請回報 issue"
+      continue
+    fi
+    if [ "$state" = false ]; then
+      doc_warn "$m 已停用（檔案正常）"
+    else
+      doc_ok "$m 正常"
+    fi
+  done
+}
+
+doctor_configs() {
+  local f="$CONFIG_DIR/theme.json"
+  if [ -f "$f" ]; then
+    if json_shape_ok "$f" && grep -Eq '"theme"[[:space:]]*:[[:space:]]*"(auto|mocha|latte)"' "$f"; then
+      doc_ok "theme.json 格式正確"
+    else
+      doc_fail "theme.json 格式不對：$(pretty_path "$f")"
+      doc_hint '應該寫成 {"theme": "auto"}（或 "mocha"、"latte"）；寫錯時 mod 會改用預設值'
+    fi
+  fi
+  f="$CONFIG_DIR/notify.json"
+  if [ -f "$f" ]; then
+    if json_shape_ok "$f" &&
+      ! grep -Eq '"seconds"[[:space:]]*:[[:space:]]*[^0-9[:space:]]' "$f" &&
+      ! grep -Eq '"enabled"[[:space:]]*:[[:space:]]*[^tf[:space:]]' "$f"; then
+      doc_ok "notify.json 格式正確"
+    else
+      doc_fail "notify.json 格式不對：$(pretty_path "$f")"
+      doc_hint '應該寫成 {"seconds": 60} 或 {"enabled": false}；寫錯時通知會改用預設值'
+    fi
+  fi
+}
+
+run_doctor() {
+  local tools skills mods ver
+  step 1 1 "健康檢查（只讀，不會修改任何檔案）"
+  if [ ! -f "$MANIFEST_FILE" ]; then
+    doc_fail "找不到安裝紀錄：$(pretty_path "$MANIFEST_FILE")"
+    doc_hint "還沒安裝，或已經移除；安裝請拿掉 --doctor 再跑一次"
+  else
+    ver=$(manifest_field version)
+    if [ "$ver" = "$VERSION" ]; then
+      doc_ok "已安裝版本 ${ver}"
+    else
+      doc_warn "已安裝版本 ${ver:-（未知）}，最新是 ${VERSION}"
+      doc_hint "更新：bash setup.sh --update"
+    fi
+    resolve_choices "$(manifest_field tools)" "$ALL_TOOLS" 0
+    tools=$CHOICES
+    resolve_choices "$(manifest_field skills)" "$REQUIRED_SKILLS $OPTIONAL_SKILLS" 0
+    skills=$CHOICES
+    resolve_choices "$(manifest_field mods)" "$OPTIONAL_MODS" 0
+    mods=$CHOICES
+    doctor_rules "$tools"
+    doctor_skills "$tools" "$skills"
+    doctor_mods "$mods"
+  fi
+  doctor_configs
+
+  gap
+  if [ "$DOC_FAIL" -gt 0 ]; then
+    local more=""
+    [ "$DOC_WARN" = 0 ] || more="、$DOC_WARN 個提醒"
+    info "${C_RED}${C_BOLD}有 $DOC_FAIL 個問題${C_RESET}${more}，照上面的提示處理後再跑一次 --doctor。"
+    return 1
+  fi
+  if [ "$DOC_WARN" -gt 0 ]; then
+    info "${C_GREEN}${C_BOLD}沒有問題${C_RESET}，有 $DOC_WARN 個提醒。"
+  else
+    info "${C_GREEN}${C_BOLD}一切正常 ✔${C_RESET}"
+  fi
+}
+
+# ---------------------------------------------------------------------------
 # 參數解析
 # ---------------------------------------------------------------------------
 
@@ -2027,6 +2195,7 @@ parse_args() {
     case "$1" in
       --uninstall) MODE="uninstall" ;;
       --update) MODE="update" ;;
+      --doctor) MODE="doctor" ;;
       --dry-run) DRY_RUN=1 ;;
       --yes | -y) ASSUME_YES=1 ;;
       --force) FORCE=1 ;;
@@ -2074,6 +2243,10 @@ main() {
     uninstall)
       run_uninstall
       return 0
+      ;;
+    doctor)
+      run_doctor
+      return $?
       ;;
     update)
       step 1 2 "更新內容（沿用上次的選擇）"
