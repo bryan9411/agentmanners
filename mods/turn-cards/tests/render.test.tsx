@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { originLabel } from '../hooks/register'
+import { commandStyle, originLabel } from '../hooks/register'
 
 const prompt = (requestId: string, text: string, isExpanded = false) => ({
   plugin: 'turn-cards',
@@ -260,4 +260,40 @@ test('origin labels', () => {
   expect(originLabel({ kind: 'plugin', name: 'turn-notify' })).toBe('🧩 turn-notify 送出')
   expect(originLabel({ kind: 'composer' })).toBe(null)
   expect(originLabel({ kind: 'unclassified' })).toBe(null)
+})
+
+const command = (requestId: string, name: string, text: string, isErrored = false) => ({
+  plugin: 'turn-cards',
+  component: 'CommandOutput',
+  requestId,
+  props: { command: name, args: '', text, isErrored },
+}) as const
+
+test('terminal: slash command output gets a frame or a name, colored output and the desktop stay as they are', async $ => {
+  const multi = await $.ui.mount({ ...command('c1', 'reload-plugins', 'Reloaded: 16 plugins\nturn-cards re-read'), surface: 'terminal' } as never)
+  expect(await texts(multi)).toContain('/reload-plugins')
+  expect(JSON.stringify(await multi.drawn())).toContain('"type":"engine"')
+  await multi.unmount()
+
+  const one = await $.ui.mount({ ...command('c2', 'model', 'Kept model as `Opus 5.5`'), surface: 'terminal' } as never)
+  const line = await texts(one)
+  expect(line).toContain('/model › ')
+  expect(line).toContain('Kept model as Opus 5.5')
+  await one.unmount()
+
+  const failed = await $.ui.mount({ ...command('c3', 'foo', 'Unknown command', true), surface: 'terminal' } as never)
+  expect(await texts(failed)).toContain('✗ /foo 失敗')
+  await failed.unmount()
+
+  const desktop = await $.ui.mount({ ...command('c4', 'model', 'Kept model as Opus 5.5'), surface: 'desktop' } as never)
+  expect(await texts(desktop)).not.toContain('/model ›')
+  await desktop.unmount()
+})
+
+test('command output styles', () => {
+  expect(commandStyle('\u001b[1mContext usage\u001b[22m\n⛁ ⛁', false)).toBe('keep')
+  expect(commandStyle('   ', false)).toBe('keep')
+  expect(commandStyle('a\nb\n', false)).toBe('box')
+  expect(commandStyle('one line\n', false)).toBe('line')
+  expect(commandStyle('boom', true)).toBe('error')
 })

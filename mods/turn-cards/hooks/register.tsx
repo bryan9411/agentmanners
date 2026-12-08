@@ -14,6 +14,7 @@ const C = themed(p => ({
   subtext: p.subtext,
   overlay: p.overlay,
   divider: p.muted,
+  red: p.red,
 }))
 
 // 送出問題或一輪結束後，多久內第一次畫出的列才算「這次的」，才標上時間
@@ -75,6 +76,14 @@ export function originLabel(origin: { kind: string; name?: unknown; server?: unk
     case 'plugin': return `🧩 ${typeof origin.name === 'string' ? origin.name : '外掛'} 送出`
     default: return null
   }
+}
+
+// 斜線指令的輸出怎麼畫：已經帶顏色（如 /context 的方格圖）或空的照原樣；
+// 出錯的加紅框；多行加圓角框和指令名稱；只有一行的前面加淡色指令名稱
+export function commandStyle(text: string, isErrored: boolean): 'keep' | 'error' | 'box' | 'line' {
+  if (text.trim() === '' || text.includes('\u001b[')) return 'keep'
+  if (isErrored) return 'error'
+  return text.replace(/\n+$/, '').includes('\n') ? 'box' : 'line'
 }
 
 function hhmm(ms: number): string {
@@ -483,6 +492,32 @@ export const register: Register = on => {
   })
 
   // 每輪結尾：「──── 完成 · 8s · CodeGraph 2 次 · ↑120k ↓3k 約$0.42 · 14:12 ────」
+  // 斜線指令的輸出：內容照 Claude Code 原樣，只在外面加框或指令名稱
+  on('ui.render', { component: 'CommandOutput' }, async ($, e, next) => {
+    if (e.surface !== 'terminal') return next(e)
+    const p = e.props
+    const style = commandStyle(p.text, p.isErrored)
+    if (style === 'keep') return next(e)
+    const { Box, Text } = $.ui.resolve(e)
+    const name = `/${p.command}`
+    if (style === 'line') {
+      return (
+        <Text>
+          <Text color={C.divider}>{`  ⎿  ${name} › `}</Text>
+          <Text>{p.text.trim().replace(/`([^`]+)`/g, '$1')}</Text>
+        </Text>
+      )
+    }
+    const body = await next(e)
+    const failed = style === 'error'
+    return (
+      <Box flexDirection="column" borderStyle="round" borderColor={failed ? C.red : C.divider} paddingX={1}>
+        <Text color={failed ? C.red : C.mauve} bold>{failed ? `✗ ${name} 失敗` : name}</Text>
+        {body}
+      </Box>
+    )
+  })
+
   on('ui.render', { component: 'TurnDuration' }, async ($, e, next) => {
     if (e.surface !== 'terminal' || e.props.isExpanded || e.props.waitingFor) return next(e)
 
