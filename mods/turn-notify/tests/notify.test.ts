@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
-import { duration, message, parseConfig, questionText } from '../hooks/register'
+import { message, parseConfig, questionMessage, taskOf } from '../hooks/register'
 
 type TestOn = Parameters<Extract<Parameters<typeof test>[1], (...args: never[]) => unknown>>[1]
 type Sent = { text: string; title?: string }
@@ -31,11 +31,11 @@ test('a turn of 60s or more notifies with what it did; a shorter one does not', 
     Write: { result: { structuredPatch: [{ lines: ['+a', '+b', '-c'] }] } },
     'npm test': { result: { stdout: 'Tests: 17 passed', stderr: '' } },
   })
-  await $.turn.start({ text: 'x', turnId: 't1' } as never)
+  await $.turn.start({ text: '幫我跑 release.sh 發 v1.9.0\n細節…', turnId: 't1' } as never)
   await $.tool.call({ tool: 'Write', file_path: '/p/a.ts', content: 'a' } as never)
   await $.tool.call({ tool: 'Bash', command: 'npm test' } as never)
   await $.turn.complete(complete(134_000))
-  expect(eng.sent).toEqual([{ title: '✓ ai-workflow 完成 · 2m 14s', text: '改 1 檔 +2 −1 · 跑 1 指令 · 測試 17 通過' }])
+  expect(eng.sent).toEqual([{ title: '✓ 完成', text: '幫我跑 release.sh 發 v1.9.0' }])
 
   await $.turn.start({ text: 'y', turnId: 't2' } as never)
   await $.turn.complete(complete(20_000))
@@ -47,10 +47,10 @@ test('a short turn whose command still fails notifies; one fixed later in the tu
     'npm test': { isError: true, result: 'Exit code 1\nTests: 2 failed, 15 passed' },
   }
   const eng = engine(on, results)
-  await $.turn.start({ text: 'x', turnId: 't1' } as never)
+  await $.turn.start({ text: '修正登入錯誤', turnId: 't1' } as never)
   await $.tool.call({ tool: 'Bash', command: 'npm test' } as never)
   await $.turn.complete(complete(8_000))
-  expect(eng.sent).toEqual([{ title: '✗ ai-workflow 完成，1 個指令失敗 · 8s', text: 'npm test · exit 1 · 15 通過 · 2 失敗' }])
+  expect(eng.sent).toEqual([{ title: '✗ 沒完成', text: '修正登入錯誤（測試 2 個失敗）' }])
 
   await $.turn.start({ text: 'y', turnId: 't2' } as never)
   await $.tool.call({ tool: 'Bash', command: 'npm test' } as never)
@@ -78,19 +78,18 @@ test('a question after 60s notifies once; one asked right away does not', async 
   eng.at(90_000)
   await $.tool.call(ask as never)
   await $.tool.call(ask as never)
-  expect(eng.sent).toEqual([{ title: '❓ ai-workflow 等你回答', text: '要用哪個資料庫？' }])
+  expect(eng.sent).toEqual([{ title: '❓ 在問你', text: '要用哪個資料庫？' }])
 })
 
 test('settings, durations and texts', () => {
   expect(parseConfig(null)).toEqual({ enabled: true, seconds: 60 })
   expect(parseConfig({ seconds: 90 })).toEqual({ enabled: true, seconds: 90 })
   expect(parseConfig({ enabled: false })).toEqual({ enabled: false, seconds: 60 })
-  expect(duration(45_000)).toBe('45s')
-  expect(duration(65_000)).toBe('1m 05s')
-  expect(questionText('ExitPlanMode', {})).toBe('規劃好了，等你確認')
-  expect(questionText('Read', {})).toBe(null)
-  expect(message({ ms: 70_000, project: '', files: 0, added: 0, removed: 0, bash: 0, tests: '', failures: [], answer: '查好了，原因是快取', isError: false }))
-    .toEqual({ title: '✓ 完成 · 1m 10s', text: '查好了，原因是快取' })
+  expect(taskOf('\n<pasted_content id="1">\n  log 內容\n</pasted_content>')).toBe('log 內容')
+  expect(questionMessage('ExitPlanMode', {}, '重構登入')).toEqual({ title: '📋 計畫待確認', text: '重構登入' })
+  expect(questionMessage('Read', {}, '')).toBe(null)
+  expect(message({ task: '', files: 0, added: 0, removed: 0, bash: 0, tests: '', failures: [], answer: '查好了，原因是快取', isError: false }))
+    .toEqual({ title: '✓ 完成', text: '查好了，原因是快取' })
 })
 
 function session(on: TestOn, surface: string, notifyJson: string | null) {
@@ -146,11 +145,11 @@ test('a command Blast Radius holds is notified right away, once', async ($, on) 
   await clock.settle()
   expect(sent.length).toBe(0)
 
-  held = { id: 'h1', command: 'rm -rf build\nls', summary: 'Deletes files' }
+  held = { id: 'h1', command: 'rm -rf build\nls', summary: 'Deletes files', risk: 'delete', secondsLeft: 60 }
   clock.advance(1_000)
   await clock.settle()
   clock.advance(5_000)
   await clock.settle()
-  expect(sent).toEqual([{ title: '⚠ ai-workflow 有指令等你確認（Deletes files）', text: '$ rm -rf build' }])
+  expect(sent).toEqual([{ title: '⚠ 需要你按確認', text: '有個刪除檔案的指令' }])
   await $.turn.complete(complete(10_000))
 })

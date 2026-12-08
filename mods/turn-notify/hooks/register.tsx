@@ -4,7 +4,7 @@ import type { EngineInterface, Register, Timer } from 'claude-code'
 // 在這裡宣告它的形狀，不必把 blast-radius 列成相依（沒裝時讀到的就是 undefined）
 declare module 'claude-code' {
   interface PluginState {
-    'blast-radius': { held: { id: string; command: string; summary: string } | null }
+    'blast-radius': { held: { id: string; command: string; summary: string; risk?: string; secondsLeft?: number | null } | null }
   }
 }
 const BLAST_HELD = { plugin: 'blast-radius', key: 'held' } as const
@@ -33,6 +33,7 @@ type Turn = {
   // 指令 → 最後一次的結果（null 是成功）；先失敗、修好後再跑成功的不算失敗
   runs: Map<string, Failure | null>
   asked: boolean
+  task: string
 }
 
 export type Config = { enabled: boolean; seconds: number }
@@ -41,12 +42,6 @@ export function parseConfig(raw: unknown): Config {
   const o = raw && typeof raw === 'object' ? (raw as { enabled?: unknown; seconds?: unknown }) : {}
   const seconds = typeof o.seconds === 'number' && o.seconds >= 0 ? o.seconds : DEFAULT_SECONDS
   return { enabled: o.enabled !== false, seconds }
-}
-
-// 2m 14s、45s
-export function duration(ms: number): string {
-  const s = Math.max(0, Math.round(ms / 1000))
-  return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s`
 }
 
 function fit(text: string, max: number): string {
@@ -63,10 +58,9 @@ export function testSummary(text: string): string {
   }
   const passed = last(/(\d+) (?:passed|passing)\b/gi)
   const failed = last(/(\d+) (?:failed|failing)\b/gi)
-  const parts: string[] = []
-  if (passed !== null) parts.push(`${passed} 通過`)
-  if (failed !== null && failed > 0) parts.push(`${failed} 失敗`)
-  return parts.join(' · ')
+  if (failed !== null && failed > 0) return `${failed} 個失敗${passed !== null ? `（${passed} 個通過）` : ''}`
+  if (passed !== null) return `${passed} 個全過`
+  return ''
 }
 
 function outputText(output: unknown): string {
@@ -105,8 +99,7 @@ function patchCounts(result: unknown): { added: number; removed: number } {
 }
 
 export type Summary = {
-  ms: number
-  project: string
+  task: string
   files: number
   added: number
   removed: number
@@ -117,42 +110,48 @@ export type Summary = {
   isError: boolean
 }
 
-// 通知的標題與內文
+// 這一輪的任務：你送出的問題第一行（去掉貼上的內容標記與空行）
+export function taskOf(prompt: string): string {
+  const line = prompt
+    .replace(/<\/?pasted_content[^>]*>/g, '')
+    .split('\n')
+    .map(l => l.trim())
+    .find(l => l !== '') ?? ''
+  return fit(line, 40)
+}
+
+const firstLine = (text: string) => fit(text.split('\n').map(l => l.trim()).find(l => l !== '') ?? '', MAX_LINE)
+
+// 通知只講重點：標題是結果，內文是哪個任務（iTerm 顯示成「標題: 內文」一行）
 export function message(s: Summary): { title: string; text: string } {
-  const where = s.project ? ` ${s.project}` : ''
-  if (s.isError) return { title: `⚠${where} 這一輪出錯停止 · ${duration(s.ms)}`, text: fit(s.answer || '請回到終端機查看', MAX_LINE) }
+  const task = s.task || firstLine(s.answer) || '回到終端機查看'
+  if (s.isError) return { title: '⚠ 出錯停下', text: task }
   if (s.failures.length > 0) {
     const f = s.failures[0] as Failure
-    const head = s.failures.length > 1 ? `${s.failures.length} 個指令失敗` : '1 個指令失敗'
-    const detail = [fit(f.command, 40), f.code !== null ? `exit ${f.code}` : '', s.tests || fit(f.reason, 40)]
-      .filter(p => p !== '')
-      .join(' · ')
-    return { title: `✗${where} 完成，${head} · ${duration(s.ms)}`, text: detail }
+    const what = s.tests && /失敗/.test(s.tests) ? `測試 ${s.tests.replace(/（.*）/, '')}` : `${fit(f.command, 30)} 失敗`
+    return { title: '✗ 沒完成', text: `${task}（${what}）` }
   }
-  const parts: string[] = []
-  if (s.files > 0) {
-    const lines = [s.added > 0 ? `+${s.added}` : '', s.removed > 0 ? `−${s.removed}` : ''].filter(p => p !== '').join(' ')
-    parts.push(`改 ${s.files} 檔${lines ? ` ${lines}` : ''}`)
-  }
-  if (s.bash > 0) parts.push(`跑 ${s.bash} 指令`)
-  if (s.tests) parts.push(`測試 ${s.tests}`)
-  return { title: `✓${where} 完成 · ${duration(s.ms)}`, text: parts.length > 0 ? parts.join(' · ') : fit(s.answer, MAX_LINE) }
+  return { title: '✓ 完成', text: task }
 }
+
+// Blast Radius 的風險種類翻成白話
+const RISKS: Record<string, string> = { delete: '刪除檔案', 'force-push': '強制推送', migration: '資料庫遷移' }
 
 // Blast Radius 擋下的指令：標題與內文
-export function heldMessage(project: string, held: { command: string; summary: string }): { title: string; text: string } {
-  const where = project ? ` ${project}` : ''
-  const command = held.command.split('\n')[0] ?? ''
-  return { title: `⚠${where} 有指令等你確認（${held.summary}）`, text: fit(`$ ${command}`, MAX_LINE) }
+export function heldMessage(
+  held: { command: string; summary: string; risk?: string; secondsLeft?: number | null },
+): { title: string; text: string } {
+  const kind = (held.risk ? RISKS[held.risk] : undefined) ?? held.summary
+  return { title: '⚠ 需要你按確認', text: `有個${kind}的指令` }
 }
 
-// AskUserQuestion 的第一個問題；ExitPlanMode 是規劃好了等你確認
-export function questionText(tool: string, input: unknown): string | null {
-  if (tool === 'ExitPlanMode') return '規劃好了，等你確認'
+// 停下來問你：AskUserQuestion 的第一個問題；ExitPlanMode 是計畫寫好了
+export function questionMessage(tool: string, input: unknown, task: string): { title: string; text: string } | null {
+  if (tool === 'ExitPlanMode') return { title: '📋 計畫待確認', text: task || '回到終端機看計畫' }
   if (tool !== 'AskUserQuestion') return null
   const qs = input && typeof input === 'object' ? (input as { questions?: unknown }).questions : null
   const first = Array.isArray(qs) ? (qs[0] as { question?: unknown } | undefined)?.question : null
-  return typeof first === 'string' ? fit(first, MAX_LINE) : '有問題等你回答'
+  return { title: '❓ 在問你', text: typeof first === 'string' ? fit(first, MAX_LINE) : '有問題等你回答' }
 }
 
 async function loadConfig($: EngineInterface): Promise<Config> {
@@ -165,7 +164,7 @@ async function loadConfig($: EngineInterface): Promise<Config> {
 }
 
 function fresh(): Turn {
-  return { startedAt: null, files: new Set(), added: 0, removed: 0, bash: 0, tests: '', runs: new Map(), asked: false }
+  return { startedAt: null, files: new Set(), added: 0, removed: 0, bash: 0, tests: '', runs: new Map(), asked: false, task: '' }
 }
 
 export const register: Register = on => {
@@ -187,14 +186,14 @@ export const register: Register = on => {
     if (!e.agentId) {
       turn = fresh()
       turn.startedAt = await $.clock.now()
+      turn.task = taskOf(String((e as { text?: unknown }).text ?? ''))
       watcher?.cancel()
       watcher = config.enabled
         ? $.clock.every(1000, async () => {
             const held = (await $.state.get(BLAST_HELD).catch(() => null))?.value
             if (!held || held.id === notifiedHold) return
             notifiedHold = held.id
-            const project = (await $.session.cwd().catch(() => '')).split('/').pop() ?? ''
-            const { title, text } = heldMessage(project, held)
+            const { title, text } = heldMessage(held)
             await $.ui.notify(text, { title }).catch(() => undefined)
           })
         : null
@@ -204,13 +203,12 @@ export const register: Register = on => {
 
   // 等你回答：這一輪已經做超過門檻才通知（短的你多半還在看）；同一輪只通知一次
   on('tool.call', async ($, e, next) => {
-    const question = questionText(e.tool, e)
+    const question = questionMessage(e.tool, e, turn.task)
     if (question && config.enabled && !turn.asked && turn.startedAt !== null) {
       const ms = (await $.clock.now()) - turn.startedAt
       if (ms >= config.seconds * 1000) {
         turn.asked = true
-        const project = (await $.session.cwd().catch(() => '')).split('/').pop() ?? ''
-        await $.ui.notify(question, { title: `❓${project ? ` ${project}` : ''} 等你回答` }).catch(() => undefined)
+        await $.ui.notify(question.text, { title: question.title }).catch(() => undefined)
       }
     }
 
@@ -248,10 +246,8 @@ export const register: Register = on => {
     const failed = failures.length > 0
     if (!isError && !failed && e.durationMs < config.seconds * 1000) return result
 
-    const project = (await $.session.cwd().catch(() => '')).split('/').pop() ?? ''
     const { title, text } = message({
-      ms: e.durationMs,
-      project,
+      task: turn.task,
       files: turn.files.size,
       added: turn.added,
       removed: turn.removed,
