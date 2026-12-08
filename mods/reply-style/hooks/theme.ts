@@ -94,9 +94,15 @@ export function themed<X extends object>(map: (p: Palette) => X): X {
   return obj
 }
 
-export function applyTheme(name: ThemeName): void {
+// 目前套用的是哪一套；換成同一套時不重算、不重畫
+let current: ThemeName = 'mocha'
+
+export function applyTheme(name: ThemeName): boolean {
+  if (name === current) return false
+  current = name
   Object.assign(T, name === 'latte' ? LATTE : MOCHA)
   for (const refresh of refreshers) refresh()
+  return true
 }
 
 // 選配色：自己的設定優先（mocha／latte），auto 跟著 Claude Code 的主題；
@@ -122,20 +128,42 @@ async function readJson($: EngineInterface, file: string): Promise<Record<string
   }
 }
 
-export async function loadTheme($: EngineInterface): Promise<ThemeName> {
-  const home = ((await $.env.get('HOME')) ?? '').replace(/\/+$/, '')
+// Claude Code 目前的主題：優先問設定選單（/config 的 theme 列），問不到再讀 ~/.claude.json
+async function claudeTheme($: EngineInterface, home: string): Promise<unknown> {
+  try {
+    const row = (await $.config.list()).find(r => r.key === 'theme')
+    if (row && typeof row.value === 'string') return row.value
+  } catch {
+    // 舊版沒有設定選單的介面
+  }
   const custom = (await $.env.get('CLAUDE_CONFIG_DIR'))?.replace(/\/+$/, '')
+  return (await readJson($, `${custom || home}/.claude.json`)).theme
+}
+
+// 選出配色並套用；有換配色就重畫畫面。claude 有給就用它（換主題當下的新值）
+export async function loadTheme($: EngineInterface, claude?: unknown): Promise<ThemeName> {
+  const home = ((await $.env.get('HOME')) ?? '').replace(/\/+$/, '')
   const mine = await readJson($, `${home}/.config/my-ai-workflow/theme.json`)
-  const claude = await readJson($, `${custom || home}/.claude.json`)
-  const name = pickTheme(mine.theme, claude.theme, await $.env.get('COLORFGBG'))
-  applyTheme(name)
+  const theme = claude !== undefined ? claude : await claudeTheme($, home)
+  const name = pickTheme(mine.theme, theme, await $.env.get('COLORFGBG'))
+  if (applyTheme(name)) $.ui.invalidate('ui.render')
   return name
 }
 
-// 每次開始對話（含重新載入 mod）讀一次主題
+// 用 /theme 或 /config 換主題時，立刻換配色並重畫，不必重新載入 mod
+export function watchTheme(on: Parameters<Register>[0]): void {
+  on('config.set', { key: 'theme' }, async ($, e, next) => {
+    const result = await next(e)
+    if (result.deny === undefined) await loadTheme($, result.value).catch(() => undefined)
+    return result
+  })
+}
+
+// 每次開始對話（含重新載入 mod）讀一次主題，之後換主題立刻跟上
 export function useTheme(on: Parameters<Register>[0]): void {
   on('session.start', async ($, e, next) => {
     await loadTheme($).catch(() => undefined)
     return next(e)
   })
+  watchTheme(on)
 }

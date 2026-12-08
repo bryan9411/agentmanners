@@ -113,7 +113,7 @@ AI 寫完會自己跑 lint、typecheck 和相關測試，全部通過才算完�
 | `reply-style` | 回答排版美化：標題加色條與細線、行內程式碼加底色、檔案路徑加底線、清單符號上色；「注意／警告／提示／建議」開頭的引用變成彩色框，表格加框，結尾的問句加亮。程式碼區塊不動，複製出來仍是原文 |
 | `turn-notify` | 一輪做超過 60 秒才完成、有指令最後仍失敗、或做超過 60 秒後停下來問你問題時，發一則系統通知（如「✓ ai-workflow 完成 · 2m 14s／改 3 檔 +86 −5 · 跑 4 指令 · 測試 17 通過」）。有裝 Blast Radius mod 時，它擋下指令等你按 Proceed 也會立刻通知；中途失敗、後來修好的不算失敗；按 Esc 中斷的不通知；權限詢問與閒置等待，Claude Code 本身就會通知，不重複發 |
 
-畫面類 mod 共用一套配色：深色終端機用 Catppuccin Mocha，淺色用 Latte（字色調深，淺底上也看得清楚）。預設跟著 Claude Code 的主題（`/theme`）自動選；Claude Code 選「auto」時改看終端機的背景色，看不出來就用深色。想固定一種，建立 `~/.config/my-ai-workflow/theme.json`，內容寫 `{"theme": "latte"}`（或 `"mocha"`、`"auto"`）。換主題後重開對話或輸入 `/reload-plugins` 才會套用。
+畫面類 mod 共用一套配色：深色終端機用 Catppuccin Mocha，淺色用 Latte（字色調深，淺底上也看得清楚）。預設跟著 Claude Code 的主題（`/theme`）自動選；Claude Code 選「auto」時改看終端機的背景色，看不出來就用深色。想固定一種，建立 `~/.config/my-ai-workflow/theme.json`，內容寫 `{"theme": "latte"}`（或 `"mocha"`、`"auto"`）。用 `/theme` 換主題時立刻套用；改 `theme.json` 則要重開對話或輸入 `/reload-plugins`。
 
 **守門類：改變 AI 的行為，終端機和桌面版的 Code 分頁都生效**
 

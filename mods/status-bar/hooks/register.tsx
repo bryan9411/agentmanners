@@ -1,5 +1,5 @@
 import type { EngineInterface, Register } from 'claude-code'
-import { loadTheme, themed } from './theme'
+import { loadTheme, themed, watchTheme } from './theme'
 
 // 狀態列：模型 · effort │ 路徑 │ git 分支 │ ctx │ 5h／7d 用量 │ 花費（深色 Mocha、淺色 Latte 色塊，見 theme.ts）
 // 狀態列這個元件只在終端機出現；保險起見仍判斷，其他介面一律照原樣。
@@ -100,6 +100,8 @@ export const register: Register = on => {
   const ef: Effort = { turn: null, settingsAtTurn: null }
 
   // 只在有終端機的時候，每 5 秒重畫一次狀態列：/effort 切換、git 狀態變化能及時反映
+  // 換主題立刻跟上
+  watchTheme(on)
   // 開始對話時讀主題（這支已有 session.start，不另用 useTheme 以免重複註冊）
   on('session.start', async ($, e, next) => {
     await loadTheme($).catch(() => undefined)

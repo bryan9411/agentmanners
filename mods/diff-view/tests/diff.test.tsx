@@ -497,3 +497,30 @@ test('terminal: with a light Claude Code theme, the diff draws in Latte colors',
   expect(colors).not.toContain(MOCHA.greenText)
   await ui.unmount()
 })
+
+test('terminal: switching to a light theme mid-session redraws in Latte right away', async ($, on) => {
+  stubs(on)
+  on('env.get', () => ({ value: undefined }) as never)
+  on('fs.read', () => {
+    throw new Error('no such file')
+  })
+  on('config.set', (_, e) => ({ value: e.value }))
+  const write = {
+    plugin: 'diff-view', component: 'ToolResult', surface: 'terminal',
+    props: {
+      tool_use_id: 'w', tool: 'Write', input: { file_path: '/proj/a.txt', content: 'x' }, isErrored: false, isExpanded: true,
+      output: { type: 'create', filePath: '/proj/a.txt', content: 'x', structuredPatch: [{ oldStart: 0, oldLines: 0, newStart: 1, newLines: 1, lines: ['+x'] }] },
+    },
+  }
+  const colorsOf = async (ui: { findAll: (q: { type: 'Text' }) => Promise<readonly unknown[]> }) =>
+    (await ui.findAll({ type: 'Text' })).map(t => String((t as { props?: { color?: unknown } }).props?.color ?? ''))
+
+  const before = await $.ui.mount({ ...write, requestId: 'live1' } as never)
+  expect(await colorsOf(before)).toContain(MOCHA.greenText)
+  await before.unmount()
+
+  await $.config.set({ key: 'theme', value: 'light' } as never)
+  const after = await $.ui.mount({ ...write, requestId: 'live2' } as never)
+  expect(await colorsOf(after)).toContain(LATTE.greenText)
+  await after.unmount()
+})
