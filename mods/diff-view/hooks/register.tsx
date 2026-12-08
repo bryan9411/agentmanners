@@ -217,6 +217,7 @@ export function toolSpec(tool: string, input: unknown, cwd: string): { label: st
     .find(v => v !== '') ?? Object.values(i).map(str).find(v => v !== '') ?? ''
   const mcp = mcpParts(tool)
   if (mcp) return { label: `${mcp.server} · ${mcp.name}`, arg: first, color: C.mauve }
+  if (tool === 'Agent') return { label: '子代理', arg: str(i.description) || first, color: C.overlay }
   return { label: tool, arg: first, color: C.overlay }
 }
 
@@ -359,6 +360,8 @@ export function resultSummary(tool: string, output: unknown): string {
   if (tool === 'Agent') {
     const type = typeof o.agentType === 'string' ? `${o.agentType} ` : ''
     const text = resultText(output)
+    // 背景子代理：這時只有「已啟動」，回報要等它做完
+    if (o.status === 'async_launched' || /async agent launched/i.test(text)) return `${type}子代理已在背景開始`
     return `${type}子代理回報${text ? ` ${outputLines(text).length} 行` : ''}`
   }
   return firstLineSummary(resultText(output))
@@ -526,6 +529,22 @@ function rowsOf(hunks: Hunk[]): Row[] {
 // 指令執行中每秒加一，讓執行中那一列的秒數跟著跳
 const TICK = atom({ plugin: 'diff-view', key: 'tick' } as const, 0)
 
+// 子代理這段時間做了什麼：讀了哪些檔、跑幾個指令、搜幾次、改了哪些檔，以及最近一個動作
+type AgentWork = { reads: Set<string>; bash: number; search: number; edits: Set<string>; last: string }
+
+const SEARCH_TOOLS = new Set(['Grep', 'Glob', 'WebSearch', 'ToolSearch', 'LSP'])
+const EDIT_TOOL_NAMES = new Set(['Edit', 'MultiEdit', 'Write', 'NotebookEdit'])
+
+export function agentWorkText(w: AgentWork | undefined): string {
+  if (!w) return ''
+  const parts: string[] = []
+  if (w.reads.size > 0) parts.push(`讀 ${w.reads.size} 檔`)
+  if (w.search > 0) parts.push(`搜 ${w.search}`)
+  if (w.bash > 0) parts.push(`跑 ${w.bash} 指令`)
+  if (w.edits.size > 0) parts.push(`改 ${w.edits.size} 檔`)
+  return parts.join(' · ')
+}
+
 function elapsed(ms: number): string {
   const s = Math.max(0, Math.round(ms / 1000))
   return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`
@@ -538,8 +557,91 @@ export const register: Register = on => {
   // 找不到開始時間時，第一次畫出來的時間
   const firstSeen = new Map<string, number>()
   let ticker: Timer | null = null
+  // 執行中的子代理：Agent 那一列的 tool_use_id → 開始時間；子代理 id ↔ 那一列；各子代理做了什麼
+  const agentStarted = new Map<string, number>()
+  const agentRow = new Map<string, string>()
+  const agentWork = new Map<string, AgentWork>()
+  // 已經開始、還不知道子代理 id 的 Agent 列
+  const unlinked: string[] = []
+  // 在背景跑的子代理：Agent 那一列的呼叫馬上就回來，子代理自己做完才算結束
+  const background = new Set<string>()
+
+  const forgetAgent = (id: string) => {
+    agentStarted.delete(id)
+    agentWork.delete(id)
+    background.delete(id)
+    const i = unlinked.indexOf(id)
+    if (i >= 0) unlinked.splice(i, 1)
+    for (const [agent, row] of agentRow) if (row === id) agentRow.delete(agent)
+  }
+
+  const stopTicker = () => {
+    if (started.size === 0 && agentStarted.size === 0 && ticker) {
+      ticker.cancel()
+      ticker = null
+    }
+  }
+
+  // 子代理產生時記下它屬於哪一列
+  on('agent.spawn', async ($, e, next) => {
+    const result = await next(e)
+    if (result.agentId && e.tool_use_id) {
+      agentRow.set(result.agentId, e.tool_use_id)
+      const i = unlinked.indexOf(e.tool_use_id)
+      if (i >= 0) unlinked.splice(i, 1)
+      if (e.background) {
+        background.add(e.tool_use_id)
+        if (!agentStarted.has(e.tool_use_id)) agentStarted.set(e.tool_use_id, await $.clock.now())
+        if (!ticker) ticker = $.clock.every(1000, () => void update($, TICK, n => (n ?? 0) + 1).catch(() => undefined))
+      }
+    }
+    return result
+  }).catch(($, e, next) => next(e))
+
+  // 背景子代理做完（它自己那一輪結束）：那一列回到完成的樣子
+  on('turn.complete', async ($, e, next) => {
+    const result = await next(e)
+    const row = e.agentId ? agentRow.get(e.agentId) : undefined
+    if (row && background.has(row)) {
+      forgetAgent(row)
+      stopTicker()
+      $.ui.invalidate('ui.render')
+    }
+    return result
+  }).catch(($, e, next) => next(e))
 
   on('tool.call', async ($, e, next) => {
+    // 子代理裡的工具呼叫：只計數，不改內容
+    if (e.agentId) {
+      if (!agentRow.has(e.agentId) && unlinked.length === 1) agentRow.set(e.agentId, unlinked.shift() as string)
+      const row = agentRow.get(e.agentId)
+      if (row) {
+        const w = agentWork.get(row) ?? { reads: new Set<string>(), bash: 0, search: 0, edits: new Set<string>(), last: '' }
+        const path = (e as { file_path?: unknown }).file_path
+        if (e.tool === 'Read' && typeof path === 'string') w.reads.add(path)
+        else if (EDIT_TOOL_NAMES.has(e.tool) && typeof path === 'string') w.edits.add(path)
+        else if (e.tool === 'Bash') w.bash += 1
+        else if (SEARCH_TOOLS.has(e.tool) || /codegraph/i.test(e.tool)) w.search += 1
+        const spec = toolSpec(e.tool, e, await $.session.cwd().catch(() => ''))
+        w.last = `${spec.label}${spec.arg ? ` ${spec.arg}` : ''}`
+        agentWork.set(row, w)
+      }
+    }
+
+    if (e.tool === 'Agent' && !e.agentId) {
+      const id = e.tool_use_id
+      agentStarted.set(id, await $.clock.now())
+      unlinked.push(id)
+      if (!ticker) ticker = $.clock.every(1000, () => void update($, TICK, n => (n ?? 0) + 1).catch(() => undefined))
+      try {
+        return await next(e)
+      } finally {
+        // 背景子代理還在跑：留著，等它做完再清
+        if (!background.has(id)) forgetAgent(id)
+        stopTicker()
+      }
+    }
+
     if (e.tool !== 'Bash') return next(e)
     const id = e.tool_use_id
     started.set(id, await $.clock.now())
@@ -548,12 +650,44 @@ export const register: Register = on => {
       return await next(e)
     } finally {
       started.delete(id)
-      if (started.size === 0 && ticker) {
-        ticker.cancel()
-        ticker = null
-      }
+      stopTicker()
     }
   }).catch(($, e, next) => next(e))
+
+  // 執行中的子代理：「⏺ 子代理 · 說明 · 42s · 讀 8 檔 · 跑 2 指令」，下一行是它正在做的事；
+  // ctrl+o 照 Claude Code 原樣
+  on('ui.render', { component: 'ToolUse', props: { tool: 'Agent' } }, async ($, e, next) => {
+    const p = e.props
+    const running = p.isRunning || background.has(p.tool_use_id)
+    if (e.surface !== 'terminal' || !running || p.isExpanded) return next(e)
+    const input = (p.input ?? {}) as { description?: unknown; subagent_type?: unknown }
+    await read($, TICK) // 每秒重畫
+    const now = await $.clock.now()
+    const id = p.tool_use_id
+    let start = agentStarted.get(id) ?? firstSeen.get(id)
+    if (start === undefined) {
+      start = now
+      firstSeen.set(id, now)
+    }
+    const type = typeof input.subagent_type === 'string' && input.subagent_type !== 'general-purpose' ? `（${input.subagent_type}）` : ''
+    const head = `子代理${type}${background.has(id) ? ' · 背景' : ''}`
+    const description = typeof input.description === 'string' ? input.description : ''
+    const work = agentWork.get(id)
+    const tail = [elapsed(now - start), agentWorkText(work)].filter(t => t !== '').join(' · ')
+    const columns = e.viewport?.columns ?? 100
+    const room = Math.max(10, columns - 8 - cells(head) - cells(tail))
+    const { Box, Text } = $.ui.resolve(e)
+    return (
+      <Box flexDirection="column">
+        <Text>
+          <Text color={C.peach}>⏺</Text> <Text bold color={C.text}>{head}</Text>
+          {description ? <Text color={C.text}>{` · ${fit(description, room)}`}</Text> : null}
+          <Text color={C.overlay}>{` · ${tail}`}</Text>
+        </Text>
+        {work?.last ? <Text color={C.overlay}>{fit(`  ⎿  ${work.last}`, columns - 2)}</Text> : null}
+      </Box>
+    )
+  })
 
   // 進行中的群組裡有指令在跑：換成精簡的兩行「⏺ 說明 · 經過秒數」「$ 指令縮成一行」，
   // 取代 Claude Code 把整段多行指令印出來的畫法
@@ -782,7 +916,8 @@ export const register: Register = on => {
   // 單獨一列的 Skill、子代理、MCP、網路搜尋…：標題改成「⏺ 工具 · 對象」一行（結果另有自己的列）
   on('ui.render', { component: 'ToolUse' }, async ($, e, next) => {
     const p = e.props
-    if (e.surface !== 'terminal' || p.isRunning || p.isExpanded || unfolded.has(e.requestId) || !isCompactTool(p.tool)) {
+    if (e.surface !== 'terminal' || p.isRunning || p.isExpanded || unfolded.has(e.requestId) || !isCompactTool(p.tool) ||
+      background.has(p.tool_use_id)) {
       return next(e)
     }
     const spec = toolSpec(p.tool, p.input, await $.session.cwd())

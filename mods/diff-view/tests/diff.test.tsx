@@ -524,3 +524,92 @@ test('terminal: switching to a light theme mid-session redraws in Latte right aw
   expect(await colorsOf(after)).toContain(LATTE.greenText)
   await after.unmount()
 })
+
+test('terminal: a running subagent shows what it is doing, its elapsed time and what it has read and run', async ($, on) => {
+  stubs(on)
+  const clock = mock.clock(on, { now: 1_000_000 })
+  let tick: unknown
+  let version = 0
+  on('state.get', () => ({ value: { value: tick, version } }) as never)
+  on('state.set', (_, e) => {
+    tick = (e as { value: unknown }).value
+    version += 1
+    return { value: { isSet: true, version } } as never
+  })
+  on('agent.spawn', () => ({ model: 'm', agentId: 'sub1' }) as never)
+  // Agent 那一列的呼叫一直不結束（模擬子代理還在跑）；子代理裡的呼叫馬上結束
+  const pending: { finish: ((v: unknown) => void) | null } = { finish: null }
+  on('tool.call', (_, e) => (e.tool === 'Agent' ? new Promise(r => { pending.finish = r }) : { result: {} }) as never)
+
+  const running = $.tool.call({ tool: 'Agent', tool_use_id: 'ag1', description: '查 API 呼叫端', prompt: 'x', subagent_type: 'Explore' } as never)
+  await clock.settle()
+  await $.agent.spawn({ tool_use_id: 'ag1', prompt: 'x', description: '查 API 呼叫端', subagentType: 'Explore' } as never)
+  await $.tool.call({ tool: 'Read', file_path: '/proj/a.ts', agentId: 'sub1' } as never)
+  await $.tool.call({ tool: 'Read', file_path: '/proj/b.ts', agentId: 'sub1' } as never)
+  await $.tool.call({ tool: 'Bash', command: 'ls', agentId: 'sub1' } as never)
+  await $.tool.call({ tool: 'Grep', pattern: 'fetchUser', agentId: 'sub1' } as never)
+  await clock.advance(42_000)
+
+  const row = {
+    plugin: 'diff-view', component: 'ToolUse', requestId: 'ag1', surface: 'terminal',
+    props: {
+      tool_use_id: 'ag1', tool: 'Agent', isRunning: true, isErrored: false, isInterrupted: false,
+      input: { description: '查 API 呼叫端', prompt: 'x', subagent_type: 'Explore' },
+    },
+  }
+  const ui = await $.ui.mount(row as never)
+  const shown = await texts(ui)
+  expect(shown).toContain('子代理（Explore）')
+  expect(shown).toContain('查 API 呼叫端')
+  expect(shown).toContain('42s · 讀 2 檔 · 搜 1 · 跑 1 指令')
+  expect(shown).toContain('⎿  Grep fetchUser')
+  await ui.unmount()
+
+  // 桌面版照原樣
+  const desktop = await $.ui.mount({ ...row, requestId: 'ag1d', surface: 'desktop' } as never)
+  expect(await texts(desktop)).not.toContain('子代理')
+  await desktop.unmount()
+
+  pending.finish?.({ result: {} })
+  await running
+})
+
+test('terminal: a background subagent stays shown as running until its own turn ends', async ($, on) => {
+  stubs(on)
+  mock.clock(on, { now: 1_000_000 })
+  let tick: unknown
+  let version = 0
+  on('state.get', () => ({ value: { value: tick, version } }) as never)
+  on('state.set', (_, e) => {
+    tick = (e as { value: unknown }).value
+    version += 1
+    return { value: { isSet: true, version } } as never
+  })
+  on('agent.spawn', () => ({ model: 'm', agentId: 'bg1' }) as never)
+  on('tool.call', () => ({ result: {} }) as never)
+  on('turn.complete', () => ({ text: 'done' }) as never)
+
+  // Agent 那一列的呼叫馬上回來（背景執行），子代理還在讀檔
+  await $.tool.call({ tool: 'Agent', tool_use_id: 'ag2', description: '數測試', prompt: 'x' } as never)
+  await $.agent.spawn({ tool_use_id: 'ag2', prompt: 'x', description: '數測試', subagentType: 'Explore', background: true } as never)
+  await $.tool.call({ tool: 'Read', file_path: '/proj/a.ts', agentId: 'bg1' } as never)
+
+  const row = {
+    plugin: 'diff-view', component: 'ToolUse', surface: 'terminal',
+    props: { tool_use_id: 'ag2', tool: 'Agent', isRunning: false, isErrored: false, isInterrupted: false, input: { description: '數測試', prompt: 'x' } },
+  }
+  const busy = await $.ui.mount({ ...row, requestId: 'bgr1' } as never)
+  const shown = await texts(busy)
+  expect(shown).toContain('子代理 · 背景')
+  expect(shown).toContain('讀 1 檔')
+  await busy.unmount()
+
+  // 子代理自己那一輪結束：回到完成的一行標題
+  await $.turn.complete({ answer: 'done', durationMs: 1, isAborted: false, turnId: 't', reason: 'answer', agentId: 'bg1' } as never)
+  const done = await $.ui.mount({ ...row, requestId: 'bgr2' } as never)
+  const after = await texts(done)
+  expect(after).toContain('子代理')
+  expect(after).not.toContain('背景')
+  expect(after).not.toContain('讀 1 檔')
+  await done.unmount()
+})
