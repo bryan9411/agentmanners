@@ -8,7 +8,7 @@
 # 任何檢查沒過就停下，什麼都不改。相容 macOS 內建 bash 3.2。
 set -euo pipefail
 
-REPO_API="https://api.github.com/repos/bryan9411/ai-workflow"
+REPO_API="https://api.github.com/repos/bryan9411/agentmanners"
 
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
   B=$'\033[1m' DIM=$'\033[2m' RED=$'\033[31m' GREEN=$'\033[32m' YELLOW=$'\033[33m' CYAN=$'\033[36m' R=$'\033[0m'
@@ -35,7 +35,7 @@ ask() {
 }
 
 cd "$(dirname "$0")/.."
-[ -f setup.sh ] || die "找不到 setup.sh，請在 ai-workflow 專案裡執行。"
+[ -f setup.sh ] || die "找不到 setup.sh，請在 agentmanners 專案裡執行。"
 
 # ---------------------------------------------------------------------------
 # 版本號
@@ -289,6 +289,6 @@ case "$RESULT" in
     ;;
   *)
     say "${YELLOW}${B}${NEW} 已發佈${R}，但沒等到 GitHub 自動檢查的結果，請到這裡看："
-    say "  https://github.com/bryan9411/ai-workflow/actions"
+    say "  https://github.com/bryan9411/agentmanners/actions"
     ;;
 esac

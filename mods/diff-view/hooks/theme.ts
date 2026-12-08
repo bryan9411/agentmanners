@@ -143,7 +143,7 @@ async function claudeTheme($: EngineInterface, home: string): Promise<unknown> {
 // 選出配色並套用；有換配色就重畫畫面。claude 有給就用它（換主題當下的新值）
 export async function loadTheme($: EngineInterface, claude?: unknown): Promise<ThemeName> {
   const home = ((await $.env.get('HOME')) ?? '').replace(/\/+$/, '')
-  const mine = await readJson($, `${home}/.config/my-ai-workflow/theme.json`)
+  const mine = await readJson($, `${home}/.config/agentmanners/theme.json`)
   const theme = claude !== undefined ? claude : await claudeTheme($, home)
   const name = pickTheme(mine.theme, theme, await $.env.get('COLORFGBG'))
   if (applyTheme(name)) $.ui.invalidate('ui.render')

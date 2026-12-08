@@ -3,7 +3,7 @@ name: commit
 description: Commit the current changes with a concise, concrete message (prefix, title, bullet details), no AI attribution. Use only when the user explicitly invokes /commit.
 disable-model-invocation: true
 metadata:
-  installed-by: my-ai-workflow
+  installed-by: agentmanners
 ---
 
 # /commit

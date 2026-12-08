@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# my-ai-workflow 安裝程式：把全域工作流規則與 Skills 安裝到 Claude Code、Antigravity、Codex。
+# AgentManners 安裝程式：把全域工作流規則與 Skills 安裝到 Claude Code、Antigravity、Codex。
 # 相容 macOS 內建 bash 3.2 與 BSD/GNU 工具。整支腳本包在函式裡，檔尾才呼叫 main，
 # 避免 `curl | bash` 下載中斷時只執行到一半。
 set -euo pipefail
 
 VERSION="v1.10.1"   # 預設下載的 tag；--ref 可改成其他 tag 或分支
-REPO_RAW_BASE="https://raw.githubusercontent.com/bryan9411/ai-workflow"
-CONFIG_DIR="$HOME/.config/my-ai-workflow"
+REPO_RAW_BASE="https://raw.githubusercontent.com/bryan9411/agentmanners"
+CONFIG_DIR="$HOME/.config/agentmanners"
 MANIFEST_FILE="$CONFIG_DIR/manifest"
 MARK_START="<!-- WORKFLOW_START -->"
 MARK_END="<!-- WORKFLOW_END -->"
@@ -22,7 +22,7 @@ MOD_FILES=".claude-plugin/plugin.json hooks/hooks.json hooks/register.tsx"
 MODS_WITH_TYPES="codegraph-guard diff-view"
 # 畫面類 mod，多一支共用配色檔（每支內容相同，深色 Mocha／淺色 Latte）
 MODS_WITH_THEME="turn-cards status-bar diff-view code-frame reply-style"
-MARKET_NAME="my-ai-workflow"
+MARKET_NAME="agentmanners"
 MARKET_DIR="$CONFIG_DIR/marketplace"
 
 # 參數解析結果（之後的 Commit 會用到）
@@ -116,7 +116,7 @@ die() {
 }
 
 banner() {
-  info "${C_BOLD}${C_CYAN}╭─ my-ai-workflow ${VERSION} ─╮${C_RESET}"
+  info "${C_BOLD}${C_CYAN}╭─ AgentManners ${VERSION} ─╮${C_RESET}"
   info "${C_DIM}  低 Token 全端 AI 工作流${C_RESET}"
 }
 
@@ -141,11 +141,11 @@ pretty_path() {
 
 usage() {
   cat <<EOF
-my-ai-workflow 安裝程式 $VERSION
+AgentManners 安裝程式 $VERSION
 
 用法：
   bash setup.sh [選項]
-  curl -fsSL https://raw.githubusercontent.com/bryan9411/ai-workflow/main/setup.sh | bash -s -- [選項]
+  curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.sh | bash -s -- [選項]
 
 選項：
   --update          沿用上次的選擇，更新到這個版本
@@ -962,7 +962,7 @@ cleanup_tmp() {
 }
 
 make_tmp_dir() {
-  TMP_DIR=$(mktemp -d 2>/dev/null || mktemp -d -t my-ai-workflow) ||
+  TMP_DIR=$(mktemp -d 2>/dev/null || mktemp -d -t agentmanners) ||
     die "無法建立暫存資料夾，請確認 \$TMPDIR 可寫入後重試。"
   # 成功、失敗都會觸發 EXIT；Ctrl+C／終止時先轉成 exit，讓 EXIT 統一清理
   trap cleanup_tmp EXIT
@@ -1296,7 +1296,7 @@ skill_state() {
   local dir=$1
   if [ ! -e "$dir" ] && [ ! -L "$dir" ]; then
     echo none
-  elif [ -f "$dir/SKILL.md" ] && grep -Eq 'installed-by:[[:space:]]*my-ai-workflow' "$dir/SKILL.md" 2>/dev/null; then
+  elif [ -f "$dir/SKILL.md" ] && grep -Eq 'installed-by:[[:space:]]*agentmanners' "$dir/SKILL.md" 2>/dev/null; then
     echo ours
   else
     echo foreign
@@ -1474,7 +1474,7 @@ drop_gone_mods() {
 write_marketplace() {
   local list=$1 m first=1
   {
-    printf '{\n  "name": "%s",\n  "owner": { "name": "my-ai-workflow" },\n  "plugins": [\n' "$MARKET_NAME"
+    printf '{\n  "name": "%s",\n  "owner": { "name": "AgentManners" },\n  "plugins": [\n' "$MARKET_NAME"
     for m in $list; do
       [ "$first" = 1 ] || printf ',\n'
       printf '    { "name": "%s", "source": "./mods/%s" }' "$m" "$m"

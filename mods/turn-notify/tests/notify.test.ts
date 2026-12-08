@@ -9,7 +9,7 @@ function engine(on: TestOn, results: Record<string, unknown> = {}) {
   const sent: Sent[] = []
   let now = 0
   on('clock.now', () => ({ value: now }))
-  on('session.cwd', () => ({ value: '/Users/u/ai-workflow' }))
+  on('session.cwd', () => ({ value: '/Users/u/agentmanners' }))
   on('turn.start', (_, e) => ({ turnId: (e as { turnId?: string }).turnId ?? 't' }) as never)
   on('turn.complete', () => ({ text: 'done' }) as never)
   on('tool.call', (_, e) => {
@@ -97,7 +97,7 @@ function session(on: TestOn, surface: string, notifyJson: string | null) {
   on('session.surfaces', () => ({ value: [surface] }) as never)
   on('env.get', (_, e) => ({ value: (e as { name?: string }).name === 'HOME' ? '/home/u' : undefined }) as never)
   on('fs.read', (_, e) => {
-    if (notifyJson !== null && (e as { path?: unknown }).path === '/home/u/.config/my-ai-workflow/notify.json') return { value: notifyJson } as never
+    if (notifyJson !== null && (e as { path?: unknown }).path === '/home/u/.config/agentmanners/notify.json') return { value: notifyJson } as never
     throw new Error('no such file')
   })
 }
@@ -127,7 +127,7 @@ test('a command Blast Radius holds is notified right away, once', async ($, on) 
   const sent: Sent[] = []
   let held: unknown = null
   const clock = mock.clock(on, { now: 1_000_000 })
-  on('session.cwd', () => ({ value: '/Users/u/ai-workflow' }))
+  on('session.cwd', () => ({ value: '/Users/u/agentmanners' }))
   on('turn.start', (_, e) => ({ turnId: (e as { turnId?: string }).turnId ?? 't' }) as never)
   on('turn.complete', () => ({ text: 'done' }) as never)
   on('state.get', (_, e) => {

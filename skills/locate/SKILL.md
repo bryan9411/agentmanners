@@ -3,7 +3,7 @@ name: locate
 description: Quickly locate where a keyword, URL, on-screen text, or described behavior lives in an unfamiliar codebase and list at most 5 file:line entries. Use only when the user explicitly invokes /locate.
 disable-model-invocation: true
 metadata:
-  installed-by: my-ai-workflow
+  installed-by: agentmanners
 ---
 
 # /locate

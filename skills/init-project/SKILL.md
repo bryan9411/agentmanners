@@ -3,7 +3,7 @@ name: init-project
 description: Initialize or complete this project's AI rule file ({{RULE_FILE}}) with verified Commands and a short Architecture section. Use only when the user explicitly invokes /init-project.
 disable-model-invocation: true
 metadata:
-  installed-by: my-ai-workflow
+  installed-by: agentmanners
 ---
 
 # /init-project

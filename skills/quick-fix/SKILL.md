@@ -3,7 +3,7 @@ name: quick-fix
 description: Debug fast from the last 10 lines of an error message, state the root cause in one sentence, and apply the smallest possible fix. Use only when the user explicitly invokes /quick-fix.
 disable-model-invocation: true
 metadata:
-  installed-by: my-ai-workflow
+  installed-by: agentmanners
 ---
 
 # /quick-fix

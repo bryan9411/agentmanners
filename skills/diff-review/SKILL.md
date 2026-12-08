@@ -3,7 +3,7 @@ name: diff-review
 description: Review the current uncommitted changes before a commit for security, edge cases, and frontend/backend contract consistency. Use only when the user explicitly invokes /diff-review.
 disable-model-invocation: true
 metadata:
-  installed-by: my-ai-workflow
+  installed-by: agentmanners
 ---
 
 # /diff-review

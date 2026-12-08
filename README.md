@@ -1,4 +1,4 @@
-# my-ai-workflow
+# AgentManners
 
 一套給 AI 寫程式用的「工作規則＋常用指令」，一行指令就能裝到 **Claude Code、Antigravity、Codex**。
 
@@ -19,13 +19,13 @@
 **1. 安裝**（macOS、Linux；Windows 請在 WSL 裡執行）
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/bryan9411/ai-workflow/main/setup.sh | bash
+curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.sh | bash
 ```
 
 想先看看會改哪些檔案，可以先預演（不會真的寫入）：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/bryan9411/ai-workflow/main/setup.sh | bash -s -- --dry-run
+curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.sh | bash -s -- --dry-run
 ```
 
 **2. 開一個新對話**：裝好後要開新對話才會生效。
@@ -198,7 +198,7 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/ai-workflow/main/setup.sh
 | 通知太多、太少，或想關掉 | 跑 `--config` 選單調整門檻秒數或關閉 |
 | 通知出不來 | 到 macOS 系統設定 → 通知，確認終端機 App（如 iTerm2）允許通知 |
 | 裝了守門 mod，全域規則還要嗎 | 要。Codex、Antigravity 和桌面版一般聊天不會載入 mod，守門 mod 只是規則的保險 |
-| 在哪裡看已安裝的 mod | Claude Code 裡輸入 `/plugin`，名稱後面帶 `@my-ai-workflow` |
+| 在哪裡看已安裝的 mod | Claude Code 裡輸入 `/plugin`，名稱後面帶 `@agentmanners` |
 | Claude Code 改版後畫面怪怪的 | mod 用的功能還在早期階段，失效時畫面會回到原本的樣子，不影響使用。跑 `--doctor` 可以查出是哪個 mod 不相容 |
 
 ## 更新、設定與移除
@@ -207,16 +207,16 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/ai-workflow/main/setup.sh
 
 ```bash
 # 更新到最新版（沿用上次的選擇）
-curl -fsSL https://raw.githubusercontent.com/bryan9411/ai-workflow/main/setup.sh | bash -s -- --update
+curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.sh | bash -s -- --update
 
 # 改 mod 設定：配色、通知門檻、啟用或停用 mod
-curl -fsSL https://raw.githubusercontent.com/bryan9411/ai-workflow/main/setup.sh | bash -s -- --config
+curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.sh | bash -s -- --config
 
 # 健康檢查：規則、Skills、mod、設定檔有沒有問題（只讀，不改任何檔案）
-curl -fsSL https://raw.githubusercontent.com/bryan9411/ai-workflow/main/setup.sh | bash -s -- --doctor
+curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.sh | bash -s -- --doctor
 
 # 移除
-curl -fsSL https://raw.githubusercontent.com/bryan9411/ai-workflow/main/setup.sh | bash -s -- --uninstall
+curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.sh | bash -s -- --uninstall
 ```
 
 想加裝選用的 Skill 或 mod：再跑一次一般安裝，在選單勾選；已裝的不會重複安裝。
@@ -262,16 +262,16 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/ai-workflow/main/setup.sh
 | Antigravity | `~/.gemini/GEMINI.md` | `~/.gemini/config/skills/` | `/<名稱>` |
 | Codex | `~/.codex/AGENTS.md` | `~/.agents/skills/` | `$<名稱>`（或輸入 `/skills` 挑選） |
 
-mod 與設定檔放在 `~/.config/my-ai-workflow/`，不要手動刪除，要移除請用 `--uninstall`。
+mod 與設定檔放在 `~/.config/agentmanners/`，不要手動刪除，要移除請用 `--uninstall`。
 
 **本機補充檔（`*.local.md`）在各工具有差別嗎？**
 Claude Code 會自動讀 `CLAUDE.local.md`。Antigravity 的 `GEMINI.local.md`、Codex 的 `AGENTS.local.md` 是靠全域規則提醒 AI 去讀，偶爾會漏讀，提醒它一句就好。
 
 **已經有同名的 Skill 怎麼辦？**
-安裝時會問要跳過（預設）還是覆蓋；加 `--yes` 安裝時一律跳過。選覆蓋的話，原本的資料夾會先備份到 `~/.config/my-ai-workflow/backup/<工具>/<名稱>/`，移除時會問要不要搬回來。
+安裝時會問要跳過（預設）還是覆蓋；加 `--yes` 安裝時一律跳過。選覆蓋的話，原本的資料夾會先備份到 `~/.config/agentmanners/backup/<工具>/<名稱>/`，移除時會問要不要搬回來。
 
 **不想用選單，可以手動改設定嗎？**
-可以。在 `~/.config/my-ai-workflow/` 建立：
+可以。在 `~/.config/agentmanners/` 建立：
 
 | 檔案 | 內容範例 | 說明 |
 |---|---|---|

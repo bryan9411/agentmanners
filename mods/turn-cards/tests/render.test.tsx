@@ -17,7 +17,7 @@ const END = {
 const WELCOME = {
   plugin: 'turn-cards',
   component: 'Welcome',
-  props: { version: '2.1.332', model: 'Opus 5.5', plan: 'Max', cwd: '~/Documents/ai-workflow', agent: null, isLive: true },
+  props: { version: '2.1.332', model: 'Opus 5.5', plan: 'Max', cwd: '~/Documents/agentmanners', agent: null, isLive: true },
 } as const
 
 const TOOL = {

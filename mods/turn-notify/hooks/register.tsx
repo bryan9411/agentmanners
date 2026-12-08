@@ -12,7 +12,7 @@ const BLAST_HELD = { plugin: 'blast-radius', key: 'held' } as const
 // 長任務做完、有失敗、或 Claude 在等你回答時，送一則系統通知（照你在 Claude Code 的通知設定送出，
 // iTerm2 等終端機會變成 macOS 通知）。只在終端機生效。
 // 一輪超過門檻秒數（預設 60）才通知；有失敗一律通知；你按 Esc 中斷的不通知；子代理的一輪不算。
-// 設定檔 ~/.config/my-ai-workflow/notify.json：{"seconds": 90} 改門檻，{"enabled": false} 關閉。
+// 設定檔 ~/.config/agentmanners/notify.json：{"seconds": 90} 改門檻，{"enabled": false} 關閉。
 // 權限詢問框與閒置 60 秒，Claude Code 本身就會通知，這裡不重複發。
 // 另一個 mod Blast Radius 擋下指令等你確認時，立刻通知（它 60 秒沒按就自動取消，不能等）。
 
@@ -157,7 +157,7 @@ export function questionMessage(tool: string, input: unknown, task: string): { t
 async function loadConfig($: EngineInterface): Promise<Config> {
   try {
     const home = ((await $.env.get('HOME')) ?? '').replace(/\/+$/, '')
-    return parseConfig(JSON.parse(await $.fs.read(`${home}/.config/my-ai-workflow/notify.json`)))
+    return parseConfig(JSON.parse(await $.fs.read(`${home}/.config/agentmanners/notify.json`)))
   } catch {
     return parseConfig(null)
   }

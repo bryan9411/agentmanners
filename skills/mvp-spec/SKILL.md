@@ -3,7 +3,7 @@ name: mvp-spec
 description: Turn a one-line project idea plus tech stack into a concise SPEC.md (MVP scope, data model, pages and APIs, phased tasks) after asking a few key questions; in an empty repo, also create a starter project with lint, typecheck and test but no features; then optionally split the spec into task cards (docs/PLAN.md + docs/tasks/). Use only when the user explicitly invokes /mvp-spec.
 disable-model-invocation: true
 metadata:
-  installed-by: my-ai-workflow
+  installed-by: agentmanners
 ---
 
 # /mvp-spec
