@@ -2136,7 +2136,8 @@ doctor_skills() {
       doc_ok "$(tool_label "$t") Skills 都在（$(printf '%s' "$2" | wc -w | tr -d ' ') 個）"
     else
       doc_warn "$(tool_label "$t") 少了 Skill：$missing"
-      doc_hint "你自己刪的可以不理；要補回來：bash setup.sh --update"
+      # 更新不會補回少掉的項目，要用一般安裝指定工具與 Skill
+      doc_hint "你自己刪的可以不理；要補回來（--update 不會補）：bash setup.sh --tools=$t --skills=$(printf '%s' "$missing" | tr ' ' ',')"
     fi
   done
 }
