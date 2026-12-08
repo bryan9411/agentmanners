@@ -512,3 +512,57 @@ test('/am-report forget all lists everything, confirm clears it all and counting
   await $.turn.complete({ turnId: 't9', answer: 'ok', durationMs: 5, isAborted: false, usage: null } as never)
   expect(w.ledger().days['2026-12-08']).toEqual({ [APP]: { cost: { usd: 0.4, turns: 1 } } })
 })
+
+// 有畫面時，forget 直接跳出「刪除／取消」對話框，不用再打 confirm
+function dialog(on: TestOn, answer: string | null) {
+  const asked: string[] = []
+  on('session.surfaces', () => ({ value: ['terminal'] }) as never)
+  on('tool.call', { tool: 'AskUserQuestion' }, (_: unknown, e: { questions: { question: string; options: { label: string }[] }[] }) => {
+    const q = e.questions[0]!
+    asked.push(`${q.question}｜${q.options.map(o => o.label).join('/')}`)
+    if (answer === null) throw new Error('dismissed')
+    return { result: { questions: e.questions, answers: { [q.question]: answer } }, text: '' } as never
+  })
+  return asked
+}
+
+function siteLedger() {
+  const l = emptyLedger()
+  addCounts(l.days, '2026-12-07', SITE, 'cost', { usd: 2.5, turns: 3 })
+  addCounts(l.days, '2026-12-08', APP, 'cost', { usd: 1, turns: 1 })
+  return JSON.stringify(l)
+}
+
+test('on a screen, forget asks 刪除／取消 in a dialog; 刪除 deletes at once', async ($, on) => {
+  const w = engine(on, { files: { [STATS]: siteLedger() } })
+  const asked = dialog(on, '刪除')
+  const r = (await run($ as never, 'forget site')).text!
+  expect(asked.length).toBe(1)
+  expect(asked[0]).toContain('要刪掉專案「site」（/work/site）的統計')
+  expect(asked[0]).toContain('確定要刪除嗎？｜刪除/取消')
+  expect(r).toContain('已刪掉專案「site」的統計')
+  expect(w.ledger().days['2026-12-07']).toBeUndefined()
+})
+
+test('取消 in the dialog deletes nothing', async ($, on) => {
+  const w = engine(on, { files: { [STATS]: siteLedger() } })
+  dialog(on, '取消')
+  expect((await run($ as never, 'forget all')).text).toBe('已取消，沒有刪除任何東西。')
+  expect(w.ledger().days['2026-12-07']).toBeDefined()
+})
+
+test('a dismissed dialog deletes nothing and shows the command to type instead', async ($, on) => {
+  const w = engine(on, { files: { [STATS]: siteLedger() } })
+  dialog(on, null)
+  const r = (await run($ as never, 'forget site')).text!
+  expect(r).toContain('確定的話請輸入：/am-report forget site confirm')
+  expect(w.ledger().days['2026-12-07']).toBeDefined()
+})
+
+test('the report ends with a hint of what else it takes; a saved file does not include it', async ($, on) => {
+  const w = engine(on)
+  await $.session.start({ surface: 'terminal', isInteractive: true, cwd: APP } as never)
+  const r = (await run($ as never, 'today save')).text!
+  expect(r).toMatch(/還可以：today · yesterday · 2026-12-05 · 30d · month · here（只看這個專案）· save（存檔）· forget <專案> · forget all$/)
+  expect(w.files.get(`${DIR}/reports/2026-12-08.md`)!.text).not.toContain('還可以')
+})

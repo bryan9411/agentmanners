@@ -34,6 +34,9 @@ import { loadSessions } from './transcripts'
 
 const DEFAULT_KEEP_DAYS = 90
 
+// 報表最下面的提示：還能怎麼用（只顯示在畫面上，存檔的報告不含）
+export const HINT = '還可以：today · yesterday · 2026-12-05 · 30d · month · here（只看這個專案）· save（存檔）· forget <專案> · forget all'
+
 // Claude Code 的設定資料夾（對話紀錄在它的 projects/ 底下）：CLAUDE_CONFIG_DIR，沒設就是 ~/.claude
 async function claudeDir($: EngineInterface): Promise<string | undefined> {
   const custom = await $.env.get('CLAUDE_CONFIG_DIR')
@@ -82,19 +85,34 @@ async function cleanReports($: EngineInterface, dir: string, all: boolean): Prom
   return removed
 }
 
+// 刪除前確認：有畫面時跳出「刪除／取消」對話框。
+// 沒有畫面（claude -p）、對話框被關掉或叫不出來時回 'none'：改成列出預覽和要再輸入的確認指令，什麼都不刪。
+async function askDelete($: EngineInterface, preview: readonly string[]): Promise<'delete' | 'cancel' | 'none'> {
+  const surfaces = await $.session.surfaces().catch(() => [])
+  if (surfaces.length === 0) return 'none'
+  try {
+    const answer = await $.ui.ask(`${preview.join('\n')}\n確定要刪除嗎？`, { options: ['刪除', '取消'], header: 'am-report' })
+    return answer === '刪除' ? 'delete' : 'cancel'
+  } catch {
+    return 'none'
+  }
+}
+
 // /am-report forget all [confirm]：全部清掉、從現在重新計算（記帳資料、存過的報告都刪）
 async function runForgetAll($: EngineInterface, dir: string, confirm: boolean): Promise<string> {
   const before = await readLedger($, dir)
   const reports = (await $.fs.list(`${dir}/reports`).catch(() => [])).filter(f => f.kind === 'file' && f.name.endsWith('.md'))
   const sum = forgetSummary(before, ALL)
   if (!confirm) {
-    return [
+    const preview = [
       '要清掉 am-report 的全部統計，從現在開始重新計算：',
       `  - ${sum.projects} 個專案、${spanText(sum)}的記帳資料（花費 $${sum.usd.toFixed(2)}、守門紀錄 ${sum.guards} 次）`,
       ...(reports.length ? [`  - ${reports.length} 份存過的報告`] : []),
       '刪掉後沒辦法復原；Claude Code 的對話紀錄不會動，只是現在以前的對話不再算進報表。',
-      '確定的話請輸入：/am-report forget all confirm',
-    ].join('\n')
+    ]
+    const choice = await askDelete($, preview)
+    if (choice === 'cancel') return '已取消，沒有刪除任何東西。'
+    if (choice === 'none') return [...preview, '確定的話請輸入：/am-report forget all confirm'].join('\n')
   }
   const now = await $.clock.now()
   const ok = await change($, dir, l => forgetAll(l, now, dayKey(now))).catch(() => false)
@@ -130,12 +148,14 @@ async function runForget($: EngineInterface, dir: string, query: string, confirm
     ...(reports.length ? [`${reports.length} 份這個專案的存檔報告（${prefix}…）`] : []),
   ]
   if (!confirm) {
-    return [
+    const preview = [
       `要刪掉專案「${name}」（${project}）的統計：`,
       ...what.map(w => `  - ${w}`),
       '刪掉後沒辦法復原；Claude Code 的對話紀錄不會動，只是報表不再算它們。',
-      `確定的話請輸入：/am-report forget ${query} confirm`,
-    ].join('\n')
+    ]
+    const choice = await askDelete($, preview)
+    if (choice === 'cancel') return '已取消，沒有刪除任何東西。'
+    if (choice === 'none') return [...preview, `確定的話請輸入：/am-report forget ${query} confirm`].join('\n')
   }
   const now = await $.clock.now()
   const ok = await change($, dir, l => forgetProject(l, project, now, dayKey(now))).catch(() => false)
@@ -203,7 +223,7 @@ async function runReport($: EngineInterface, args: string): Promise<string> {
   const oldest = sessions.length ? sessions[0]!.day : null
   const text = render({ range, rows, ledger, project, missing, oldestTranscript: oldest })
   await cleanReports($, dir, false).catch(() => 0)
-  if (!a.save) return text
+  if (!a.save) return `${text}\n\n${HINT}`
 
   const file = project === undefined ? range.file : projectFile(projectNames([project]).get(project) ?? 'project', range.file)
   const path = `${dir}/reports/${file}`
@@ -213,7 +233,7 @@ async function runReport($: EngineInterface, args: string): Promise<string> {
     () => true,
     () => false,
   )
-  return `${text}\n\n${saved ? `已存檔：${path}` : `存檔失敗：${path}`}`
+  return `${text}\n\n${saved ? `已存檔：${path}` : `存檔失敗：${path}`}\n${HINT}`
 }
 
 export const register: Register = on => {
