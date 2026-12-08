@@ -11,11 +11,11 @@ const NOW = Date.parse('2026-12-07T10:00:00Z')
 type TestOn = Parameters<Extract<Parameters<typeof test>[1], (...args: never[]) => unknown>>[1]
 
 // 測試環境沒有真的 session，給固定值；effortLevel 可以在測試中途改
-function stubs(on: TestOn, settings: { effortLevel?: string }, rateLimits: unknown[] = []) {
+function stubs(on: TestOn, settings: { effortLevel?: string }, rateLimits: unknown[] = [], context = { tokens: 39_000, window: 1_000_000, percent: 4 }) {
   on('session.model', () => ({ value: 'claude-opus-5-5' }))
   on('session.cwd', () => ({ value: '/Users/someone/Documents/Baton' }))
   on('session.usage', () => ({
-    value: { startedAt: 0, context: { tokens: 39_000, window: 1_000_000, percent: 4 }, rateLimits, cost: { usd: 0.15 } },
+    value: { startedAt: 0, context, rateLimits, cost: { usd: 0.15 } },
   }) as never)
   on('clock.now', () => ({ value: NOW }) as never)
   on('settings.read', () => ({ value: { ...settings } }) as never)
@@ -39,6 +39,7 @@ test('terminal: draws model, folder, branch, ctx and cost', async ($, on) => {
   expect(shown).toContain(' ~/Documents/Baton ')
   expect(shown).toContain(' ⎇ dev ± ')
   expect(shown).toContain(' ctx 39k/1M ')
+  expect(shown).not.toContain('建議開新對話')
   expect(shown).toContain(' $0.15 ')
   await ui.unmount()
 })
@@ -85,5 +86,14 @@ test('a statusLine command of your own is left as it is', async ($, on) => {
   stubs(on, { effortLevel: 'medium' })
   const ui = await $.ui.mount({ ...BAR, props: { ...BAR.props, text: 'my own line' }, surface: 'terminal' })
   expect(await texts(ui)).not.toContain('Opus 5.5')
+  await ui.unmount()
+})
+
+test('context at 70% or more: suggests a new conversation', async ($, on) => {
+  stubs(on, { effortLevel: 'medium' }, [], { tokens: 720_000, window: 1_000_000, percent: 72 })
+  const ui = await $.ui.mount({ ...BAR, surface: 'terminal' })
+  const shown = await texts(ui)
+  expect(shown).toContain(' ctx 720k/1M ')
+  expect(shown).toContain(' ⚠ 建議開新對話 ')
   await ui.unmount()
 })

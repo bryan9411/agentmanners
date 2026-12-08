@@ -1,7 +1,7 @@
 import type { EngineInterface, Register } from 'claude-code'
 import { loadTheme, themed, watchTheme } from './theme'
 
-// 狀態列：模型 · effort │ 路徑 │ git 分支 │ ctx │ 5h／7d 用量 │ 花費（深色 Mocha、淺色 Latte 色塊，見 theme.ts）
+// 狀態列：模型 · effort │ 路徑 │ git 分支 │ ctx（70% 起加開新對話提醒）│ 5h／7d 用量 │ 花費（深色 Mocha、淺色 Latte 色塊，見 theme.ts）
 // 狀態列這個元件只在終端機出現；保險起見仍判斷，其他介面一律照原樣。
 
 const C = themed(p => ({
@@ -96,6 +96,10 @@ function limitText(w: RateLimit | undefined, label: string, now: number): { text
 
 const pctColor = (pct: number) => (pct >= 80 ? C.red : pct >= 50 ? C.yellow : C.green)
 
+// 上下文用到 70% 起提醒開新對話（快自動壓縮時品質會下降）；85% 起改紅色
+export const CTX_HINT_PCT = 70
+const hintColor = (pct: number) => (pct >= 85 ? C.red : C.yellow)
+
 export const register: Register = on => {
   const ef: Effort = { turn: null, settingsAtTurn: null }
 
@@ -146,6 +150,7 @@ export const register: Register = on => {
     const pct = ctx?.percent ?? 0
     const ctxColor = pctColor(pct)
     const ctxText = ctx ? `ctx ${short(ctx.tokens ?? 0)}/${short(ctx.window)}` : null
+    const ctxHint = ctx && pct >= CTX_HINT_PCT ? '⚠ 建議開新對話' : null
     // 方案的 5 小時、7 天用量（API key 等沒有方案限制的情況就不顯示）
     const now = await $.clock.now().catch(() => Date.now())
     const limits = (usage?.rateLimits ?? []) as readonly RateLimit[]
@@ -168,6 +173,7 @@ export const register: Register = on => {
           {seg(dir, C.surface0, C.blue)}
           {branch ? seg(branch, C.surface1, C.green) : null}
           {ctxText ? seg(ctxText, C.surface0, ctxColor) : null}
+          {ctxHint ? seg(ctxHint, hintColor(pct), C.crust, true) : null}
           {five ? seg(five.text, C.surface1, pctColor(five.pct)) : null}
           {seven ? seg(seven.text, C.surface0, pctColor(seven.pct)) : null}
           {cost ? seg(cost, C.surface1, C.peach) : null}
