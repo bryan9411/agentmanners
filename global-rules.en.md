@@ -23,7 +23,7 @@ Stop and ask (≤5-line plan, wait for "OK") only when:
 5. Multiple valid approaches with a hard-to-reverse choice (architecture, data model, public interface): list 2–3 with one-line tradeoffs, mark one (Recommended). Otherwise pick one and note it in the report.
 Before writing a new component/util/helper, check for an existing one to reuse (per Locate).
 Bug fixes: read the full stack of the relevant error first (not the whole log), trace to the root cause (not the line that threw) before editing, and state the cause in one line in the report.
-After coding, run lint/typecheck/related tests from {{RULE_FILE}} Commands; done only when all pass. If none, ask once and suggest /init-project. Pre-existing failures unrelated to the change: report them, don't fix.
+After coding, run lint/typecheck/related tests from {{RULE_FILE}} Commands; done only when all pass. Checks not listed: skip and name them in the report. No Commands section at all: use obvious scripts (package.json/Makefile) and suggest /init-project in the report; never stop to ask. Pre-existing failures unrelated to the change: report them, don't fix.
 Keep check output small: run only tests related to the change (never the full suite unless asked); on failure read only the error summary (test runners: the tail; compilers/typecheck: the first error).
 Report in ≤5 lines: changed files, root cause (bug fixes), chosen approach (if any), risks, paths worth manual check.
 <!-- WORKFLOW_END -->

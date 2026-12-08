@@ -23,7 +23,7 @@ Never read or print `.env*`, secret/credential files, or env vars.
 - Read project config only (e.g. `package.json`, lockfiles, `tsconfig.json`, `pyproject.toml`, `go.mod`, `Makefile`, CI config) and list top-level directories.
 - Detect the package manager from the lockfile.
 - Draft two sections, plus a third only if `docs/PLAN.md` exists:
-  - `## Commands`: must list dev, build, typecheck, lint, and single-file test commands (the global workflow runs these after coding).
+  - `## Commands`: dev, build, typecheck, lint, and single-file test commands (the global workflow runs these after coding). List only commands whose tool is configured; never invent one. Name missing checks in the report and offer setup as a separate step (adding a dependency needs OK).
   - `## Architecture`: key directories and how they relate, one line each.
   - `## Plan`: one line — `When asked to continue, follow the "How to continue" line at the top of docs/PLAN.md.`
 
