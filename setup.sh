@@ -26,7 +26,8 @@ MARKET_NAME="my-ai-workflow"
 MARKET_DIR="$CONFIG_DIR/marketplace"
 
 # 參數解析結果（之後的 Commit 會用到）
-MODE="install"        # install | update | uninstall | doctor
+MODE="install"        # install | update | uninstall | doctor | config
+CANCEL_WHAT="安裝"     # 取消時訊息裡的動作名稱
 DRY_RUN=0
 ASSUME_YES=0
 FORCE=0
@@ -150,6 +151,7 @@ my-ai-workflow 安裝程式 $VERSION
   --update          沿用上次的選擇，更新到這個版本
   --uninstall       移除本工作流安裝的規則區塊與 Skills
   --doctor          健康檢查：規則、Skills、mod 是否正常（只讀）
+  --config          設定選單：mod 配色、通知門檻、啟用或停用 mod
   --dry-run         只列出將執行的動作，不寫入任何檔案
   --yes             不跳選單，全部取預設值（非互動模式）
   --force           沒偵測到任何 AI 工具時仍繼續安裝
@@ -531,7 +533,7 @@ is_detected() {
 }
 
 cancel_install() {
-  info "已取消安裝，沒有寫入任何檔案。"
+  info "已取消${CANCEL_WHAT}，沒有寫入任何檔案。"
   exit 0
 }
 
@@ -564,7 +566,7 @@ menu_cancel() {
   menu_restore
   printf '\r\033[2K' >/dev/tty # 取消訊息蓋掉按鍵提示那一行
   [ "${1:-0}" != 0 ] || cancel_install
-  info "已取消安裝，沒有寫入任何檔案。"
+  info "已取消${CANCEL_WHAT}，沒有寫入任何檔案。"
   exit "$1"
 }
 
@@ -2187,6 +2189,158 @@ run_doctor() {
 }
 
 # ---------------------------------------------------------------------------
+# 設定選單（--config）：主題、通知、開關 mod。先問完全部，最後才一起寫入
+# ---------------------------------------------------------------------------
+
+# json_value <檔案> <鍵>：粗略取出 "鍵": 值 的值（字串去掉引號）；檔案不存在或沒有這個鍵印空字串
+json_value() {
+  [ -f "$1" ] || return 0
+  tr -d '\r\n' <"$1" | grep -Eo "\"$2\"[[:space:]]*:[[:space:]]*(\"[^\"]*\"|[^,}[:space:]]+)" |
+    head -n 1 | sed -E 's/^[^:]*:[[:space:]]*//; s/^"//; s/"$//' || true
+}
+
+has_word() {
+  case " $1 " in *" $2 "*) return 0 ;; esac
+  return 1
+}
+
+# 已安裝的 mod 裡有沒有任一個在清單中
+any_mod_in() {
+  local m
+  for m in $1; do
+    ! has_word "$2" "$m" || return 0
+  done
+  return 1
+}
+
+config_theme() {
+  local cur reply
+  cur=$(json_value "$CONFIG_DIR/theme.json" theme)
+  case "$cur" in mocha | latte | auto) ;; *) cur=auto ;; esac
+  info "  ${C_BOLD}配色${C_RESET}（目前：${cur}）"
+  info "  [1] auto   跟著 Claude Code 的 /theme"
+  info "  [2] mocha  固定深色"
+  info "  [3] latte  固定淺色"
+  while :; do
+    reply=$(ask "  輸入編號，直接按 Enter 保留目前，q 取消：" "")
+    case "$reply" in
+      "") NEW_THEME=""; break ;;
+      1) NEW_THEME=auto; break ;;
+      2) NEW_THEME=mocha; break ;;
+      3) NEW_THEME=latte; break ;;
+      q | Q) cancel_install ;;
+      *) warn "請輸入 1 到 3" ;;
+    esac
+  done
+  [ "$NEW_THEME" != "$cur" ] || NEW_THEME=""
+  info ""
+}
+
+config_notify() {
+  local enabled secs cur reply
+  enabled=$(json_value "$CONFIG_DIR/notify.json" enabled)
+  secs=$(json_value "$CONFIG_DIR/notify.json" seconds)
+  case "$secs" in "" | *[!0-9]*) secs=60 ;; esac
+  if [ "$enabled" = false ]; then cur="關閉"; else cur="開啟，超過 $secs 秒才通知"; fi
+  info "  ${C_BOLD}turn-notify 通知${C_RESET}（目前：${cur}）"
+  while :; do
+    reply=$(ask "  輸入門檻秒數（例如 120）、off 關閉，直接按 Enter 保留目前，q 取消：" "")
+    case "$reply" in
+      "") NEW_NOTIFY=""; break ;;
+      off | OFF) NEW_NOTIFY="{\"enabled\": false, \"seconds\": $secs}"; break ;;
+      q | Q) cancel_install ;;
+      *[!0-9]*) warn "請輸入整數秒數或 off" ;;
+      *) NEW_NOTIFY="{\"enabled\": true, \"seconds\": $((10#$reply))}"; break ;;
+    esac
+  done
+  # 跟目前一樣就不寫
+  if [ "$enabled" != false ] && [ "$NEW_NOTIFY" = "{\"enabled\": true, \"seconds\": $secs}" ]; then NEW_NOTIFY=""; fi
+  if [ "$enabled" = false ] && [ "$NEW_NOTIFY" = "{\"enabled\": false, \"seconds\": $secs}" ]; then NEW_NOTIFY=""; fi
+  info ""
+}
+
+# 已安裝的 mod 用核取方塊開關；結果放在 MOD_TOGGLES（每項 enable:名稱 或 disable:名稱）
+config_mods() {
+  local mods=$1 m i=0 was picked
+  MOD_TOGGLES=""
+  load_claude_lists
+  if [ "$CLAUDE_PLUGINS" = "?" ]; then
+    warn "讀不到 Claude Code 的 plugin 清單，略過開關 mod"
+    return 0
+  fi
+  if ! can_draw_menu; then
+    info "  ${C_DIM}這個終端機畫不出選單，開關 mod 請在 Claude Code 輸入 /plugin${C_RESET}"
+    return 0
+  fi
+  info "  ${C_BOLD}啟用哪些 mod${C_RESET}（打勾＝啟用；停用後檔案還在，之後可再打開）："
+  MENU_LABELS=()
+  MENU_STATE=()
+  for m in $mods; do
+    MENU_LABELS[$i]="$(printf '%-16s' "$m") ${C_DIM}$(mod_desc "$m")${C_RESET}"
+    if [ "$(plugin_enabled "$m@$MARKET_NAME")" = false ]; then MENU_STATE[$i]=0; else MENU_STATE[$i]=1; fi
+    i=$((i + 1))
+  done
+  checkbox_menu
+  i=0
+  for m in $mods; do
+    was=1
+    [ "$(plugin_enabled "$m@$MARKET_NAME")" != false ] || was=0
+    picked=0
+    ! has_word "$MENU_PICKED" "$((i + 1))" || picked=1
+    if [ "$was" = 1 ] && [ "$picked" = 0 ]; then MOD_TOGGLES="${MOD_TOGGLES:+$MOD_TOGGLES }disable:$m"; fi
+    if [ "$was" = 0 ] && [ "$picked" = 1 ]; then MOD_TOGGLES="${MOD_TOGGLES:+$MOD_TOGGLES }enable:$m"; fi
+    i=$((i + 1))
+  done
+  info ""
+}
+
+run_config() {
+  local mods x changed=0
+  NEW_THEME=""
+  NEW_NOTIFY=""
+  MOD_TOGGLES=""
+  CANCEL_WHAT="設定"
+  step 1 2 "選擇設定（直接按 Enter 保留目前的值）"
+  [ "$INTERACTIVE" = 1 ] ||
+    die "--config 需要在終端機互動執行；也可以手動編輯 $(pretty_path "$CONFIG_DIR") 裡的 theme.json、notify.json。"
+  [ -f "$MANIFEST_FILE" ] || die "找不到安裝紀錄（$(pretty_path "$MANIFEST_FILE")），請先安裝。"
+  resolve_choices "$(manifest_field mods)" "$OPTIONAL_MODS" 0
+  mods=$CHOICES
+  if [ -z "$mods" ]; then
+    info "  沒有安裝任何 mod，沒有可設定的項目。要加裝 mod，請再跑一次一般安裝並在選單勾選。"
+    return 0
+  fi
+  has_cmd claude || die "找不到 claude 指令，無法設定 mod。"
+
+  ! any_mod_in "$mods" "$MODS_WITH_THEME" || config_theme
+  ! has_word "$mods" turn-notify || config_notify
+  config_mods "$mods"
+
+  if [ "$DRY_RUN" = 1 ]; then x="將執行的動作"; else x="寫入設定"; fi
+  step 2 2 "$x"
+  if [ -n "$NEW_THEME" ]; then
+    printf '{"theme": "%s"}\n' "$NEW_THEME" | fs_write "$CONFIG_DIR/theme.json" "（配色 ${NEW_THEME}）"
+    changed=1
+  fi
+  if [ -n "$NEW_NOTIFY" ]; then
+    printf '%s\n' "$NEW_NOTIFY" | fs_write "$CONFIG_DIR/notify.json"
+    changed=1
+  fi
+  for x in $MOD_TOGGLES; do
+    run_claude "${x%%:*} ${x#*:} " plugin "${x%%:*}" "${x#*:}@$MARKET_NAME" -s user || true
+    changed=1
+  done
+  gap
+  if [ "$changed" = 0 ]; then
+    info "沒有任何變更。"
+  elif [ "$DRY_RUN" = 1 ]; then
+    info "${C_YELLOW}預演結束，沒有寫入任何檔案。${C_RESET}"
+  else
+    info "${C_GREEN}${C_BOLD}完成 ✔${C_RESET} 重開 Claude Code 對話，或在對話裡輸入 /reload-plugins 生效。"
+  fi
+}
+
+# ---------------------------------------------------------------------------
 # 參數解析
 # ---------------------------------------------------------------------------
 
@@ -2196,6 +2350,7 @@ parse_args() {
       --uninstall) MODE="uninstall" ;;
       --update) MODE="update" ;;
       --doctor) MODE="doctor" ;;
+      --config) MODE="config" ;;
       --dry-run) DRY_RUN=1 ;;
       --yes | -y) ASSUME_YES=1 ;;
       --force) FORCE=1 ;;
@@ -2247,6 +2402,10 @@ main() {
     doctor)
       run_doctor
       return $?
+      ;;
+    config)
+      run_config
+      return 0
       ;;
     update)
       step 1 2 "更新內容（沿用上次的選擇）"

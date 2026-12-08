@@ -113,7 +113,7 @@ AI 寫完會自己跑 lint、typecheck 和相關測試，全部通過才算完�
 | `reply-style` | 回答排版美化：標題加色條與細線、行內程式碼加底色、檔案路徑加底線、清單符號上色；「注意／警告／提示／建議」開頭的引用變成彩色框，表格加框，結尾的問句加亮。程式碼區塊不動，複製出來仍是原文 |
 | `turn-notify` | 一輪做超過 60 秒才完成、有指令最後仍失敗、或做超過 60 秒後停下來問你問題時，發一則只講重點的系統通知，如「✓ 完成: 幫我跑 release.sh 發 v1.9.0」「✗ 沒完成: 修正登入錯誤（測試 2 個失敗）」「❓ 在問你: 要用哪個資料庫？」；有裝 Blast Radius mod 時，它擋下指令等你按確認也會立刻通知。中途失敗、後來修好的不算失敗；按 Esc 中斷的不通知；權限詢問與閒置等待，Claude Code 本身就會通知，不重複發 |
 
-畫面類 mod 共用一套配色：深色終端機用 Catppuccin Mocha，淺色用 Latte（字色調深，淺底上也看得清楚）。預設跟著 Claude Code 的主題（`/theme`）自動選；Claude Code 選「auto」時改看終端機的背景色，看不出來就用深色。想固定一種，建立 `~/.config/my-ai-workflow/theme.json`，內容寫 `{"theme": "latte"}`（或 `"mocha"`、`"auto"`）。用 `/theme` 換主題時立刻套用；改 `theme.json` 則要重開對話或輸入 `/reload-plugins`。
+畫面類 mod 共用一套配色：深色終端機用 Catppuccin Mocha，淺色用 Latte（字色調深，淺底上也看得清楚）。預設跟著 Claude Code 的主題（`/theme`）自動選；Claude Code 選「auto」時改看終端機的背景色，看不出來就用深色。想固定一種，跑 `--config` 選單，或自己建立 `~/.config/my-ai-workflow/theme.json`，內容寫 `{"theme": "latte"}`（或 `"mocha"`、`"auto"`）。用 `/theme` 換主題時立刻套用；改 `theme.json` 則要重開對話或輸入 `/reload-plugins`。
 
 **守門類：改變 AI 的行為，終端機和桌面版的 Code 分頁都生效**
 
@@ -124,7 +124,7 @@ AI 寫完會自己跑 lint、typecheck 和相關測試，全部通過才算完�
 
 | 你可能想知道 | 說明 |
 |---|---|
-| 通知太多或太少 | 建立 `~/.config/my-ai-workflow/notify.json`，寫 `{"seconds": 120}` 改門檻秒數，寫 `{"enabled": false}` 關閉；通知出不來時，到 macOS 系統設定 → 通知，確認終端機 App（如 iTerm2）允許通知 |
+| 通知太多或太少 | 跑 `--config` 選單調整；或自己建立 `~/.config/my-ai-workflow/notify.json`，寫 `{"seconds": 120}` 改門檻秒數，寫 `{"enabled": false}` 關閉；通知出不來時，到 macOS 系統設定 → 通知，確認終端機 App（如 iTerm2）允許通知 |
 | 怎麼展開收合的內容 | 用滑鼠點 `[ 展開 ]`，只打開那一個，再點 `[ 收合 ]` 收回；ctrl+o 則一次展開整段對話 |
 | 裝了守門 mod，全域規則還要嗎 | 要。Codex、Antigravity 和桌面版一般聊天不會載入 mod，守門 mod 只是規則的保險 |
 | 我已經有自己的狀態列 | `settings.json` 已經設定 `statusLine` 時，`status-bar` 不會蓋掉它 |
@@ -138,6 +138,7 @@ AI 寫完會自己跑 lint、typecheck 和相關測試，全部通過才算完�
 |---|---|
 | 更新 | `curl -fsSL https://raw.githubusercontent.com/bryan9411/ai-workflow/main/setup.sh \| bash -s -- --update` |
 | 健康檢查（只讀，不改任何檔案） | `curl -fsSL https://raw.githubusercontent.com/bryan9411/ai-workflow/main/setup.sh \| bash -s -- --doctor` |
+| 改 mod 設定（配色、通知門檻、啟用或停用 mod） | `curl -fsSL https://raw.githubusercontent.com/bryan9411/ai-workflow/main/setup.sh \| bash -s -- --config` |
 | 新增選用 Skill 或 mod | 再跑一次一般安裝，在選單勾選；已裝的不會重複安裝 |
 | 移除 | `curl -fsSL https://raw.githubusercontent.com/bryan9411/ai-workflow/main/setup.sh \| bash -s -- --uninstall` |
 
