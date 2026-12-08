@@ -138,10 +138,96 @@ export function width(s: string): number {
 const plain = (s: string) =>
   s.replace(/`([^`]+)`/g, '$1').replace(/\*\*([^*]+)\*\*/g, '$1').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
 
-const pad = (s: string, w: number) => s + ' '.repeat(Math.max(0, w - width(plain(s))))
-
 const INLINE = /`([^`\n]+)`|\*\*([^*\n]+)\*\*|\[([^\]\n]+)\]\(([^)\s]+)\)|~~([^~\n]+)~~|(?<![*\w])\*([^*\s][^*\n]*?)\*(?![*\w])/g
 const PATHLIKE = /^[~.\w@-]*[\\/][\w@./\\-]*$|^[\w@-]+\.[a-z0-9]{1,6}$/i
+
+// 表格儲存格拆成一段一段（同一段同一種樣式），寬度照畫出來的樣子算：
+// 行內程式碼前後各多一格底色空白，連結後面接網址
+type SegKind = 'plain' | 'code' | 'path' | 'bold' | 'link' | 'url' | 'strike' | 'italic'
+export type Seg = { text: string; kind: SegKind }
+
+export function segments(s: string): Seg[] {
+  const out: Seg[] = []
+  let last = 0
+  for (const m of s.matchAll(INLINE)) {
+    const at = m.index ?? 0
+    if (at > last) out.push({ text: s.slice(last, at), kind: 'plain' })
+    if (m[1] !== undefined) out.push(PATHLIKE.test(m[1]) ? { text: m[1], kind: 'path' } : { text: ` ${m[1]} `, kind: 'code' })
+    else if (m[2] !== undefined) out.push({ text: m[2], kind: 'bold' })
+    else if (m[3] !== undefined) {
+      out.push({ text: m[3], kind: 'link' })
+      if (m[4] !== m[3]) out.push({ text: ` ${m[4]}`, kind: 'url' })
+    } else if (m[5] !== undefined) out.push({ text: m[5], kind: 'strike' })
+    else out.push({ text: m[6] ?? '', kind: 'italic' })
+    last = at + m[0].length
+  }
+  if (last < s.length) out.push({ text: s.slice(last), kind: 'plain' })
+  return out
+}
+
+export const segWidth = (segs: Seg[]) => segs.reduce((n, g) => n + width(g.text), 0)
+
+// 把一格的內容折成每行不超過 w 格；優先在空白、頓號、逗號後面斷，行內程式碼盡量不拆開
+export function wrapSegs(segs: Seg[], w: number): Seg[][] {
+  const tokens: Seg[] = []
+  for (const g of segs) {
+    if (g.kind === 'code' && width(g.text) <= w) {
+      tokens.push(g)
+      continue
+    }
+    for (const t of g.text.match(/[^\s、，,]*[\s、，,]+|[^\s、，,]+/g) ?? []) tokens.push({ text: t, kind: g.kind })
+  }
+  const lines: Seg[][] = [[]]
+  let used = 0
+  const put = (t: Seg) => {
+    const line = lines[lines.length - 1] as Seg[]
+    const prev = line[line.length - 1]
+    if (prev && prev.kind === t.kind) prev.text += t.text
+    else line.push({ ...t })
+    used += width(t.text)
+  }
+  for (const t of tokens) {
+    const tw = width(t.text)
+    if (used + tw <= w) {
+      put(t)
+      continue
+    }
+    if (used > 0 && tw <= w) {
+      lines.push([])
+      used = 0
+      put({ text: t.kind === 'code' ? t.text : t.text.replace(/^\s+/, ''), kind: t.kind })
+      continue
+    }
+    // 一個字串比整格還寬：逐字切
+    for (const ch of t.text) {
+      if (used + width(ch) > w && used > 0) {
+        lines.push([])
+        used = 0
+      }
+      put({ text: ch, kind: t.kind })
+    }
+  }
+  for (const line of lines) {
+    const tail = line[line.length - 1]
+    if (tail && tail.kind !== 'code') tail.text = tail.text.replace(/\s+$/, '')
+  }
+  return lines
+}
+
+// 表格欄寬：放得下就照原寬；太寬就先縮最寬的欄（最窄縮到 8 格）；還是放不下回傳 null
+export function fitColumns(natural: number[], cols: number): number[] | null {
+  const ws = [...natural]
+  const room = cols - (3 * ws.length + 1)
+  let total = ws.reduce((a, b) => a + b, 0)
+  while (total > room) {
+    let i = 0
+    for (let k = 1; k < ws.length; k++) if ((ws[k] ?? 0) > (ws[i] ?? 0)) i = k
+    if ((ws[i] ?? 0) <= 8) return null
+    ws[i] = (ws[i] ?? 0) - 1
+    total -= 1
+  }
+  return ws
+}
 
 export const register: Register = on => {
   useTheme(on)
@@ -254,36 +340,58 @@ export const register: Register = on => {
           break
         case 'table': {
           const n = Math.max(...b.rows.map(r => r.length))
-          const ws = Array.from({ length: n }, (_, c) => Math.max(...b.rows.map(r => width(plain(r[c] ?? '')))))
-          const total = ws.reduce((a, w) => a + w + 3, 1)
-          if (total > cols) {
+          const cellsOf = b.rows.map(r => Array.from({ length: n }, (_, c) => segments(r[c] ?? '')))
+          const natural = Array.from({ length: n }, (_, c) => Math.max(...cellsOf.map(r => segWidth(r[c] ?? []))))
+          const ws = fitColumns(natural, cols)
+          if (!ws) {
+            // 欄數太多、縮不進螢幕：交給 Claude Code 原本的畫法
             rows.push(<Box key={key}>{await next({ ...e, props: { ...e.props, text: b.raw } })}</Box>)
             break
           }
-          const line = (r: string[], head: boolean) => (
-            <Text>
-              {ws.map((w, c) => (
-                <Text key={`c${c}`}>
-                  <Text color={C.rule}>{c === 0 ? '│ ' : ' │ '}</Text>
-                  {head
-                    ? <Text color={C.mauve} bold>{pad(plain(r[c] ?? ''), w)}</Text>
-                    : <Text>{inline(r[c] ?? '')}{' '.repeat(Math.max(0, w - width(plain(r[c] ?? ''))))}</Text>}
-                </Text>
-              ))}
-              <Text color={C.rule}>{' │'}</Text>
-            </Text>
-          )
-          const edge = (l: string, m: string, r: string) =>
-            <Text color={C.rule}>{l + ws.map(w => '─'.repeat(w + 2)).join(m) + r}</Text>
-          rows.push(
-            <Box key={key} flexDirection="column">
-              {edge('╭', '┬', '╮')}
-              {line(b.rows[0] ?? [], true)}
-              {edge('├', '┼', '┤')}
-              {b.rows.slice(1).map((r, k) => <Box key={`${key}r${k}`}>{line(r, false)}</Box>)}
-              {edge('╰', '┴', '╯')}
-            </Box>,
-          )
+          const segText = (g: Seg, k: string, head: boolean) => {
+            if (head) return <Text key={k} color={C.mauve} bold>{g.text}</Text>
+            switch (g.kind) {
+              case 'code': return <Text key={k} color={C.peach} backgroundColor={C.pill}>{g.text}</Text>
+              case 'path': return <Text key={k} color={C.teal} underline>{g.text}</Text>
+              case 'bold': return <Text key={k} color={C.yellow} bold>{g.text}</Text>
+              case 'link': return <Text key={k} color={C.blue} underline>{g.text}</Text>
+              case 'url': return <Text key={k} color={C.dim}>{g.text}</Text>
+              case 'strike': return <Text key={k} strikethrough color={C.dim}>{g.text}</Text>
+              case 'italic': return <Text key={k} italic>{g.text}</Text>
+              default: return <Text key={k}>{g.text}</Text>
+            }
+          }
+          // 一列表格：每格折行後，以最高的那格為準，逐行畫出框線
+          const tableRow = (cells: Seg[][], head: boolean, k: string) => {
+            const wrapped = cells.map((c, i) => wrapSegs(c, ws[i] ?? 1))
+            const height = Math.max(1, ...wrapped.map(l => l.length))
+            return Array.from({ length: height }, (_, ln) => (
+              <Text key={`${k}l${ln}`}>
+                {ws.map((w, c) => {
+                  const segs = wrapped[c]?.[ln] ?? []
+                  return (
+                    <Text key={`c${c}`}>
+                      <Text color={C.rule}>{c === 0 ? '│ ' : ' │ '}</Text>
+                      {segs.map((g, gi) => segText(g, `g${gi}`, head))}
+                      {' '.repeat(Math.max(0, w - segWidth(segs)))}
+                    </Text>
+                  )
+                })}
+                <Text color={C.rule}>{' │'}</Text>
+              </Text>
+            ))
+          }
+          const edge = (l: string, m: string, r: string, k: string) =>
+            <Text key={k} color={C.rule}>{l + ws.map(w => '─'.repeat(w + 2)).join(m) + r}</Text>
+          const body = cellsOf.slice(1)
+          // 每一列之間都加分隔線：列多、或格子折成多行時都看得出哪幾行是同一列
+          const out: RenderChildren[] = [edge('╭', '┬', '╮', 'top'), ...tableRow(cellsOf[0] ?? [], true, 'h'), edge('├', '┼', '┤', 'hs')]
+          body.forEach((r, i) => {
+            if (i > 0) out.push(edge('├', '┼', '┤', `s${i}`))
+            out.push(...tableRow(r, false, `r${i}`))
+          })
+          out.push(edge('╰', '┴', '╯', 'bottom'))
+          rows.push(<Box key={key} flexDirection="column">{out}</Box>)
           break
         }
         case 'raw':

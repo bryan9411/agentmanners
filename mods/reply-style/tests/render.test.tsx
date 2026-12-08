@@ -1,4 +1,5 @@
 import { expect, test } from 'claude-code/testing'
+import { fitColumns, segWidth, segments, wrapSegs } from '../hooks/register'
 
 const REPLY = [
   '## 根因',
@@ -66,5 +67,38 @@ test('terminal: a fenced block is left to Claude Code, its source untouched', as
 test('the desktop keeps Claude Code drawing', async $ => {
   const ui = await $.ui.mount({ ...message(REPLY), surface: 'desktop' } as never)
   expect(await texts(ui)).not.toContain('▍根因')
+  await ui.unmount()
+})
+
+test('table widths count what is drawn: code gets a space on each side, links show their address', () => {
+  // 「 info 」6 + 「 97、」5（頓號佔兩格）+「 warn 」6 +「 107」4
+  expect(segWidth(segments('`info` 97、`warn` 107'))).toBe(21)
+  expect(segWidth(segments('[文件](https://x.io)'))).toBe(4 + 1 + 'https://x.io'.length)
+  expect(segWidth(segments('setup.sh'))).toBe(8)
+})
+
+test('a long cell wraps at 、 without splitting code, and a wide table shrinks its widest column', () => {
+  const lines = wrapSegs(segments('`setup_colors` 75、`info` 97、`warn` 107、`die` 112'), 22)
+  for (const line of lines) expect(segWidth(line)).toBeLessThanOrEqual(22)
+  expect(lines.length).toBeGreaterThan(1)
+  expect(lines.flat().filter(g => g.kind === 'code').map(g => g.text)).toEqual([' setup_colors ', ' info ', ' warn ', ' die '])
+  // 60 欄扣掉框線 3×2+1 = 53 格給內容
+  expect(fitColumns([10, 80], 60)).toEqual([10, 43])
+  expect(fitColumns([30, 30, 30, 30, 30, 30, 30, 30], 60)).toBe(null)
+})
+
+test('terminal: on a narrow screen long cells wrap, and every row is separated by a line', async $ => {
+  const table = [
+    '| 用途 | 主要函式 |',
+    '|---|---|',
+    '| 輸出與上色 | `setup_colors` 75、`info` 97、`warn` 107、`die` 112、`step` 123 |',
+    '| 選單 | `checkbox_menu` 586、`select_tools` 708 |',
+  ].join('\n')
+  const ui = await $.ui.mount({ ...message(table), surface: 'terminal', viewport: { columns: 50, rows: 40 } } as never)
+  const drawn = JSON.stringify(await ui.drawn())
+  expect(drawn).toContain('├')
+  const shown = await texts(ui)
+  expect(shown).toContain(' setup_colors ')
+  expect((shown.match(/├/g) ?? []).length).toBeGreaterThanOrEqual(2)
   await ui.unmount()
 })
