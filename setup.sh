@@ -545,6 +545,7 @@ cancel_install() {
 MENU_LABELS=()
 MENU_STATE=()
 MENU_PICKED=""        # 勾選的編號（1 起算，空白分隔）
+MENU_ALL=0            # 1：選單最上面多一列「全選」
 MENU_STTY=""
 
 can_draw_menu() {
@@ -570,15 +571,45 @@ menu_cancel() {
   exit "$1"
 }
 
-# menu_draw <游標位置，-1 表示不顯示> <狀態列文字>
-menu_draw() {
-  local cur=$1 msg=$2 n=${#MENU_LABELS[@]} i=0 pointer box
+# menu_all_on：是否每一項都勾了（「全選」那一列的勾選狀態）
+menu_all_on() {
+  local i=0 n=${#MENU_LABELS[@]}
   while [ "$i" -lt "$n" ]; do
-    pointer="  "
-    [ "$i" != "$cur" ] || pointer="${C_CYAN}❯${C_RESET} "
-    box="[ ]"
-    [ "${MENU_STATE[$i]}" != 1 ] || box="${C_GREEN}[x]${C_RESET}"
-    printf '\r\033[2K  %s%s %s\n' "$pointer" "$box" "${MENU_LABELS[$i]}" >/dev/tty
+    [ "${MENU_STATE[$i]}" = 1 ] || return 1
+    i=$((i + 1))
+  done
+  return 0
+}
+
+# menu_toggle_all：全部勾了就全部取消，否則全部勾選
+menu_toggle_all() {
+  local i=0 n=${#MENU_LABELS[@]} v=1
+  ! menu_all_on || v=0
+  while [ "$i" -lt "$n" ]; do
+    MENU_STATE[$i]=$v
+    i=$((i + 1))
+  done
+}
+
+# menu_row <游標> <勾選框> <文字>
+menu_row() {
+  local pointer="  " box="[ ]"
+  [ "$1" != 1 ] || pointer="${C_CYAN}❯${C_RESET} "
+  [ "$2" != 1 ] || box="${C_GREEN}[x]${C_RESET}"
+  printf '\r\033[2K  %s%s %s\n' "$pointer" "$box" "$3" >/dev/tty
+}
+
+# menu_draw <游標所在列，-1 表示不顯示> <狀態列文字>
+# MENU_ALL=1 時第 0 列是「全選」，項目從第 1 列開始
+menu_draw() {
+  local cur=$1 msg=$2 n=${#MENU_LABELS[@]} i=0 on
+  if [ "$MENU_ALL" = 1 ]; then
+    on=0
+    ! menu_all_on || on=1
+    menu_row "$([ "$cur" = 0 ] && echo 1 || echo 0)" "$on" "${C_BOLD}全選${C_RESET}"
+  fi
+  while [ "$i" -lt "$n" ]; do
+    menu_row "$([ "$((i + MENU_ALL))" = "$cur" ] && echo 1 || echo 0)" "${MENU_STATE[$i]}" "${MENU_LABELS[$i]}"
     i=$((i + 1))
   done
   printf '\r\033[2K%s' "$msg" >/dev/tty
@@ -586,9 +617,13 @@ menu_draw() {
 
 # checkbox_menu [沒勾任何項目時的提示]：給了提示就表示至少要勾一項。
 # 選項與預設勾選放在 MENU_LABELS、MENU_STATE，結果放在 MENU_PICKED。
+# 呼叫前設 MENU_ALL=1 會在最上面多一列「全選」，也可以按 a 全選／全部取消；選單結束後自動恢復成 0
 checkbox_menu() {
-  local require_msg=${1:-} n=${#MENU_LABELS[@]} cur=0 key k2 k3 msg i
+  local require_msg=${1:-} n=${#MENU_LABELS[@]} rows cur=0 key k2 k3 msg i
   local hint="${C_DIM}  ↑↓ 移動　空白鍵 勾選　Enter 確認　q 取消${C_RESET}"
+  [ "$MENU_ALL" = 1 ] || MENU_ALL=0
+  [ "$MENU_ALL" = 0 ] || hint="${C_DIM}  ↑↓ 移動　空白鍵 勾選　a 全選　Enter 確認　q 取消${C_RESET}"
+  rows=$((n + MENU_ALL))
   MENU_STTY=$(stty -g </dev/tty 2>/dev/null || true)
   trap 'menu_cancel 130' INT TERM
   printf '\033[?25l' >/dev/tty
@@ -608,22 +643,32 @@ checkbox_menu() {
             k3=""
             IFS= read -rsn1 -t 1 k3 </dev/tty || k3=""
             case "$k3" in
-              A) cur=$(((cur + n - 1) % n)) ;;
-              B) cur=$(((cur + 1) % n)) ;;
+              A) cur=$(((cur + rows - 1) % rows)) ;;
+              B) cur=$(((cur + 1) % rows)) ;;
             esac
             ;;
           *) menu_cancel 0 ;;
         esac
         ;;
-      k | K) cur=$(((cur + n - 1) % n)) ;;
-      j | J) cur=$(((cur + 1) % n)) ;;
+      k | K) cur=$(((cur + rows - 1) % rows)) ;;
+      j | J) cur=$(((cur + 1) % rows)) ;;
       [1-9])
+        # 數字對應項目編號（不含「全選」那一列）
         if [ "$key" -le "$n" ]; then
-          cur=$((key - 1))
-          MENU_STATE[$cur]=$((1 - MENU_STATE[$cur]))
+          i=$((key - 1))
+          cur=$((i + MENU_ALL))
+          MENU_STATE[$i]=$((1 - MENU_STATE[$i]))
         fi
         ;;
-      " ") MENU_STATE[$cur]=$((1 - MENU_STATE[$cur])) ;;
+      a | A) [ "$MENU_ALL" = 0 ] || menu_toggle_all ;;
+      " ")
+        if [ "$MENU_ALL" = 1 ] && [ "$cur" = 0 ]; then
+          menu_toggle_all
+        else
+          i=$((cur - MENU_ALL))
+          MENU_STATE[$i]=$((1 - MENU_STATE[$i]))
+        fi
+        ;;
       q | Q) menu_cancel 0 ;;
       "")
         MENU_PICKED=""
@@ -633,15 +678,16 @@ checkbox_menu() {
           i=$((i + 1))
         done
         if [ -n "$MENU_PICKED" ] || [ -z "$require_msg" ]; then
-          printf '\r\033[%dA' "$n" >/dev/tty
+          printf '\r\033[%dA' "$rows" >/dev/tty
           menu_draw -1 ""
           menu_restore
+          MENU_ALL=0
           return 0
         fi
         msg="${C_YELLOW}  ⚠️  $require_msg${C_RESET}"
         ;;
     esac
-    printf '\r\033[%dA' "$n" >/dev/tty
+    printf '\r\033[%dA' "$rows" >/dev/tty
     menu_draw "$cur" "$msg"
   done
 }
@@ -749,6 +795,7 @@ skills_menu() {
     MENU_STATE[$i]=0
     i=$((i + 1))
   done
+  MENU_ALL=1
   checkbox_menu
   resolve_choices "$MENU_PICKED" "$OPTIONAL_SKILLS" 1
   info ""
@@ -765,9 +812,14 @@ skills_menu_text() {
     info "  [$i] /$s  $(skill_desc "$s")"
   done
   while :; do
-    reply=$(ask "輸入編號（可多選，以空白或逗號分隔），直接按 Enter 全部跳過，q 取消：" "")
+    reply=$(ask "輸入編號（可多選，以空白或逗號分隔），a 全選，直接按 Enter 全部跳過，q 取消：" "")
     case "$reply" in
       q | Q) cancel_install ;;
+      a | A | all | ALL)
+        CHOICES=$OPTIONAL_SKILLS
+        info ""
+        return 0
+        ;;
       "")
         CHOICES=""
         info ""
@@ -821,6 +873,7 @@ mods_menu() {
     MENU_STATE[$i]=0
     i=$((i + 1))
   done
+  MENU_ALL=1
   checkbox_menu
   resolve_choices "$MENU_PICKED" "$OPTIONAL_MODS" 1
   info ""
@@ -836,9 +889,14 @@ mods_menu_text() {
     info "  [$i] $m  $(mod_desc "$m")"
   done
   while :; do
-    reply=$(ask "輸入編號（可多選，以空白或逗號分隔），直接按 Enter 全部跳過，q 取消：" "")
+    reply=$(ask "輸入編號（可多選，以空白或逗號分隔），a 全選，直接按 Enter 全部跳過，q 取消：" "")
     case "$reply" in
       q | Q) cancel_install ;;
+      a | A | all | ALL)
+        CHOICES=$OPTIONAL_MODS
+        info ""
+        return 0
+        ;;
       "")
         CHOICES=""
         info ""
@@ -2280,6 +2338,7 @@ config_mods() {
     if [ "$(plugin_enabled "$m@$MARKET_NAME")" = false ]; then MENU_STATE[$i]=0; else MENU_STATE[$i]=1; fi
     i=$((i + 1))
   done
+  MENU_ALL=1
   checkbox_menu
   i=0
   for m in $mods; do
