@@ -1716,7 +1716,7 @@ confirm_scan_targets() {
     info "    Skill：$(pretty_path "$(tool_skills_dir "${item%%:*}")/${item#*:}")/"
   done
   for item in $UNINST_MODS; do
-    info "    mod：$item（Claude Code）"
+    info "    mod：${item}（Claude Code）"
   done
   [ ! -d "$CONFIG_DIR" ] || info "    設定資料夾：$(pretty_path "$CONFIG_DIR")/"
   info ""
