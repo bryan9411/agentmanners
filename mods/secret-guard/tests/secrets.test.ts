@@ -221,7 +221,7 @@ describe('secret-guard', () => {
     const states: unknown[] = []
     on('state.set', (_$: any, e: any) => {
       states.push(e.value)
-      return { value: { version: states.length } }
+      return { value: { isSet: true as const, version: states.length } }
     })
     const { asked } = engine(on, { answer: 'Block it' })
     await $.tool.call({ tool: 'Edit', file_path: '/repo/a.ts', old_string: 'x', new_string: `k = '${GH}'` } as any)
