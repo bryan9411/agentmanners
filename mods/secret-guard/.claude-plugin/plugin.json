@@ -2,6 +2,7 @@
   "name": "secret-guard",
   "version": "0.2.0",
   "description": "Blocks reading or printing .env files and environment variables (.env.example stays readable), hides API keys and tokens in tool output, and asks before a write, commit or push adds one. Secret scanning ported from hamzafer/claude-code-mods (MIT).",
+  "types": "./types/index.d.ts",
   "userConfig": {
     "redactOutput": {
       "type": "boolean",

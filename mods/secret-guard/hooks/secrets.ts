@@ -338,13 +338,21 @@ async function report($: EngineInterface, useGitleaks: boolean) {
   ].join('\n')
 }
 
+// 詢問中的狀態公開給其他 mod（turn-notify 會發系統通知）；每次詢問一個新的 id
+const ASKING = { plugin: 'secret-guard', key: 'asking' } as const
+let askSeq = 0
+
 // Asks the person; anything but "Allow once" (or no one to ask) blocks.
 async function allow($: EngineInterface, why: string) {
+  askSeq += 1
+  await $.state.set(ASKING, { id: `ask-${askSeq}`, why }).catch(() => undefined)
   try {
     const answer = await $.ui.ask(`secret-guard: ${why} Allow it anyway?`, { options: ['Block it', 'Allow once'], header: 'Secret' })
     return answer === 'Allow once'
   } catch {
     return false
+  } finally {
+    await $.state.set(ASKING, null).catch(() => undefined)
   }
 }
 

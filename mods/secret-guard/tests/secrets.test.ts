@@ -217,6 +217,20 @@ describe('secret-guard', () => {
     expect(ran.filter(e => e.tool === 'Edit').length).toBe(1)
   })
 
+  test('while it asks, the asking state is shared for turn-notify, then cleared', async ($, on) => {
+    const states: unknown[] = []
+    on('state.set', (_$: any, e: any) => {
+      states.push(e.value)
+      return { value: { version: states.length } }
+    })
+    const { asked } = engine(on, { answer: 'Block it' })
+    await $.tool.call({ tool: 'Edit', file_path: '/repo/a.ts', old_string: 'x', new_string: `k = '${GH}'` } as any)
+    expect(asked.length).toBe(1)
+    expect(states.length).toBe(2)
+    expect((states[0] as { id: string; why: string }).why).toMatch(/GitHub token/)
+    expect(states[1]).toBe(null)
+  })
+
   test('a key written to a git-ignored file goes through without asking', async ($, on) => {
     const { ran, asked, toasts } = engine(on, { ignored: true })
     await $.tool.call({ tool: 'Write', file_path: '/repo/local.secrets', content: `GITHUB_TOKEN=${GH}` } as any)

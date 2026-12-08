@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
-import { message, parseConfig, questionMessage, taskOf } from '../hooks/register'
+import { message, parseConfig, questionMessage, secretMessage, taskOf } from '../hooks/register'
 
 type TestOn = Parameters<Extract<Parameters<typeof test>[1], (...args: never[]) => unknown>>[1]
 type Sent = { text: string; title?: string }
@@ -152,4 +152,47 @@ test('a command Blast Radius holds is notified right away, once', async ($, on) 
   await clock.settle()
   expect(sent).toEqual([{ title: '⚠ 需要你按確認', text: '有個刪除檔案的指令' }])
   await $.turn.complete(complete(10_000))
+})
+
+test('secret-guard asking for a decision is notified right away, once per ask', async ($, on) => {
+  const sent: Sent[] = []
+  let asking: unknown = null
+  const clock = mock.clock(on, { now: 1_000_000 })
+  on('session.cwd', () => ({ value: '/Users/u/agentmanners' }))
+  on('turn.start', (_, e) => ({ turnId: (e as { turnId?: string }).turnId ?? 't' }) as never)
+  on('turn.complete', () => ({ text: 'done' }) as never)
+  on('state.get', (_, e) => {
+    const ref = e as { plugin?: string; key?: string }
+    const value = ref.plugin === 'secret-guard' && ref.key === 'asking' ? asking : undefined
+    return { value: { value, version: 1 } } as never
+  })
+  on('ui.notify', (_, e) => {
+    sent.push({ text: e.text, title: e.title })
+    return { value: { isSent: true, channel: 'iterm2' } } as never
+  })
+
+  await $.turn.start({ text: 'x', turnId: 't1' } as never)
+  clock.advance(2_000)
+  await clock.settle()
+  expect(sent.length).toBe(0)
+
+  asking = { id: 'ask-1', why: 'git commit adds a GitHub token. More detail here.' }
+  clock.advance(1_000)
+  await clock.settle()
+  clock.advance(3_000)
+  await clock.settle()
+  expect(sent).toEqual([{ title: '🔐 secret-guard 在等你確認', text: 'git commit adds a GitHub token.' }])
+
+  asking = null
+  clock.advance(1_000)
+  await clock.settle()
+  asking = { id: 'ask-2', why: 'Write adds an AWS key.' }
+  clock.advance(1_000)
+  await clock.settle()
+  expect(sent.length).toBe(2)
+  await $.turn.complete(complete(10_000))
+})
+
+test('secret-guard message falls back when the reason is empty', () => {
+  expect(secretMessage({ why: '' })).toEqual({ title: '🔐 secret-guard 在等你確認', text: '掃到疑似金鑰' })
 })

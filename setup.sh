@@ -19,7 +19,7 @@ OPTIONAL_SKILLS="locate quick-fix mvp-spec commit"
 OPTIONAL_MODS="turn-cards status-bar diff-view code-frame reply-style turn-notify codegraph-guard secret-guard blast-radius"
 MOD_FILES=".claude-plugin/plugin.json hooks/hooks.json hooks/register.tsx"
 # 有用到 $.state 的 mod，多一支型別檔（plugin.json 的 types 指向它）
-MODS_WITH_TYPES="codegraph-guard diff-view blast-radius"
+MODS_WITH_TYPES="codegraph-guard diff-view blast-radius secret-guard"
 # 外部 mod：不放在本專案，從 EXT_MARKET_REPO 安裝、更新（不鎖版本，跟著原作者的最新版）
 EXTERNAL_MODS="where-am-i md-preview browser-lanes now-playing"
 EXT_MARKET_NAME="claude-code-mods"

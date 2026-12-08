@@ -1,13 +1,16 @@
 import type { EngineInterface, Register, Timer } from 'claude-code'
 
-// 讀別的 mod 的共享狀態：Blast Radius 擋下危險指令、等你按 Cancel／Proceed 時，held 不是 null。
-// 在這裡宣告它的形狀，不必把 blast-radius 列成相依（沒裝時讀到的就是 undefined）
+// 讀別的 mod 的共享狀態：Blast Radius 擋下危險指令、等你按 Cancel／Proceed 時，held 不是 null；
+// secret-guard 掃到金鑰、等你按 Block it／Allow once 時，asking 不是 null。
+// 在這裡宣告它們的形狀，不必把那兩個 mod 列成相依（沒裝時讀到的就是 undefined）
 declare module 'claude-code' {
   interface PluginState {
     'blast-radius': { held: { id: string; command: string; summary: string; risk?: string; secondsLeft?: number | null } | null }
+    'secret-guard': { asking: { id: string; why: string } | null }
   }
 }
 const BLAST_HELD = { plugin: 'blast-radius', key: 'held' } as const
+const SECRET_ASKING = { plugin: 'secret-guard', key: 'asking' } as const
 
 // 長任務做完、有失敗、或 Claude 在等你回答時，送一則系統通知（照你在 Claude Code 的通知設定送出，
 // iTerm2 等終端機會變成 macOS 通知）。只在終端機生效。
@@ -15,6 +18,7 @@ const BLAST_HELD = { plugin: 'blast-radius', key: 'held' } as const
 // 設定檔 ~/.config/agentmanners/notify.json：{"seconds": 90} 改門檻，{"enabled": false} 關閉。
 // 權限詢問框與閒置 60 秒，Claude Code 本身就會通知，這裡不重複發。
 // 另一個 mod Blast Radius 擋下指令等你確認時，立刻通知（它 60 秒沒按就自動取消，不能等）。
+// secret-guard 掃到金鑰、跳出詢問等你確認時，也立刻通知。
 
 export const DEFAULT_SECONDS = 60
 
@@ -145,6 +149,12 @@ export function heldMessage(
   return { title: '⚠ 需要你按確認', text: `有個${kind}的指令` }
 }
 
+// secret-guard 在等你確認：標題與內文（原因只取第一句，避免太長）
+export function secretMessage(asking: { why: string }): { title: string; text: string } {
+  const why = asking.why.split(/(?<=\.)\s/)[0] ?? asking.why
+  return { title: '🔐 secret-guard 在等你確認', text: fit(why || '掃到疑似金鑰', MAX_LINE) }
+}
+
 // 停下來問你：AskUserQuestion 的第一個問題；ExitPlanMode 是計畫寫好了
 export function questionMessage(tool: string, input: unknown, task: string): { title: string; text: string } | null {
   if (tool === 'ExitPlanMode') return { title: '📋 計畫待確認', text: task || '回到終端機看計畫' }
@@ -170,9 +180,10 @@ function fresh(): Turn {
 export const register: Register = on => {
   let config: Config = parseConfig(null)
   let turn = fresh()
-  // 這一輪裡每秒看一次 Blast Radius 有沒有擋下指令；同一個擋下的指令只通知一次
+  // 這一輪裡每秒看一次 Blast Radius 有沒有擋下指令、secret-guard 有沒有在詢問；同一個只通知一次
   let watcher: Timer | null = null
   let notifiedHold: string | null = null
+  let notifiedAsk: string | null = null
 
   // 只在終端機生效：桌面版等介面有自己的通知，不重複發
   on('session.start', async ($, e, next) => {
@@ -191,10 +202,17 @@ export const register: Register = on => {
       watcher = config.enabled
         ? $.clock.every(1000, async () => {
             const held = (await $.state.get(BLAST_HELD).catch(() => null))?.value
-            if (!held || held.id === notifiedHold) return
-            notifiedHold = held.id
-            const { title, text } = heldMessage(held)
-            await $.ui.notify(text, { title }).catch(() => undefined)
+            if (held && held.id !== notifiedHold) {
+              notifiedHold = held.id
+              const { title, text } = heldMessage(held)
+              await $.ui.notify(text, { title }).catch(() => undefined)
+            }
+            const asking = (await $.state.get(SECRET_ASKING).catch(() => null))?.value
+            if (asking && asking.id !== notifiedAsk) {
+              notifiedAsk = asking.id
+              const { title, text } = secretMessage(asking)
+              await $.ui.notify(text, { title }).catch(() => undefined)
+            }
           })
         : null
     }
