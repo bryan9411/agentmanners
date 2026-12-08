@@ -183,7 +183,7 @@ mkdir -p "$TMP/home/.claude" "$TMP/bin"
 printf '#!/bin/sh\nexit 0\n' >"$TMP/bin/claude"
 chmod +x "$TMP/bin/claude"
 SKILLS=$(sed -n 's/^OPTIONAL_SKILLS="\(.*\)"/\1/p' setup.sh | tr ' ' ',')
-MODS=$(sed -n 's/^OPTIONAL_MODS="\(.*\)"/\1/p' setup.sh | tr ' ' ',')
+MODS=$(grep -E '^(OPTIONAL|EXTERNAL)_MODS=' setup.sh | sed 's/^[A-Z_]*="\(.*\)"/\1/' | tr '\n ' ',,' | sed 's/,$//')
 if ! HOME="$TMP/home" PATH="$TMP/bin:$PATH" WORKFLOW_LOCAL_DIR="$PWD" NO_COLOR=1 \
   bash setup.sh --dry-run --yes --force --tools=claude,antigravity,codex --skills="$SKILLS" --mods="$MODS" \
   >"$TMP/dry-run.log" 2>&1; then

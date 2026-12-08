@@ -1,10 +1,8 @@
-import type { Register } from 'claude-code'
-
-// 擋下讀取或印出 .env 類檔案與環境變數；.env.example 這類範本照常可讀。
-// 這是行為上的保護，終端機與桌面版的 Code 分頁都會生效。
+// 擋下讀取或印出 .env 類檔案與環境變數；.env.example 這類範本照常可讀（原 env-guard）。
+// 由 secrets.ts 的 tool.call 在工具執行前呼叫 envDeny。
 
 const DENY =
-  'env-guard: .env files and environment variables may hold secrets, so reading or printing them is blocked. ' +
+  'secret-guard: .env files and environment variables may hold secrets, so reading or printing them is blocked. ' +
   'Use .env.example (or ask the user for the specific non-secret value) instead.'
 
 // 範本檔可以讀
@@ -63,20 +61,16 @@ export function blocksCommand(command: string): boolean {
 
 const FILE_TOOLS = new Set(['Read', 'Edit', 'Write', 'NotebookEdit'])
 
-export const register: Register = on => {
-  on('tool.call', ($, e, next) => {
-    const input = e as unknown as { tool: string; file_path?: unknown; notebook_path?: unknown; path?: unknown; command?: unknown }
+export const ENV_CHECK_FAILED = 'secret-guard: the .env check failed, so the call was blocked to be safe.'
 
-    if (FILE_TOOLS.has(input.tool)) {
-      const path = input.file_path ?? input.notebook_path
-      if (typeof path === 'string' && isEnvFile(path)) return { deny: DENY }
-    }
-    if (input.tool === 'Grep' && typeof input.path === 'string' && isEnvFile(input.path)) {
-      return { deny: DENY }
-    }
-    if (input.tool === 'Bash' && typeof input.command === 'string' && blocksCommand(input.command)) {
-      return { deny: DENY }
-    }
-    return next(e)
-  }).catch(($, e, next) => (next.called ? next(e) : { deny: 'env-guard: the check failed, so the call was blocked to be safe.' }))
+// 這次工具呼叫要擋的話回傳擋下的原因，否則回傳 null
+export function envDeny(e: unknown): string | null {
+  const input = e as { tool: string; file_path?: unknown; notebook_path?: unknown; path?: unknown; command?: unknown }
+  if (FILE_TOOLS.has(input.tool)) {
+    const path = input.file_path ?? input.notebook_path
+    if (typeof path === 'string' && isEnvFile(path)) return DENY
+  }
+  if (input.tool === 'Grep' && typeof input.path === 'string' && isEnvFile(input.path)) return DENY
+  if (input.tool === 'Bash' && typeof input.command === 'string' && blocksCommand(input.command)) return DENY
+  return null
 }

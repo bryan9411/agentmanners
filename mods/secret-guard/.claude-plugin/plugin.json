@@ -1,0 +1,19 @@
+{
+  "name": "secret-guard",
+  "version": "0.2.0",
+  "description": "Blocks reading or printing .env files and environment variables (.env.example stays readable), hides API keys and tokens in tool output, and asks before a write, commit or push adds one. Secret scanning ported from hamzafer/claude-code-mods (MIT).",
+  "userConfig": {
+    "redactOutput": {
+      "type": "boolean",
+      "title": "Hide secrets in tool output",
+      "default": true,
+      "description": "Replace a secret in what a tool returns (a file read, an MCP answer) with a label before Claude reads it."
+    },
+    "useGitleaks": {
+      "type": "boolean",
+      "title": "Use gitleaks",
+      "default": true,
+      "description": "When gitleaks is installed, scan with its 150+ rules on top of the built-in ones. It runs on this machine and sends nothing."
+    }
+  }
+}

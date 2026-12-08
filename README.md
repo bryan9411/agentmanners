@@ -40,7 +40,7 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 |---|---|---|
 | 全域規則 | 規範 AI 怎麼工作（見[AI 的工作規則](#ai-的工作規則)），每次對話自動生效 | 三種都支援 |
 | Skills（指令） | `/init-project`、`/diff-review` 必裝；`/locate`、`/quick-fix`、`/mvp-spec`、`/commit` 選用。只有你輸入才會執行 | 三種都支援 |
-| mod | 選用。美化終端機畫面，以及兩個守門功能 | 只有 Claude Code |
+| mod | 選用。美化終端機畫面、三個守門功能，以及可一併安裝的外部 mod | 只有 Claude Code |
 
 安裝時會依序出現三個選單：要裝到哪些工具、選用 Skills、選用 mod。
 
@@ -144,7 +144,17 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 | mod | 一句話 |
 |---|---|
 | `codegraph-guard` | 專案有 CodeGraph 索引時，AI 沒先查索引就全專案搜尋，先擋一次並提醒；再搜一次就放行 |
-| `env-guard` | 擋下讀取 `.env` 類檔案和 `printenv`、`env` 這類指令；`.env.example` 照常可讀 |
+| `secret-guard` | 擋下讀取 `.env` 和印出環境變數；工具輸出裡的金鑰先遮掉才給 AI 看；寫檔、commit、push 帶到金鑰時先問你 |
+| `blast-radius` | 危險的 Bash 指令（刪除、覆寫等）先攔下，列出會動到哪些檔案，你按確認才執行 |
+
+**外部 mod**：不在本專案，勾選後從 [hamzafer/claude-code-mods](https://github.com/hamzafer/claude-code-mods) 安裝，跟著原作者的最新版；`--update` 會一起更新。
+
+| mod | 一句話 |
+|---|---|
+| `where-am-i` | 輸入框上方顯示這次的目標、正在做什麼、下一步；每輪會多呼叫一次模型寫摘要 |
+| `md-preview` | 在旁邊面板預覽 AI 改的 Markdown，前後對照（`/md`） |
+| `browser-lanes` | 管理 Playwright 瀏覽器，避免多個 agent 搶同一個；`/browser clean` 關掉殘留的瀏覽器 |
+| `now-playing` | 輸入框上方顯示 Spotify 正在播的歌與歌詞（只支援 macOS） |
 
 <details>
 <summary>各 mod 的詳細效果</summary>
@@ -179,14 +189,21 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 **turn-notify**
 - 什麼時候通知：一輪做超過 60 秒才完成、有指令最後仍失敗、做超過 60 秒後停下來問你問題。
 - 通知長這樣：「✓ 完成: 幫我跑 release.sh 發 v1.9.0」「✗ 沒完成: 修正登入錯誤（測試 2 個失敗）」「❓ 在問你: 要用哪個資料庫？」。
-- 有裝 Blast Radius mod 時，它擋下指令等你按確認，也會立刻通知。
+- 有裝 `blast-radius` 時，它擋下指令等你按確認，也會立刻通知。
 - 不通知的情況：中途失敗但後來修好、按 Esc 中斷。權限詢問與閒置等待 Claude Code 本身就會通知，不重複發。
 
 **codegraph-guard**
 - 只在專案有 `.codegraph/codegraph.db` 時作用；擋一次提醒後，再搜一次就放行，不會卡住。
 
-**env-guard**
+**secret-guard**
 - `.env.example` 照常可讀，`cp .env.example .env` 也照常。
+- 金鑰偵測用內建規則；有裝 [gitleaks](https://github.com/gitleaks/gitleaks) 會再加上它的規則，只在本機執行。
+- 在 Claude Code 輸入 `/secret-guard` 可以看這次對話遮掉、擋下了什麼。
+- 金鑰偵測移植自 hamzafer/claude-code-mods 的 secret-guard（MIT 授權）。舊版的 `env-guard` 跑 `--update` 時會自動換成 `secret-guard`。
+
+**blast-radius**
+- 等你確認的時間預設 60 秒，逾時就取消；指令裡的路徑用到變數時沒辦法預覽，會請你自己檢查。
+- 移植自 hamzafer/claude-code-mods（MIT 授權）。
 
 </details>
 
@@ -198,7 +215,8 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 | 通知太多、太少，或想關掉 | 跑 `--config` 選單調整門檻秒數或關閉 |
 | 通知出不來 | 到 macOS 系統設定 → 通知，確認終端機 App（如 iTerm2）允許通知 |
 | 裝了守門 mod，全域規則還要嗎 | 要。Codex、Antigravity 和桌面版一般聊天不會載入 mod，守門 mod 只是規則的保險 |
-| 在哪裡看已安裝的 mod | Claude Code 裡輸入 `/plugin`，名稱後面帶 `@agentmanners` |
+| 在哪裡看已安裝的 mod | Claude Code 裡輸入 `/plugin`；本專案的名稱後面帶 `@agentmanners`，外部 mod 帶 `@claude-code-mods` |
+| 只想移除某一個 mod | `claude plugin uninstall <mod>@agentmanners`（外部 mod 用 `@claude-code-mods`）；只想暫時關掉用 `claude plugin disable` |
 | Claude Code 改版後畫面怪怪的 | mod 用的功能還在早期階段，失效時畫面會回到原本的樣子，不影響使用。跑 `--doctor` 可以查出是哪個 mod 不相容 |
 
 ## 更新、設定與移除
@@ -215,11 +233,16 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 # 健康檢查：規則、Skills、mod、設定檔有沒有問題（只讀，不改任何檔案）
 curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.sh | bash -s -- --doctor
 
-# 移除
+# 只刪掉某幾個 Skill 或 mod：勾選要刪的項目（a 全選），全域規則不動
+curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.sh | bash -s -- --delete
+
+# 全部移除
 curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.sh | bash -s -- --uninstall
 ```
 
 想加裝選用的 Skill 或 mod：再跑一次一般安裝，在選單勾選；已裝的不會重複安裝。
+
+`--delete` 不想用選單，可以直接指定：`--delete --skills=locate,commit --mods=now-playing`。Skill 會從所有裝過的工具一起刪掉；刪掉的項目之後 `--update` 也不會加回來，想裝回來就再跑一次一般安裝並勾選。
 
 | 項目 | 更新時 | 移除時 |
 |---|---|---|
@@ -236,7 +259,7 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 
 | 做法 | 優點 | 缺點 |
 |---|---|---|
-| 安裝 `env-guard` mod（建議） | 直接擋下；`.env.example` 照常可讀 | 只支援 Claude Code |
+| 安裝 `secret-guard` mod（建議） | 直接擋下；`.env.example` 照常可讀；其他檔案或輸出裡的金鑰也會遮掉 | 只支援 Claude Code |
 | 自己在 `~/.claude/settings.json` 加設定（如下） | 不用裝 mod | 會連 `.env.example` 一起擋；只能擋常見寫法 |
 
 ```json

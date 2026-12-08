@@ -23,7 +23,7 @@ jobs:
           chmod +x "$RUNNER_TEMP/bin/claude"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
           echo "SKILLS=$(sed -n 's/^OPTIONAL_SKILLS="\(.*\)"/\1/p' setup.sh | tr ' ' ',')" >> "$GITHUB_ENV"
-          echo "MODS=$(sed -n 's/^OPTIONAL_MODS="\(.*\)"/\1/p' setup.sh | tr ' ' ',')" >> "$GITHUB_ENV"
+          echo "MODS=$(grep -E '^(OPTIONAL|EXTERNAL)_MODS=' setup.sh | sed 's/^[A-Z_]*="\(.*\)"/\1/' | tr '\n ' ',,' | sed 's/,$//')" >> "$GITHUB_ENV"
           echo "VERSION=$(sed -n 's/^VERSION="\([^"]*\)".*/\1/p' setup.sh)" >> "$GITHUB_ENV"
 
       - name: 用這次的檔案預演安裝（全部工具、Skill、mod）

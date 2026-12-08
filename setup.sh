@@ -15,18 +15,25 @@ ALL_TOOLS="claude antigravity codex"
 REQUIRED_SKILLS="init-project diff-review"
 OPTIONAL_SKILLS="locate quick-fix mvp-spec commit"
 
-# 選用 mod：只支援 Claude Code，只在終端機生效。每個 mod 的檔案都是 MOD_FILES 這幾個
-OPTIONAL_MODS="turn-cards status-bar diff-view code-frame reply-style turn-notify codegraph-guard env-guard"
+# 選用 mod：只支援 Claude Code。每個 mod 的檔案都是 MOD_FILES 這幾個，再加上 mod_files 列的額外檔案
+OPTIONAL_MODS="turn-cards status-bar diff-view code-frame reply-style turn-notify codegraph-guard secret-guard blast-radius"
 MOD_FILES=".claude-plugin/plugin.json hooks/hooks.json hooks/register.tsx"
 # 有用到 $.state 的 mod，多一支型別檔（plugin.json 的 types 指向它）
-MODS_WITH_TYPES="codegraph-guard diff-view"
+MODS_WITH_TYPES="codegraph-guard diff-view blast-radius"
+# 外部 mod：不放在本專案，從 EXT_MARKET_REPO 安裝、更新（不鎖版本，跟著原作者的最新版）
+EXTERNAL_MODS="where-am-i md-preview browser-lanes now-playing"
+EXT_MARKET_NAME="claude-code-mods"
+EXT_MARKET_REPO="hamzafer/claude-code-mods"
+ALL_MODS="$OPTIONAL_MODS $EXTERNAL_MODS"
+# 改名或被本專案取代的 mod：<舊 id>:<新名稱>。安裝或更新到新名稱時，舊的會從 Claude Code 移除
+REPLACED_MODS="env-guard@agentmanners:secret-guard secret-guard@claude-code-mods:secret-guard blast-radius@claude-code-mods:blast-radius"
 # 畫面類 mod，多一支共用配色檔（每支內容相同，深色 Mocha／淺色 Latte）
 MODS_WITH_THEME="turn-cards status-bar diff-view code-frame reply-style"
 MARKET_NAME="agentmanners"
 MARKET_DIR="$CONFIG_DIR/marketplace"
 
 # 參數解析結果（之後的 Commit 會用到）
-MODE="install"        # install | update | uninstall | doctor | config
+MODE="install"        # install | update | uninstall | doctor | config | delete
 CANCEL_WHAT="安裝"     # 取消時訊息裡的動作名稱
 DRY_RUN=0
 ASSUME_YES=0
@@ -150,6 +157,8 @@ AgentManners 安裝程式 $VERSION
 選項：
   --update          沿用上次的選擇，更新到這個版本
   --uninstall       移除本工作流安裝的規則區塊與 Skills
+  --delete          勾選要刪除的 Skill、mod（可全選）；全域規則不動。
+                    非互動時用 --skills、--mods 指定，例如 --delete --mods=now-playing
   --doctor          健康檢查：規則、Skills、mod 是否正常（只讀）
   --config          設定選單：mod 配色、通知門檻、啟用或停用 mod
   --dry-run         只列出將執行的動作，不寫入任何檔案
@@ -157,7 +166,8 @@ AgentManners 安裝程式 $VERSION
   --force           沒偵測到任何 AI 工具時仍繼續安裝
   --tools=a,b       指定工具：claude、antigravity、codex
   --skills=a,b      指定選用 Skills：locate、quick-fix、mvp-spec、commit
-  --mods=a,b        指定選用 mod（只支援 Claude Code）：turn-cards、status-bar、diff-view、code-frame、reply-style、turn-notify、codegraph-guard、env-guard
+  --mods=a,b        指定選用 mod（只支援 Claude Code）：turn-cards、status-bar、diff-view、code-frame、reply-style、turn-notify、codegraph-guard、secret-guard、blast-radius；
+                    外部 mod（從 hamzafer/claude-code-mods 安裝）：where-am-i、md-preview、browser-lanes、now-playing
   --ref=<tag|分支>   從指定的 tag 或分支下載（預設 ${VERSION}），例如測試用 --ref=main
   -h, --help        顯示這份說明
 
@@ -435,7 +445,12 @@ mod_desc() {
     reply-style) echo "回答的標題、清單、行內程式碼上色，注意／警告變成框" ;;
     turn-notify) echo "超過 60 秒的任務做完、有失敗、等你回答時發系統通知" ;;
     codegraph-guard) echo "有 .codegraph/ 時，先提醒用 codegraph 再搜尋（桌面版也生效）" ;;
-    env-guard) echo "擋下讀取 .env 與印出環境變數（桌面版也生效）" ;;
+    secret-guard) echo "擋讀 .env 與環境變數、遮掉輸出裡的金鑰、commit 前檢查（桌面版也生效）" ;;
+    blast-radius) echo "危險的 Bash 指令先攔下，預覽會動到哪些檔案再放行（桌面版也生效）" ;;
+    where-am-i) echo "[外部] 輸入框上方顯示目標、正在做什麼、下一步（每輪多呼叫一次模型）" ;;
+    md-preview) echo "[外部] 旁邊面板預覽 AI 改的 Markdown，前後對照（/md）" ;;
+    browser-lanes) echo "[外部] 管理 Playwright 瀏覽器，避免多個 agent 搶同一個" ;;
+    now-playing) echo "[外部] 輸入框上方顯示 Spotify 正在播的歌（只支援 macOS）" ;;
     *) echo "" ;;
   esac
 }
@@ -868,14 +883,14 @@ mods_menu() {
   info "  選用 mod（只支援 Claude Code；畫面類只改終端機，標「桌面版也生效」的會改變行為；不需要就直接按 Enter 跳過）："
   MENU_LABELS=()
   MENU_STATE=()
-  for m in $OPTIONAL_MODS; do
+  for m in $ALL_MODS; do
     MENU_LABELS[$i]="$(printf '%-16s' "$m") ${C_DIM}$(mod_desc "$m")${C_RESET}"
     MENU_STATE[$i]=0
     i=$((i + 1))
   done
   MENU_ALL=1
   checkbox_menu
-  resolve_choices "$MENU_PICKED" "$OPTIONAL_MODS" 1
+  resolve_choices "$MENU_PICKED" "$ALL_MODS" 1
   info ""
 }
 
@@ -884,7 +899,7 @@ mods_menu_text() {
   local m i=0 reply
   gap
   info "  選用 mod（只支援 Claude Code；畫面類只改終端機，標「桌面版也生效」的會改變行為）："
-  for m in $OPTIONAL_MODS; do
+  for m in $ALL_MODS; do
     i=$((i + 1))
     info "  [$i] $m  $(mod_desc "$m")"
   done
@@ -893,7 +908,7 @@ mods_menu_text() {
     case "$reply" in
       q | Q) cancel_install ;;
       a | A | all | ALL)
-        CHOICES=$OPTIONAL_MODS
+        CHOICES=$ALL_MODS
         info ""
         return 0
         ;;
@@ -903,7 +918,7 @@ mods_menu_text() {
         return 0
         ;;
     esac
-    resolve_choices "$reply" "$OPTIONAL_MODS" 1
+    resolve_choices "$reply" "$ALL_MODS" 1
     if [ -n "$INVALID_CHOICES" ] || [ -z "$CHOICES" ]; then
       warn "看不懂「${reply}」，請輸入 1 到 $i 的編號，例如：1 2"
       continue
@@ -926,8 +941,8 @@ select_mods() {
     return 0
   fi
   if [ -n "$OPT_MODS" ]; then
-    resolve_choices "$OPT_MODS" "$OPTIONAL_MODS" 0
-    [ -z "$INVALID_CHOICES" ] || die "--mods 有不認得的 mod：${INVALID_CHOICES}。可用的有：turn-cards、status-bar、diff-view、code-frame、reply-style、turn-notify、codegraph-guard、env-guard。"
+    resolve_choices "$(rename_mods "$OPT_MODS")" "$ALL_MODS" 0
+    [ -z "$INVALID_CHOICES" ] || die "--mods 有不認得的 mod：${INVALID_CHOICES}。可用的有：$(printf '%s' "$ALL_MODS" | sed 's/ /、/g')。"
   elif [ "$INTERACTIVE" = 1 ]; then
     mods_menu
   else
@@ -1033,7 +1048,26 @@ mod_files() {
   local files="$MOD_FILES"
   case " $MODS_WITH_THEME " in *" $1 "*) files="$files hooks/theme.ts" ;; esac
   case " $MODS_WITH_TYPES " in *" $1 "*) files="$files types/index.d.ts" ;; esac
+  case "$1" in
+    secret-guard) files="$files hooks/env.ts hooks/secrets.ts hooks/rules.ts LICENSE" ;;
+    blast-radius) files="$files hooks/bands.ts LICENSE" ;;
+  esac
   echo "$files"
+}
+
+is_external_mod() {
+  case " $EXTERNAL_MODS " in *" $1 "*) return 0 ;; esac
+  return 1
+}
+
+# mod_id <名稱>：Claude Code 裡的 plugin id（名稱@marketplace）
+mod_id() {
+  if is_external_mod "$1"; then printf '%s@%s' "$1" "$EXT_MARKET_NAME"; else printf '%s@%s' "$1" "$MARKET_NAME"; fi
+}
+
+# rename_mods <清單>：把改名前的 mod 名稱換成新名稱（例如 env-guard → secret-guard）
+rename_mods() {
+  printf '%s' "$1" | tr ',' ' ' | sed -E 's/(^| )env-guard( |$)/\1secret-guard\2/g'
 }
 
 stage_files() {
@@ -1051,6 +1085,7 @@ stage_files() {
     fetch_file "skills/$s/SKILL.md"
   done
   for s in $SELECTED_MODS; do
+    ! is_external_mod "$s" || continue
     for f in $(mod_files "$s"); do
       fetch_file "mods/$s/$f"
       count=$((count + 1))
@@ -1192,7 +1227,7 @@ manifest_begin() {
   tools=$CHOICES
   resolve_choices "$old_skills $SELECTED_SKILLS" "$REQUIRED_SKILLS $OPTIONAL_SKILLS" 0
   skills=$CHOICES
-  resolve_choices "$old_mods $SELECTED_MODS" "$OPTIONAL_MODS" 0
+  resolve_choices "$(rename_mods "$old_mods") $SELECTED_MODS" "$ALL_MODS" 0
   mods=$CHOICES
 
   {
@@ -1209,7 +1244,7 @@ known_items() {
   local out="" x
   for x in $OPTIONAL_SKILLS; do out="${out:+$out }skill:$x"; done
   case " $1 " in
-    *" claude "*) for x in $OPTIONAL_MODS; do out="${out:+$out }mod:$x"; done ;;
+    *" claude "*) for x in $ALL_MODS; do out="${out:+$out }mod:$x"; done ;;
   esac
   printf '%s' "$out"
 }
@@ -1218,7 +1253,7 @@ known_items() {
 find_new_items() {
   local old_known installed x
   old_known=" $(manifest_field known) "
-  installed=" $(manifest_field skills) $(manifest_field mods) "
+  installed=" $(manifest_field skills) $(rename_mods "$(manifest_field mods)") "
   NEW_ITEMS=""
   for x in $(known_items "$SELECTED_TOOLS"); do
     case "$old_known" in *" $x "*) continue ;; esac
@@ -1262,7 +1297,7 @@ load_manifest() {
   SELECTED_SKILLS=$CHOICES
 
   # 只更新這次能處理的 mod：要有 claude 指令；沒裝過的不會新增
-  resolve_choices "$(manifest_field mods)" "$OPTIONAL_MODS" 0
+  resolve_choices "$(rename_mods "$(manifest_field mods)")" "$ALL_MODS" 0
   SELECTED_MODS=$CHOICES
   if [ -n "$SELECTED_MODS" ] && ! has_cmd claude; then
     warn "找不到 claude 指令，這次不更新 mod：$SELECTED_MODS"
@@ -1443,18 +1478,24 @@ load_claude_lists() {
 }
 
 mod_installed() {
+  plugin_listed "$(mod_id "$1")"
+}
+
+# plugin_listed <plugin id>：這個 plugin 有沒有裝在 Claude Code（查不到清單時當作有）
+plugin_listed() {
   load_claude_lists
   [ "$CLAUDE_PLUGINS" != "?" ] || return 0
   case "$CLAUDE_PLUGINS" in
-    *"\"$1@$MARKET_NAME\""*) return 0 ;;
+    *"\"$1\""*) return 0 ;;
   esac
   return 1
 }
 
+# market_added [marketplace 名稱]：預設是本專案的 marketplace
 market_added() {
   load_claude_lists
   [ "$CLAUDE_MARKETS" != "?" ] || return 0
-  printf '%s' "$CLAUDE_MARKETS" | grep -q "\"name\": *\"$MARKET_NAME\""
+  printf '%s' "$CLAUDE_MARKETS" | grep -q "\"name\": *\"${1:-$MARKET_NAME}\""
 }
 
 # drop_gone_mods <mod 清單>：從安裝紀錄拿掉已被手動移除的 mod（mod| 紀錄與 mods= 欄位）
@@ -1467,7 +1508,7 @@ drop_gone_mods() {
     }
     index($0, "mod|claude|") == 1 && index(gone, " " substr($0, 12) " ") > 0 { next }
     { print }' "$MANIFEST_FILE" >"$TMP_DIR/manifest.new"
-  fs_write "$MANIFEST_FILE" "（移除已不在 Claude Code 的 mod 紀錄）" <"$TMP_DIR/manifest.new"
+  fs_write "$MANIFEST_FILE" "${2:-（移除已不在 Claude Code 的 mod 紀錄）}" <"$TMP_DIR/manifest.new"
 }
 
 # write_marketplace <mod 清單>：列出所有已安裝與這次要裝的 mod
@@ -1485,33 +1526,102 @@ write_marketplace() {
   fs_write "$MARKET_DIR/.claude-plugin/marketplace.json" <"$TMP_DIR/marketplace.json"
 }
 
+# 改名或被本專案取代的舊 mod：要裝的新 mod 有對應的舊 id 還在 Claude Code，就先移除
+replace_old_mods() {
+  local pair old new
+  for pair in $REPLACED_MODS; do
+    old=${pair%:*}
+    new=${pair##*:}
+    has_word "$SELECTED_MODS" "$new" || continue
+    load_claude_lists
+    # 查不到清單時不動，避免誤刪
+    [ "$CLAUDE_PLUGINS" != "?" ] || continue
+    case "$CLAUDE_PLUGINS" in *"\"$old\""*) ;; *) continue ;; esac
+    run_claude "移除被 ${new} 取代的 ${old} " plugin uninstall "$old" -s user || continue
+    log_action "[取代]" "$old" "（改用本專案的 ${new}）"
+    if [ "${old#*@}" = "$MARKET_NAME" ]; then
+      # mods= 欄位的舊名稱讀取時會由 rename_mods 換成新名稱，這裡只拿掉舊的檔案紀錄
+      fs_remove "$MARKET_DIR/mods/${old%@*}"
+      if grep -qxF "mod|claude|${old%@*}" "$MANIFEST_FILE" 2>/dev/null; then
+        grep -vxF "mod|claude|${old%@*}" "$MANIFEST_FILE" >"$TMP_DIR/manifest.new" || true
+        fs_write "$MANIFEST_FILE" "（${old%@*} 改名為 ${new}）" <"$TMP_DIR/manifest.new"
+      fi
+    fi
+  done
+}
+
+# 外部 mod：marketplace 沒加過就加上（記下是本專案加的，移除時才一起拿掉）；更新時先抓最新版
+prepare_ext_market() {
+  if market_added "$EXT_MARKET_NAME"; then
+    [ "$MODE" != update ] || run_claude "更新 marketplace $EXT_MARKET_NAME " plugin marketplace update "$EXT_MARKET_NAME" || return 1
+    return 0
+  fi
+  run_claude "加入 marketplace $EXT_MARKET_REPO " plugin marketplace add "$EXT_MARKET_REPO" || return 1
+  manifest_add "market|claude|$EXT_MARKET_NAME"
+}
+
+install_ext_mods() {
+  local m list="" ready=1
+  for m in $SELECTED_MODS; do
+    ! is_external_mod "$m" || list="${list:+$list }$m"
+  done
+  [ -n "$list" ] || return 0
+  prepare_ext_market || ready=0
+  for m in $list; do
+    if [ "$ready" = 0 ]; then
+      LOG_MOD_FAILED="${LOG_MOD_FAILED:+$LOG_MOD_FAILED }$m"
+    elif mod_installed "$m"; then
+      if [ "$MODE" = update ]; then
+        run_claude "更新 mod $m " plugin update "$(mod_id "$m")" -s user || LOG_MOD_FAILED="${LOG_MOD_FAILED:+$LOG_MOD_FAILED }$m"
+      else
+        log_action "[略過]" "$m" "（已安裝）"
+      fi
+      manifest_add "mod|claude|$m"
+    elif run_claude "安裝 mod $m " plugin install "$(mod_id "$m")" -s user; then
+      manifest_add "mod|claude|$m"
+    else
+      LOG_MOD_FAILED="${LOG_MOD_FAILED:+$LOG_MOD_FAILED }$m"
+    fi
+  done
+}
+
 install_mods() {
-  local m f all="" recorded keep=""
+  local m f all="" recorded keep="" own=""
   [ -n "$SELECTED_MODS" ] || return 0
   log_group "Claude Code mod"
 
-  # 更新：你自己從 Claude Code 移除的 mod，不再更新，並從紀錄拿掉
+  # 更新：你自己從 Claude Code 移除的 mod，不再更新，並從紀錄拿掉。
+  # 改名的 mod（env-guard → secret-guard）看舊名稱還在不在
   if [ "$MODE" = update ]; then
     for m in $SELECTED_MODS; do
-      if mod_installed "$m"; then
+      if mod_installed "$m" || { [ "$m" = secret-guard ] && plugin_listed "env-guard@$MARKET_NAME"; }; then
         keep="${keep:+$keep }$m"
       else
         log_action "[略過]" "$m" "（你已從 Claude Code 移除，不再更新）"
         LOG_MOD_GONE="${LOG_MOD_GONE:+$LOG_MOD_GONE }$m"
-        fs_remove "$MARKET_DIR/mods/$m"
+        is_external_mod "$m" || fs_remove "$MARKET_DIR/mods/$m"
       fi
     done
     SELECTED_MODS=$keep
     [ -z "$LOG_MOD_GONE" ] || drop_gone_mods "$LOG_MOD_GONE"
-    if [ -z "$SELECTED_MODS" ]; then
-      # 一個 mod 都不剩：marketplace 也一起拿掉
-      ! market_added || run_claude "移除 marketplace $MARKET_NAME " plugin marketplace remove "$MARKET_NAME" || true
-      fs_remove "$MARKET_DIR"
-      return 0
-    fi
   fi
 
+  replace_old_mods
+  install_ext_mods
+
   for m in $SELECTED_MODS; do
+    is_external_mod "$m" || own="${own:+$own }$m"
+  done
+  if [ -z "$own" ]; then
+    # 本專案的 mod 一個都不剩：marketplace 也一起拿掉
+    if [ "$MODE" = update ] && [ -d "$MARKET_DIR" ]; then
+      ! market_added || run_claude "移除 marketplace $MARKET_NAME " plugin marketplace remove "$MARKET_NAME" || true
+      fs_remove "$MARKET_DIR"
+    fi
+    return 0
+  fi
+
+  for m in $own; do
     for f in $(mod_files "$m"); do
       fs_write "$MARKET_DIR/mods/$m/$f" <"$TMP_DIR/src/mods/$m/$f"
     done
@@ -1519,16 +1629,14 @@ install_mods() {
 
   # marketplace 要列出以前裝過的 mod，避免它們從清單消失
   recorded=$(awk -F'|' '$1 == "mod" { print $3 }' "$MANIFEST_FILE" 2>/dev/null || true)
-  resolve_choices "$recorded $SELECTED_MODS" "$OPTIONAL_MODS" 0
+  resolve_choices "$(rename_mods "$recorded") $own" "$OPTIONAL_MODS" 0
   all=$CHOICES
   write_marketplace "$all"
 
-  # 更新：覆蓋檔案就好，Claude Code 重開後讀到新版
-  [ "$MODE" != update ] || return 0
-
-  for m in $SELECTED_MODS; do
+  for m in $own; do
     if mod_installed "$m"; then
-      log_action "[略過]" "$m" "（已安裝，檔案已更新）"
+      # 更新：覆蓋檔案就好，Claude Code 重開後讀到新版
+      [ "$MODE" = update ] || log_action "[略過]" "$m" "（已安裝，檔案已更新）"
       manifest_add "mod|claude|$m"
       continue
     fi
@@ -1669,6 +1777,7 @@ install_files() {
 
 UNINST_SKILLS=""   # 要移除的 Skill，以空白分隔的 <工具>:<name>
 UNINST_MODS=""     # 要移除的 mod，以空白分隔
+UNINST_EXT_MARKET=0 # 外部 marketplace 是不是本專案加的（是的話移除時一起拿掉）
 REMOVED_SKILLS=" " # 這次已刪除（或預演中假裝刪除）的 <工具>:<name>
 KEPT_ORIG=""       # 保留下來的 .bak.orig（一行一個）
 KEPT_BACKUPS=""    # 沒有搬回的撞名備份（一行一個）
@@ -1680,8 +1789,9 @@ is_known_tool() {
   return 1
 }
 
+# 含改名前的 env-guard，舊版裝的也能移除
 is_known_mod() {
-  case " $OPTIONAL_MODS " in
+  case " $ALL_MODS env-guard " in
     *" $1 "*) return 0 ;;
   esac
   return 1
@@ -1715,6 +1825,10 @@ load_uninstall_manifest() {
         else
           warn "安裝紀錄有不認得的 mod，已略過：$kind|$tool|$path"
         fi
+        continue
+        ;;
+      market)
+        [ "$tool|$path" != "claude|$EXT_MARKET_NAME" ] || UNINST_EXT_MARKET=1
         continue
         ;;
       *) continue ;;
@@ -1906,11 +2020,15 @@ remove_mods() {
           log_action "[略過]" "$m" "（已不在 Claude Code，不需移除）"
           continue
         fi
-        run_claude "移除 mod $m " plugin uninstall "$m@$MARKET_NAME" -s user ||
+        run_claude "移除 mod $m " plugin uninstall "$(mod_id "$m")" -s user ||
           LOG_MOD_FAILED="${LOG_MOD_FAILED:+$LOG_MOD_FAILED }$m"
       done
       if market_added; then
         run_claude "移除 marketplace $MARKET_NAME " plugin marketplace remove "$MARKET_NAME" || true
+      fi
+      # 外部 marketplace：本專案加的、而且上面沒有你自己另外裝的 mod 才拿掉
+      if [ "$UNINST_EXT_MARKET" = 1 ] && market_added "$EXT_MARKET_NAME" && ! ext_market_in_use; then
+        run_claude "移除 marketplace $EXT_MARKET_NAME " plugin marketplace remove "$EXT_MARKET_NAME" || true
       fi
     else
       warn "找不到 claude 指令，沒辦法從 Claude Code 移除 mod：$UNINST_MODS"
@@ -1918,6 +2036,15 @@ remove_mods() {
     fi
   fi
   fs_remove "$MARKET_DIR"
+}
+
+# 外部 marketplace 上還有沒有不在移除清單裡的 mod（重新查一次清單）
+ext_market_in_use() {
+  local list
+  [ "$DRY_RUN" = 1 ] && list=$CLAUDE_PLUGINS || list=$(claude plugin list --json 2>/dev/null </dev/null) || return 0
+  printf '%s' "$list" | grep -o "\"[A-Za-z0-9._-]*@$EXT_MARKET_NAME\"" | tr -d '"' | while read -r id; do
+    has_word "$UNINST_MODS" "${id%@*}" || echo "$id"
+  done | grep -q .
 }
 
 # 撞名時備份的 Skill：原位置空著才詢問是否搬回；沒搬回的保留並記下位置
@@ -2011,7 +2138,7 @@ EOF
   if [ -n "$LOG_MOD_FAILED" ]; then
     info ""
     info "${C_YELLOW}沒有從 Claude Code 移除乾淨的 mod：${C_RESET}$LOG_MOD_FAILED"
-    info "  可以手動執行：claude plugin uninstall <mod>@$MARKET_NAME -s user"
+    info "  可以手動執行：claude plugin uninstall <mod>@$MARKET_NAME -s user（外部 mod 是 <mod>@${EXT_MARKET_NAME}）"
     info "  以及：claude plugin marketplace remove $MARKET_NAME"
   fi
 
@@ -2077,6 +2204,238 @@ run_uninstall() {
     cleanup_config_dir
   fi
   print_uninstall_summary
+}
+
+# ---------------------------------------------------------------------------
+# 刪除模式（--delete）：從已安裝的 Skills、mod 挑幾個刪掉；全域規則不動
+# ---------------------------------------------------------------------------
+
+DEL_SKILLS=""   # 要刪的 Skill 名稱（從所有裝過的工具刪除）
+DEL_MODS=""     # 要刪的 mod 名稱
+
+# 安裝紀錄裡的 Skill（依 REQUIRED、OPTIONAL 的順序）與它裝在哪些工具
+installed_skills() {
+  local s out=""
+  for s in $REQUIRED_SKILLS $OPTIONAL_SKILLS; do
+    ! awk -F'|' -v n="$s" '$1 == "skill" && $3 ~ ("/" n "$") { f = 1 } END { exit !f }' "$MANIFEST_FILE" ||
+      out="${out:+$out }$s"
+  done
+  printf '%s' "$out"
+}
+
+skill_tools() {
+  awk -F'|' -v n="$1" '$1 == "skill" && $3 ~ ("/" n "$") { print $2 }' "$MANIFEST_FILE" | sort -u | tr '\n' ' '
+}
+
+installed_mods() {
+  local recorded
+  recorded=$(awk -F'|' '$1 == "mod" && $2 == "claude" { print $3 }' "$MANIFEST_FILE")
+  resolve_choices "$(rename_mods "$recorded")" "$ALL_MODS" 0
+  printf '%s' "$CHOICES"
+}
+
+# 選單：Skill 在前、mod 在後，最上面有「全選」
+delete_menu() {
+  local skills=$1 mods=$2 x t tools i=0 picked=""
+  info "  勾選要刪除的項目（全域規則不受影響）："
+  MENU_LABELS=()
+  MENU_STATE=()
+  for x in $skills; do
+    tools=""
+    for t in $(skill_tools "$x"); do tools="${tools:+${tools}、}$(tool_label "$t")"; done
+    MENU_LABELS[$i]="$(printf '%-8s' Skill) $(printf '%-16s' "/$x") ${C_DIM}${tools}${C_RESET}"
+    MENU_STATE[$i]=0
+    i=$((i + 1))
+  done
+  for x in $mods; do
+    MENU_LABELS[$i]="$(printf '%-8s' mod) $(printf '%-16s' "$x") ${C_DIM}$(mod_desc "$x")${C_RESET}"
+    MENU_STATE[$i]=0
+    i=$((i + 1))
+  done
+  MENU_ALL=1
+  checkbox_menu
+  i=0
+  for x in $skills; do
+    i=$((i + 1))
+    ! has_word "$MENU_PICKED" "$i" || DEL_SKILLS="${DEL_SKILLS:+$DEL_SKILLS }$x"
+  done
+  for x in $mods; do
+    i=$((i + 1))
+    ! has_word "$MENU_PICKED" "$i" || DEL_MODS="${DEL_MODS:+$DEL_MODS }$x"
+  done
+  info ""
+}
+
+# --skills、--mods 指定時：只接受已安裝的項目
+delete_from_args() {
+  local skills=$1 mods=$2
+  if [ -n "$OPT_SKILLS" ]; then
+    resolve_choices "$OPT_SKILLS" "$skills" 0
+    [ -z "$INVALID_CHOICES" ] || die "--skills 有沒安裝或不認得的 Skill：${INVALID_CHOICES}。已安裝的有：${skills:-（無）}"
+    DEL_SKILLS=$CHOICES
+  fi
+  if [ -n "$OPT_MODS" ]; then
+    resolve_choices "$(rename_mods "$OPT_MODS")" "$mods" 0
+    [ -z "$INVALID_CHOICES" ] || die "--mods 有沒安裝或不認得的 mod：${INVALID_CHOICES}。已安裝的有：${mods:-（無）}"
+    DEL_MODS=$CHOICES
+  fi
+}
+
+# 從安裝紀錄拿掉刪除的 Skill（skill| 紀錄與 skills= 欄位）
+drop_skills() {
+  awk -v del=" $1 " '
+    index($0, "skills=") == 1 {
+      n = split(substr($0, 8), a, " "); out = ""
+      for (i = 1; i <= n; i++) if (index(del, " " a[i] " ") == 0) out = out (out == "" ? "" : " ") a[i]
+      print "skills=" out; next
+    }
+    index($0, "skill|") == 1 { m = split($0, p, "/"); if (index(del, " " p[m] " ") > 0) next }
+    { print }' "$MANIFEST_FILE" >"$TMP_DIR/manifest.new"
+  fs_write "$MANIFEST_FILE" "（拿掉刪除的 Skill）" <"$TMP_DIR/manifest.new"
+}
+
+delete_skills() {
+  local s t
+  [ -n "$DEL_SKILLS" ] || return 0
+  for t in $ALL_TOOLS; do
+    case " $(for s in $DEL_SKILLS; do skill_tools "$s"; done) " in *" $t "*) ;; *) continue ;; esac
+    log_group "$(tool_label "$t")"
+    for s in $DEL_SKILLS; do
+      has_word "$(skill_tools "$s")" "$t" || continue
+      remove_skill "$t" "$s"
+    done
+  done
+  log_group "安裝紀錄與備份"
+  drop_skills "$DEL_SKILLS"
+  restore_backups
+}
+
+delete_mods() {
+  local m own="" left
+  [ -n "$DEL_MODS" ] || return 0
+  log_group "Claude Code mod"
+  if ! has_cmd claude; then
+    warn "找不到 claude 指令，沒辦法從 Claude Code 移除 mod：$DEL_MODS"
+    LOG_MOD_FAILED=$DEL_MODS
+    return 0
+  fi
+  for m in $DEL_MODS; do
+    if mod_installed "$m"; then
+      run_claude "移除 mod $m " plugin uninstall "$(mod_id "$m")" -s user ||
+        { LOG_MOD_FAILED="${LOG_MOD_FAILED:+$LOG_MOD_FAILED }$m"; continue; }
+    else
+      log_action "[略過]" "$m" "（已不在 Claude Code）"
+    fi
+    is_external_mod "$m" || fs_remove "$MARKET_DIR/mods/$m"
+  done
+  # 移除失敗的留在紀錄裡，下次還能再刪
+  left=""
+  for m in $DEL_MODS; do has_word "$LOG_MOD_FAILED" "$m" || left="${left:+$left }$m"; done
+  [ -z "$left" ] || drop_gone_mods "$left" "（拿掉刪除的 mod）"
+
+  for m in $(installed_mods); do
+    is_external_mod "$m" || has_word "$left" "$m" || own="${own:+$own }$m"
+  done
+  if [ -n "$own" ]; then
+    write_marketplace "$own"
+  elif [ -d "$MARKET_DIR" ]; then
+    # 本專案的 mod 都刪光了：marketplace 一起拿掉
+    ! market_added || run_claude "移除 marketplace $MARKET_NAME " plugin marketplace remove "$MARKET_NAME" || true
+    fs_remove "$MARKET_DIR"
+  fi
+  # 外部 marketplace：本專案加的、而且上面沒有其他 mod 才拿掉
+  UNINST_MODS=$left
+  if grep -qxF "market|claude|$EXT_MARKET_NAME" "$MANIFEST_FILE" 2>/dev/null &&
+    market_added "$EXT_MARKET_NAME" && ! ext_market_in_use; then
+    run_claude "移除 marketplace $EXT_MARKET_NAME " plugin marketplace remove "$EXT_MARKET_NAME" || true
+    grep -vxF "market|claude|$EXT_MARKET_NAME" "$MANIFEST_FILE" >"$TMP_DIR/manifest.new" || true
+    fs_write "$MANIFEST_FILE" "（拿掉 $EXT_MARKET_NAME 紀錄）" <"$TMP_DIR/manifest.new"
+  fi
+}
+
+run_delete() {
+  local skills mods x reply title
+  CANCEL_WHAT="刪除"
+  step 1 2 "選擇要刪除的項目"
+  [ -f "$MANIFEST_FILE" ] || die "找不到安裝紀錄（$(pretty_path "$MANIFEST_FILE")），沒有可刪除的項目。"
+  [ -z "$OPT_TOOLS" ] || warn "--delete 會從所有裝過的工具刪除，--tools 不會生效。"
+  make_tmp_dir
+  skills=$(installed_skills)
+  mods=$(installed_mods)
+  if [ -z "$skills" ] && [ -z "$mods" ]; then
+    info "  安裝紀錄裡沒有 Skill 或 mod，沒有可刪除的項目。"
+    return 0
+  fi
+
+  if [ -n "$OPT_SKILLS" ] || [ -n "$OPT_MODS" ]; then
+    delete_from_args "$skills" "$mods"
+  elif [ "$INTERACTIVE" = 1 ] && can_draw_menu; then
+    delete_menu "$skills" "$mods"
+  else
+    die "非互動模式請用 --skills、--mods 指定要刪除的項目，例如：--delete --skills=locate --mods=now-playing"
+  fi
+  if [ -z "$DEL_SKILLS" ] && [ -z "$DEL_MODS" ]; then
+    info "  沒有勾選任何項目，沒有刪除任何東西。"
+    return 0
+  fi
+
+  for x in $DEL_SKILLS; do info "  ${C_DIM}Skill${C_RESET}  /$x"; done
+  for x in $DEL_MODS; do info "  ${C_DIM}mod${C_RESET}    $x"; done
+  if has_word "$DEL_SKILLS" init-project || has_word "$DEL_SKILLS" diff-review; then
+    warn "/init-project、/diff-review 是必裝的 Skill，刪除後要再跑一次一般安裝才會裝回來。"
+  fi
+  if [ "$INTERACTIVE" = 1 ] && [ "$DRY_RUN" != 1 ] && [ "$ASSUME_YES" != 1 ]; then
+    while :; do
+      reply=$(ask "確定要刪除以上項目嗎？[y/N]：" "n")
+      case "$reply" in
+        y | Y) break ;;
+        n | N | "")
+          info "已取消，沒有刪除任何東西。"
+          return 0
+          ;;
+        *) warn "請輸入 y 或 n。" ;;
+      esac
+    done
+  fi
+
+  if [ "$DRY_RUN" = 1 ]; then title="將執行的動作"; else title="刪除"; fi
+  step 2 2 "$title"
+  delete_skills
+  delete_mods
+
+  gap
+  if [ "$DRY_RUN" = 1 ]; then
+    info "${C_BOLD}預演結束，沒有修改任何檔案。${C_RESET}"
+  else
+    info "${C_BOLD}${C_GREEN}✔ 刪除完成${C_RESET}"
+  fi
+  if [ -n "$LOG_SKIPPED" ]; then
+    info ""
+    info "${C_YELLOW}保留的 Skills：${C_RESET}"
+    while IFS='|' read -r x title reply; do
+      [ -n "$x" ] || continue
+      info "  ⏭️  /${title}（$(tool_label "$x")）：$reply"
+    done <<EOF
+$LOG_SKIPPED
+EOF
+  fi
+  if [ -n "$LOG_MOD_FAILED" ]; then
+    info ""
+    info "${C_YELLOW}沒有刪乾淨的 mod：${C_RESET}$LOG_MOD_FAILED"
+    info "  可以手動執行：claude plugin uninstall <mod>@$MARKET_NAME -s user（外部 mod 是 <mod>@${EXT_MARKET_NAME}）"
+  fi
+  if [ -n "$KEPT_BACKUPS" ]; then
+    info ""
+    info "${C_CYAN}安裝時備份的同名 Skills 保留在：${C_RESET}"
+    print_paths "$KEPT_BACKUPS" "📦"
+  fi
+  if [ "$DRY_RUN" = 1 ]; then
+    info ""
+    info "${C_YELLOW}如要執行，請拿掉 --dry-run 再跑一次${C_RESET}"
+  elif [ -n "$DEL_MODS" ]; then
+    info ""
+    info "重開 Claude Code 後生效；想裝回來，再跑一次一般安裝並勾選即可。"
+  fi
 }
 
 # ---------------------------------------------------------------------------
@@ -2153,10 +2512,20 @@ doctor_mods() {
   load_claude_lists
   for m in $mods; do
     state=""
-    [ "$CLAUDE_PLUGINS" = "?" ] || state=$(plugin_enabled "$m@$MARKET_NAME")
+    [ "$CLAUDE_PLUGINS" = "?" ] || state=$(plugin_enabled "$(mod_id "$m")")
+    if [ "$m" = secret-guard ] && [ -z "$state" ] && [ -n "$(plugin_enabled "env-guard@$MARKET_NAME")" ]; then
+      doc_warn "secret-guard 還是舊版的 env-guard"
+      doc_hint "更新後會自動換成 secret-guard：bash setup.sh --update"
+      continue
+    fi
     if [ "$CLAUDE_PLUGINS" != "?" ] && [ -z "$state" ]; then
       doc_warn "$m 沒有安裝在 Claude Code"
       doc_hint "你自己移除的可以不理；要裝回來：再跑一次一般安裝並勾選"
+      continue
+    fi
+    # 外部 mod 的檔案由 Claude Code 管理，只看有沒有裝、有沒有啟用
+    if is_external_mod "$m"; then
+      if [ "$state" = false ]; then doc_warn "$m 已停用（外部 mod）"; else doc_ok "$m 正常（外部 mod）"; fi
       continue
     fi
     if [ ! -d "$MARKET_DIR/mods/$m" ]; then
@@ -2225,7 +2594,7 @@ run_doctor() {
     tools=$CHOICES
     resolve_choices "$(manifest_field skills)" "$REQUIRED_SKILLS $OPTIONAL_SKILLS" 0
     skills=$CHOICES
-    resolve_choices "$(manifest_field mods)" "$OPTIONAL_MODS" 0
+    resolve_choices "$(rename_mods "$(manifest_field mods)")" "$ALL_MODS" 0
     mods=$CHOICES
     doctor_rules "$tools"
     doctor_skills "$tools" "$skills"
@@ -2336,7 +2705,7 @@ config_mods() {
   MENU_STATE=()
   for m in $mods; do
     MENU_LABELS[$i]="$(printf '%-16s' "$m") ${C_DIM}$(mod_desc "$m")${C_RESET}"
-    if [ "$(plugin_enabled "$m@$MARKET_NAME")" = false ]; then MENU_STATE[$i]=0; else MENU_STATE[$i]=1; fi
+    if [ "$(plugin_enabled "$(mod_id "$m")")" = false ]; then MENU_STATE[$i]=0; else MENU_STATE[$i]=1; fi
     i=$((i + 1))
   done
   MENU_ALL=1
@@ -2344,7 +2713,7 @@ config_mods() {
   i=0
   for m in $mods; do
     was=1
-    [ "$(plugin_enabled "$m@$MARKET_NAME")" != false ] || was=0
+    [ "$(plugin_enabled "$(mod_id "$m")")" != false ] || was=0
     picked=0
     ! has_word "$MENU_PICKED" "$((i + 1))" || picked=1
     if [ "$was" = 1 ] && [ "$picked" = 0 ]; then MOD_TOGGLES="${MOD_TOGGLES:+$MOD_TOGGLES }disable:$m"; fi
@@ -2364,7 +2733,7 @@ run_config() {
   [ "$INTERACTIVE" = 1 ] ||
     die "--config 需要在終端機互動執行；也可以手動編輯 $(pretty_path "$CONFIG_DIR") 裡的 theme.json、notify.json。"
   [ -f "$MANIFEST_FILE" ] || die "找不到安裝紀錄（$(pretty_path "$MANIFEST_FILE")），請先安裝。"
-  resolve_choices "$(manifest_field mods)" "$OPTIONAL_MODS" 0
+  resolve_choices "$(rename_mods "$(manifest_field mods)")" "$ALL_MODS" 0
   mods=$CHOICES
   if [ -z "$mods" ]; then
     info "  沒有安裝任何 mod，沒有可設定的項目。要加裝 mod，請再跑一次一般安裝並在選單勾選。"
@@ -2387,7 +2756,7 @@ run_config() {
     changed=1
   fi
   for x in $MOD_TOGGLES; do
-    run_claude "${x%%:*} ${x#*:} " plugin "${x%%:*}" "${x#*:}@$MARKET_NAME" -s user || true
+    run_claude "${x%%:*} ${x#*:} " plugin "${x%%:*}" "$(mod_id "${x#*:}")" -s user || true
     changed=1
   done
   gap
@@ -2410,6 +2779,7 @@ parse_args() {
       --uninstall) MODE="uninstall" ;;
       --update) MODE="update" ;;
       --doctor) MODE="doctor" ;;
+      --delete) MODE="delete" ;;
       --config) MODE="config" ;;
       --dry-run) DRY_RUN=1 ;;
       --yes | -y) ASSUME_YES=1 ;;
@@ -2462,6 +2832,10 @@ main() {
     doctor)
       run_doctor
       return $?
+      ;;
+    delete)
+      run_delete
+      return 0
       ;;
     config)
       run_config
