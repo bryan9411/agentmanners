@@ -579,7 +579,7 @@ can_draw_menu() {
 
 # 恢復游標與終端機設定；結束選單、取消或 Ctrl-C 時都要呼叫
 menu_restore() {
-  printf '\033[?25h' >/dev/tty
+  printf '\033[?25h\033[?7h' >/dev/tty # 顯示游標、恢復自動換行
   [ -z "$MENU_STTY" ] || stty "$MENU_STTY" </dev/tty 2>/dev/null || true
   trap - INT TERM
 }
@@ -648,7 +648,9 @@ checkbox_menu() {
   rows=$((n + MENU_ALL))
   MENU_STTY=$(stty -g </dev/tty 2>/dev/null || true)
   trap 'menu_cancel 130' INT TERM
-  printf '\033[?25l' >/dev/tty
+  # 隱藏游標並關閉自動換行：超出終端機寬度的列會被截斷而不是折成兩行，
+  # 否則重畫時往上移的列數（每項一列）會算錯，殘留重複的列
+  printf '\033[?25l\033[?7l' >/dev/tty
   msg=$hint
   menu_draw "$cur" "$msg"
   while :; do
