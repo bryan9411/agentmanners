@@ -9,7 +9,7 @@ metadata:
 
 # /clarify
 
-Talk to the user in {{USER_LANG}}.
+Talk to the user in Traditional Chinese (Taiwan).
 Argument: the user's rough request, e.g. `幫我修登入閃退`. If missing, ask for it once.
 Before the user replies `OK`, do not edit files. The only read allowed is the Commands section of the project rule file ({{RULE_FILE}}, plus {{LOCAL_FILE}} if it exists), to suggest real check commands.
 Never read or print `.env*`, secret/credential files, or env vars.
@@ -37,7 +37,7 @@ Example for `幫我修登入閃退`:
 
 ## Step 3: Show the rewritten request
 
-Write the request in {{USER_LANG}}, at most 6 lines:
+Write the request in Traditional Chinese (Taiwan), at most 6 lines:
 
 ```text
 目標：<the outcome, as a state that should be true afterwards>

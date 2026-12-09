@@ -8,7 +8,7 @@ metadata:
 
 # /quick-fix
 
-Talk to the user in {{USER_LANG}}.
+Talk to the user in Traditional Chinese (Taiwan).
 Argument: the last 10 lines of an error message or failing output (a guideline, not a hard limit).
 If the argument has no error message or no `path:line` (e.g. only framework frames or a test summary), ask the user once to paste the earlier lines or tell you the command to re-run. Do not guess.
 Do not read whole files. Do not refactor or touch code unrelated to the error.
@@ -25,7 +25,7 @@ Never read or print `.env*`, secret/credential files, or env vars.
 
 ## Step 2: State the root cause
 
-Before editing, write one sentence in {{USER_LANG}}: `根因：<cause>`.
+Before editing, write one sentence in Traditional Chinese (Taiwan): `根因：<cause>`.
 
 ## Step 3: Apply the smallest fix
 
@@ -48,7 +48,7 @@ Report both attempts (what you changed and the result) and the suspected root ca
 
 ## Report
 
-In {{USER_LANG}}, at most 5 lines:
+In Traditional Chinese (Taiwan), at most 5 lines:
 
 - `根因：` one sentence.
 - Changed files as `path:line`.

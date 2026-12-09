@@ -1,6 +1,6 @@
 <!-- WORKFLOW_START -->
 # Workflow
-{{REPLY_LINE}}
+- Reply in concise Traditional Chinese (Taiwan).
 - If project rules conflict with this workflow, project rules win.
 <!-- SECTION:scope -->
 - Scope: change only what the task needs; no unrelated refactors; frontend-only tasks skip backend/DB.

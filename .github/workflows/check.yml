@@ -34,7 +34,7 @@ jobs:
       - name: 用非預設的規則選項預演安裝（英文、不限行數、核心規則）
         run: |
           HOME="$RUNNER_TEMP/home" WORKFLOW_LOCAL_DIR="$GITHUB_WORKSPACE" NO_COLOR=1 \
-            bash setup.sh --dry-run --yes --force --tools=claude,antigravity,codex --skills="$SKILLS" --lang=en --report=full --rules=core
+            bash setup.sh --dry-run --yes --force --tools=claude,antigravity,codex --skills="$SKILLS" --report=full --rules=core
 
       - name: 確認 VERSION 的 tag 已經 push（只檢查 main）
         if: github.ref == 'refs/heads/main'

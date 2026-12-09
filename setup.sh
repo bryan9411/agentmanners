@@ -46,13 +46,11 @@ FORCE=0
 OPT_TOOLS=""          # --tools=a,b
 OPT_SKILLS=""         # --skills=a,b
 OPT_MODS=""           # --mods=a,b
-OPT_LANG=""           # --lang=zh-TW|en|auto
 OPT_REPORT=""         # --report=short|full
 OPT_RULES=""          # --rules=full|core
 INTERACTIVE=0
 
 # 全域規則選項（預設值等於舊版行為）
-RULE_LANG="zh-TW"     # 回覆語言：zh-TW | en | auto
 RULE_REPORT="short"   # 回報長度：short（5 行內）| full（不限行數）
 RULE_SCOPE="full"     # 規則範圍：full | core（拿掉 Scope、Locate）
 
@@ -181,10 +179,9 @@ AgentManners 安裝程式 $VERSION
   --skills=a,b      指定選用 Skills：clarify、locate、quick-fix、mvp-spec、commit、learn
   --mods=a,b        指定選用 mod（只支援 Claude Code）：turn-cards、status-bar、diff-view、code-frame、reply-style、turn-notify、codegraph-guard、secret-guard、blast-radius、check-gate、am-report；
                     外部 mod（從 hamzafer/claude-code-mods 安裝）：where-am-i、md-preview、browser-lanes、now-playing
-  --lang=<語言>      AI 回覆語言：zh-TW（繁體中文，預設）、en（English）、auto（跟著你用的語言）
   --report=<長度>    回報長度：short（5 行內，預設）、full（不限行數）
   --rules=<範圍>     全域規則範圍：full（完整，預設）、core（只留核心：拿掉 Scope、Locate）
-                    --update 時加上這三個參數可以改設定，不加就沿用上次的選擇
+                    --update 時加上這兩個參數可以改設定，不加就沿用上次的選擇
   --ref=<tag|分支>   從指定的 tag 或分支下載（預設 ${VERSION}），例如測試用 --ref=main
   -h, --help        顯示這份說明
 
@@ -978,20 +975,13 @@ select_mods() {
 resolve_rule_options() {
   local v
   if [ -f "$MANIFEST_FILE" ]; then
-    v=$(manifest_field lang)
-    case "$v" in zh-TW | en | auto) RULE_LANG=$v ;; esac
     v=$(manifest_field report)
     case "$v" in short | full) RULE_REPORT=$v ;; esac
     v=$(manifest_field rules)
     case "$v" in full | core) RULE_SCOPE=$v ;; esac
   fi
-  [ -z "$OPT_LANG" ] || RULE_LANG=$OPT_LANG
   [ -z "$OPT_REPORT" ] || RULE_REPORT=$OPT_REPORT
   [ -z "$OPT_RULES" ] || RULE_SCOPE=$OPT_RULES
-}
-
-lang_label() {
-  case "$1" in en) echo "English" ;; auto) echo "跟著你用的語言" ;; *) echo "繁體中文（台灣）" ;; esac
 }
 
 # radio_draw <游標所在的選項列，-1 表示不顯示> <狀態列文字>
@@ -1090,8 +1080,6 @@ radio_value() {
 rule_options_text() {
   local a
   info "  規則設定（直接按 Enter 沿用括號裡的選擇）："
-  a=$(ask "    回覆語言 1) 繁體中文 2) English 3) 跟著你用的語言（$(lang_label "$RULE_LANG")）：" "")
-  case "$a" in 1) RULE_LANG=zh-TW ;; 2) RULE_LANG=en ;; 3) RULE_LANG=auto ;; esac
   a=$(ask "    回報長度 1) 5 行內 2) 不限行數（$([ "$RULE_REPORT" = full ] && echo 不限行數 || echo 5 行內)）：" "")
   case "$a" in 1) RULE_REPORT=short ;; 2) RULE_REPORT=full ;; esac
   a=$(ask "    規則範圍 1) 完整 2) 核心（$([ "$RULE_SCOPE" = core ] && echo 核心 || echo 完整)）：" "")
@@ -1102,29 +1090,25 @@ rule_options_text() {
 select_rule_options() {
   resolve_rule_options
   [ "$INTERACTIVE" = 1 ] || return 0
-  [ -z "$OPT_LANG$OPT_REPORT$OPT_RULES" ] || return 0
+  [ -z "$OPT_REPORT$OPT_RULES" ] || return 0
   gap
   if ! can_draw_menu; then
     rule_options_text
     return 0
   fi
   info "  規則設定（已選好預設值，不需要改就直接按 Enter）："
-  RADIO_TITLES=("AI 回覆語言" "回報長度" "規則範圍")
+  RADIO_TITLES=("回報長度" "規則範圍")
   MENU_LABELS=()
   MENU_STATE=()
   RADIO_GROUP=()
   RADIO_VALUES=()
-  radio_add 0 zh-TW "繁體中文（台灣）" "$RULE_LANG"
-  radio_add 0 en "English" "$RULE_LANG"
-  radio_add 0 auto "跟著你用的語言 ${C_DIM}你用什麼語言問，就用什麼語言回${C_RESET}" "$RULE_LANG"
-  radio_add 1 short "5 行內 ${C_DIM}只講改了什麼、檢查結果、風險${C_RESET}" "$RULE_REPORT"
-  radio_add 1 full "不限行數 ${C_DIM}項目一樣，可以寫比較詳細${C_RESET}" "$RULE_REPORT"
-  radio_add 2 full "完整 ${C_DIM}全部規則${C_RESET}" "$RULE_SCOPE"
-  radio_add 2 core "核心 ${C_DIM}拿掉「只改任務需要的地方」和「找程式碼先查 CodeGraph」${C_RESET}" "$RULE_SCOPE"
+  radio_add 0 short "5 行內 ${C_DIM}只講改了什麼、檢查結果、風險${C_RESET}" "$RULE_REPORT"
+  radio_add 0 full "不限行數 ${C_DIM}項目一樣，可以寫比較詳細${C_RESET}" "$RULE_REPORT"
+  radio_add 1 full "完整 ${C_DIM}全部規則${C_RESET}" "$RULE_SCOPE"
+  radio_add 1 core "核心 ${C_DIM}拿掉「只改任務需要的地方」和「找程式碼先查 CodeGraph」${C_RESET}" "$RULE_SCOPE"
   radio_menu
-  RULE_LANG=$(radio_value 0)
-  RULE_REPORT=$(radio_value 1)
-  RULE_SCOPE=$(radio_value 2)
+  RULE_REPORT=$(radio_value 0)
+  RULE_SCOPE=$(radio_value 1)
   info ""
 }
 
@@ -1140,7 +1124,7 @@ print_selection() {
   info "  ${C_DIM}工具${C_RESET}    $tools"
   info "  ${C_DIM}Skills${C_RESET}  $skills"
   [ -z "$mods" ] || info "  ${C_DIM}mod${C_RESET}     $mods"
-  info "  ${C_DIM}規則${C_RESET}    回覆 $(lang_label "$RULE_LANG") · 回報 $([ "$RULE_REPORT" = full ] && echo 不限行數 || echo 5 行內) · $([ "$RULE_SCOPE" = core ] && echo 核心規則 || echo 完整規則)"
+  info "  ${C_DIM}規則${C_RESET}    回報 $([ "$RULE_REPORT" = full ] && echo 不限行數 || echo 5 行內) · $([ "$RULE_SCOPE" = core ] && echo 核心規則 || echo 完整規則)"
 }
 
 # ---------------------------------------------------------------------------
@@ -1183,16 +1167,11 @@ fetch_file() {
 }
 
 # render_template <來源> <工具> <輸出>
-# {{RULE_FILE}}、{{LOCAL_FILE}}、{{SKILLS_DIR}}、{{USER_LANG}}、{{REPORT_LIMIT}} 就地替換；{{REPLY_LINE}} 整行換成回覆語言規則；
+# {{RULE_FILE}}、{{LOCAL_FILE}}、{{SKILLS_DIR}}、{{REPORT_LIMIT}} 就地替換；
 # <!-- SECTION:x --> 段落在 --rules=core 時拿掉；{{LOCAL_RULE_LINE}} 所在行整行換成規則行，值為空則刪除該行
 render_template() {
   local src=$1 tool=$2 out=$3 rule_name local_file local_line skills_dir
-  local user_lang reply_line report_limit
-  case "$RULE_LANG" in
-    en) user_lang="English" reply_line="- Reply in concise English." ;;
-    auto) user_lang="the language the user writes in" reply_line="- Reply concisely in the language the user writes in." ;;
-    *) user_lang="Traditional Chinese (Taiwan)" reply_line="- Reply in concise Traditional Chinese (Taiwan)." ;;
-  esac
+  local report_limit
   case "$RULE_REPORT" in
     full) report_limit="concisely" ;;
     *) report_limit="in ≤5 lines" ;;
@@ -1204,7 +1183,7 @@ render_template() {
   mkdir -p "$(dirname "$out")"
   # 用 index/substr 取代 gsub，避免替換值中的 & 或 \ 被當成特殊字元
   if ! awk -v rule="$rule_name" -v lfile="$local_file" -v lline="$local_line" -v sdir="$skills_dir" \
-    -v ulang="$user_lang" -v rline="$reply_line" -v rlimit="$report_limit" -v scope="$RULE_SCOPE" '
+    -v rlimit="$report_limit" -v scope="$RULE_SCOPE" '
     function repl(s, from, to,    i, res) {
       res = ""
       while ((i = index(s, from)) > 0) {
@@ -1224,15 +1203,10 @@ render_template() {
     # core 拿掉段落後留下的連續空行只留一行
     scope == "core" && $0 == "" { if (blank) next; blank = 1; print; next }
     { blank = 0 }
-    index($0, "{{REPLY_LINE}}") > 0 {
-      print rline
-      next
-    }
     {
       line = repl($0, "{{RULE_FILE}}", rule)
       line = repl(line, "{{LOCAL_FILE}}", lfile)
       line = repl(line, "{{SKILLS_DIR}}", sdir)
-      line = repl(line, "{{USER_LANG}}", ulang)
       line = repl(line, "{{REPORT_LIMIT}}", rlimit)
       print line
     }
@@ -1440,7 +1414,7 @@ manifest_begin() {
 
   {
     printf 'version=%s\ntools=%s\nskills=%s\nmods=%s\nknown=%s\n' "$VERSION" "$tools" "$skills" "$mods" "$(known_items "$tools")"
-    printf 'lang=%s\nreport=%s\nrules=%s\n' "$RULE_LANG" "$RULE_REPORT" "$RULE_SCOPE"
+    printf 'report=%s\nrules=%s\n' "$RULE_REPORT" "$RULE_SCOPE"
     if [ -f "$MANIFEST_FILE" ]; then
       awk 'index($0, "|") > 0 && !seen[$0]++' "$MANIFEST_FILE"
     fi
@@ -1523,16 +1497,16 @@ load_manifest() {
 
 # 更新完成後才改 version 與 known，中途失敗時 manifest 仍是舊版號
 manifest_set_version() {
-  awk -v v="$VERSION" -v k="$(known_items "$(manifest_field tools)")" -v lg="$RULE_LANG" -v rp="$RULE_REPORT" -v rs="$RULE_SCOPE" '
+  awk -v v="$VERSION" -v k="$(known_items "$(manifest_field tools)")" -v rp="$RULE_REPORT" -v rs="$RULE_SCOPE" '
     !dv && index($0, "version=") == 1 { print "version=" v; dv = 1; next }
     !dk && index($0, "known=") == 1 { print "known=" k; dk = 1; next }
-    !dl && index($0, "lang=") == 1 { print "lang=" lg; dl = 1; next }
+    index($0, "lang=") == 1 { next }  # 舊版的語言設定，已移除
     !dr && index($0, "report=") == 1 { print "report=" rp; dr = 1; next }
     !ds && index($0, "rules=") == 1 { print "rules=" rs; ds = 1; next }
     { print }
     END {
       if (!dv) print "version=" v; if (!dk) print "known=" k
-      if (!dl) print "lang=" lg; if (!dr) print "report=" rp; if (!ds) print "rules=" rs
+      if (!dr) print "report=" rp; if (!ds) print "rules=" rs
     }' \
     "$MANIFEST_FILE" >"$TMP_DIR/manifest.new"
   fs_write "$MANIFEST_FILE" "（版本 $OLD_VERSION → ${VERSION}）" <"$TMP_DIR/manifest.new"
@@ -3053,10 +3027,6 @@ parse_args() {
       --tools=*) OPT_TOOLS=${1#--tools=} ;;
       --skills=*) OPT_SKILLS=${1#--skills=} ;;
       --mods=*) OPT_MODS=${1#--mods=} ;;
-      --lang=*)
-        OPT_LANG=${1#--lang=}
-        case "$OPT_LANG" in zh-TW | en | auto) ;; *) die "--lang 只能是 zh-TW、en 或 auto，收到：「${OPT_LANG}」。" ;; esac
-        ;;
       --report=*)
         OPT_REPORT=${1#--report=}
         case "$OPT_REPORT" in short | full) ;; *) die "--report 只能是 short 或 full，收到：「${OPT_REPORT}」。" ;; esac

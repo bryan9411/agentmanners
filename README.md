@@ -143,12 +143,10 @@ Claude Code 本身也有類似的指令，兩邊可以並用。差別如下（�
 
 | 設定 | 選項 | 參數 |
 |---|---|---|
-| 回覆語言 | 繁體中文（預設）／English／跟著你用的語言 | `--lang=zh-TW`、`--lang=en`、`--lang=auto` |
 | 回報長度 | 5 行內（預設）／不限行數 | `--report=short`、`--report=full` |
 | 規則範圍 | 完整（預設）／核心：拿掉「修改範圍」和「找程式碼」兩條，其他保留 | `--rules=full`、`--rules=core` |
 
-- 例如：`bash setup.sh --update --lang=en --rules=core`。
-- 語言設定也會套用到 Skills 的回覆語言，但目前 Skill 裡的固定標籤（例如 `根因：`、`任務卡`）和 `/learn` 仍是中文。
+- 例如：`bash setup.sh --update --report=full --rules=core`。
 
 規則原文見 [`global-rules.en.md`](global-rules.en.md)（用英文寫，AI 遵守得比較準；`{{...}}` 是安裝時依設定替換的位置）。
 
