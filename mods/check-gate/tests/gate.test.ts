@@ -74,7 +74,7 @@ test('a turn without edits runs no checks', async ($, on) => {
 })
 
 test('an error the edit introduced sends Claude back; once fixed it finishes', async ($, on) => {
-  stubs(on, RULES, {
+  const s = stubs(on, RULES, {
     'pnpm tsc --noEmit': [{ exitCode: 0 }, { exitCode: 2, stdout: TSC_ERR(3) }, { exitCode: 0 }],
   })
   await start($)
@@ -82,7 +82,17 @@ test('an error the edit introduced sends Claude back; once fixed it finishes', a
   const first = await stop($)
   expect(first.block).toContain('TS2322')
   expect(first.block).toContain('attempt 1 of 3')
+  expect(s.logs.some(l => l.includes('檢查已通過'))).toBe(false)
   expect((await stop($)).block).toBeUndefined()
+  expect(s.logs.some(l => l.includes('退回 1 次後，檢查已通過'))).toBe(true)
+})
+
+test('a turn that passes on the first try logs nothing', async ($, on) => {
+  const s = stubs(on, RULES, {})
+  await start($)
+  await edit($)
+  expect((await stop($)).block).toBeUndefined()
+  expect(s.logs).toEqual([])
 })
 
 test('errors that were already there before the edit do not block, even when line numbers move', async ($, on) => {

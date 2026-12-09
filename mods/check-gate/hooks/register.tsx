@@ -181,7 +181,11 @@ export const register: Register = (on, options) => {
     }
 
     if (failures.length === 0) {
-      if (blocks > 0) await tally($, 'check-gate', 'fixed')
+      if (blocks > 0) {
+        await tally($, 'check-gate', 'fixed')
+        // Claude 修完不一定自己重跑檢查，回報可能寫「還沒確認」；告訴使用者其實已經通過
+        $.ui.log(`check-gate：退回 ${blocks} 次後，檢查已通過（${cmds.join('、')}）。`)
+      }
       await tally($, 'check-gate', 'passed')
       settle()
       return r
