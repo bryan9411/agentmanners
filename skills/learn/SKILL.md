@@ -266,29 +266,29 @@ disable-model-invocation: true
 - Continue from the first unchecked step. Short notes under a step are fine so `/clear` can resume.
 
 ## 1. Steps
-Which steps a unit uses was decided at `/stage start` and written as checkboxes; check each step when done. Step 0 always exists:
+Which steps a unit uses was decided at `/stage start` and written as checkboxes labeled by the step names below (Traditional Chinese name, no letters or numbers); check each step when done. 複習 always comes first:
 
-- **0. Weakness review**: if 觀念弱點 is not empty, take the oldest item and ask 1 question in a new scenario (never the original question). Correct → delete it; wrong → one-line feedback, keep it. Empty → just check this step.
+- **複習** (weakness review): if 觀念弱點 is not empty, take the oldest item and ask 1 question in a new scenario (never the original question). Correct → delete it; wrong → one-line feedback, keep it. Empty → just check this step.
 [project]
-- **a. Question list**: 5–8 decisions this feature needs, questions only, no answers. Always include:
+- **問題清單** (question list): 5–8 decisions this feature needs, questions only, no answers. Always include:
   - {risk 1, default: 權限：誰不該能做這件事？}
   - {risk 2, default: 併發：兩個人同時做會怎樣？}
   - {risk 3, default: 規模：資料量大 100 倍會怎樣？}
   - {risk 4, default: 失敗：外部服務掛掉、做到一半中斷會怎樣？}
-- **b. I write v1**: `docs/design/NNN-<feature>.md` using the template below. "不知道" is allowed with a guess and a reason. Then copy it to `.learning/designs/NNN-v1.md`.
-- **c. Teach**: depth by level (RULES "Explaining"); with a v1, teach only what v1 got wrong or was unsure about; never edit my design.
-- **d. I write v2**: only point out what is still wrong. Then add one line to「v1 → v2 學到什麼」.
-- **e. Implement**: by the three levels (🗑️ / 🔍 / ✍️).
-- **f. Compare**: list differences between v2 and the implementation with reasons; I add key decisions to the design doc's decision log.
+- **寫設計 v1** (I write v1): `docs/design/NNN-<feature>.md` using the template below. "不知道" is allowed with a guess and a reason. Then copy it to `.learning/designs/NNN-v1.md`.
+- **講解** (teach): depth by level (RULES "Explaining"); with a v1, teach only what v1 got wrong or was unsure about; never edit my design.
+- **改設計 v2** (I write v2): only point out what is still wrong. Then add one line to「v1 → v2 學到什麼」.
+- **實作** (implement): by the three levels (🗑️ / 🔍 / ✍️).
+- **對照** (compare): list differences between v2 and the implementation with reasons; I add key decisions to the design doc's decision log.
 [/project]
 [course]
-- **c. Teach**: depth by level (RULES "Explaining").
-- **p. Practice** (🛠️ only): do the unit's hands-on work in `.learning/work/` (calculation, analysis sheet, simulated record, piece of work); review ✍️ items with the hint ladder.
+- **講解** (teach): depth by level (RULES "Explaining").
+- **練習** (practice, 🛠️ only): do the unit's hands-on work in `.learning/work/` (calculation, analysis sheet, simulated record, piece of work); review ✍️ items with the hint ladder.
 [/course]
-- **g. Check**: by practice type (below).
-- **h. Wrap-up**: below.
+- **出題** (check): by practice type (below).
+- **收尾** (wrap-up): below.
 
-## 2. Check (g)
+## 2. 出題 (check)
 - 🛠️ Hands-on: 2–3 questions, alternating concept and practical.
 [project]  - Practical forms: spot where buggy code breaks / infer the cause from a symptom / break it locally and observe.[/project]
 [course]  - Practical forms: scenario judgment / calculation / find the mistake in an analysis or decision.[/course]
@@ -296,7 +296,7 @@ Which steps a unit uses was decided at `/stage start` and written as checkboxes;
 - ⏭️ No practice: list the key points, no questions.
 - No retakes: grade each answer and give the full answer; wrong or incomplete → add to 觀念弱點 as one line about the concept itself, not the question.
 
-## 3. Wrap-up (h)
+## 3. 收尾 (wrap-up)
 1. Collapse the unit in PROGRESS to one line: `- [x] N 名稱 — 一句結論`; append step notes and feedback to `.learning/archive/units.md`.
 2. More than 10 weaknesses → move the oldest to `.learning/archive/weaknesses.md`.
 3. Update 接續點.
@@ -351,7 +351,7 @@ disable-model-invocation: true
 3. List units in order, grouped by theme. For each unit give:
    - Level 🗑️ / 🔍 / ✍️ with a one-line reason
    - Practice type 🛠️ hands-on / 💬 concept check / ⏭️ none
-   - Steps chosen from `/unit` (always keep step 0) with a one-line reason, e.g. "setup unit, no design decisions → 0, e, g, h"
+   - Steps chosen from `/unit` by name (always start with 複習) with a one-line reason, e.g. "setup unit, no design decisions → 複習 → 實作 → 出題 → 收尾"
    - Size: 60–90 minutes; split if bigger; propose merging small units on the same theme
 [project]   - Suggested commit points[/project]
 4. After I confirm or adjust, write them to「目前階段單元」in PROGRESS (steps of the current unit as checkboxes), update 接續點, commit and push `.learning/` without asking.
@@ -464,7 +464,7 @@ Upgrade an existing learning folder to `learn-version: 1`. **Keep** the roadmap,
    - stage: `/stage start` with type and level; `/stage end` 6 steps
    - PROGRESS: 接續點, 目前階段單元, 觀念弱點, v1 → v2, 待確認事項; 120-line limit
    Anything else is **custom** and kept by default. Where custom text overlaps a new rule, propose a merge; never overwrite silently.
-5. **Change list, then wait**: group by file, number each item, tag ➕ add / 🔀 merge / ✏️ adjust / 🗑️ remove / ✅ keep, one-line reason each. v0 → v1 additions: version line; depth by level with「講深一點」; restate judging ✅ / ⚠️ / ❌; accuracy and sources (basis marks, source priority, run-to-verify only for misleading behavior and quiz code, wrong teaching goes to 觀念弱點); hint ladder with「直接給答案」; rule changes (propose, merge first, 100 lines, changelog); safety limits (high-risk only); `/clear` after saved sub-steps; `/stage start` recheck with date; units tagged with practice type and steps, merge small ones; step 0 weakness review; check by practice type; wrap-up collapse, 10-weakness cap, line check; PROGRESS limit 60. The user may accept all, edit items, or skip items. **Change no file before the user confirms.**
+5. **Change list, then wait**: group by file, number each item, tag ➕ add / 🔀 merge / ✏️ adjust / 🗑️ remove / ✅ keep, one-line reason each. v0 → v1 additions: version line; depth by level with「講深一點」; restate judging ✅ / ⚠️ / ❌; accuracy and sources (basis marks, source priority, run-to-verify only for misleading behavior and quiz code, wrong teaching goes to 觀念弱點); hint ladder with「直接給答案」; rule changes (propose, merge first, 100 lines, changelog); safety limits (high-risk only); `/clear` after saved sub-steps; `/stage start` recheck with date; units tagged with practice type and named steps (relabel old letter steps such as c3 → 講解 in the unit in progress), merge small ones; 複習 weakness review step; check by practice type; wrap-up collapse, 10-weakness cap, line check; PROGRESS limit 60. The user may accept all, edit items, or skip items. **Change no file before the user confirms.**
 6. **Apply**
    1. RULES: merge per the confirmed list; custom text stays in place; fill new `{…}` from the existing RULES (intuition traps, version source, package manager).
    2. unit and stage: regenerate from the new templates, carrying over custom parts (risk questions, design doc fields, version source).
