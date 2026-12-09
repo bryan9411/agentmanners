@@ -4,7 +4,7 @@
 # 避免 `curl | bash` 下載中斷時只執行到一半。
 set -euo pipefail
 
-VERSION="v2.5.2"   # 預設下載的 tag；--ref 可改成其他 tag 或分支
+VERSION="v2.5.3"   # 預設下載的 tag；--ref 可改成其他 tag 或分支
 REPO_RAW_BASE="https://raw.githubusercontent.com/bryan9411/agentmanners"
 CONFIG_DIR="$HOME/.config/agentmanners"
 MANIFEST_FILE="$CONFIG_DIR/manifest"
