@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { checkCommands } from '../hooks/commands'
-import { kindOf, newLines, fingerprints, pick } from '../hooks/gate'
+import { kindOf, newLines, fingerprints, pick, provenChecks } from '../hooks/gate'
 
 type TestOn = Parameters<Extract<Parameters<typeof test>[1], (...args: never[]) => unknown>>[1]
 type Out = { exitCode: number; stdout?: string }
@@ -10,7 +10,8 @@ const ROOT = '/proj'
 const RULES = '# Commands\n- Typecheck: `pnpm tsc --noEmit`\n- Lint: `pnpm lint`\n- Test one file: `pnpm vitest run path/to/file.test.ts`\n'
 
 // results：指令 → 每次執行依序回傳的結果（用完就一直回最後一個）
-function stubs(on: TestOn, rules: string | null, results: Record<string, Out[]>) {
+// bash：Claude 用 Bash 跑的指令 → 工具回傳的結果（沒列的就是成功）
+function stubs(on: TestOn, rules: string | null, results: Record<string, Out[]>, bash: Record<string, object> = {}) {
   const ran: string[] = []
   const logs: string[] = []
   const store = new Map<string, unknown>()
@@ -28,7 +29,11 @@ function stubs(on: TestOn, rules: string | null, results: Record<string, Out[]>)
     const r = list.length > 1 ? list.shift()! : list[0]!
     return { value: { exitCode: r.exitCode, stdout: r.stdout ?? '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never
   })
-  on('tool.call', () => ({ result: { ok: true } }) as never)
+  on('tool.call', (_, e) => {
+    const c = e as { tool: string; command?: string }
+    if (c.tool === 'Bash') return (bash[c.command ?? ''] ?? { result: { stdout: '', stderr: '', interrupted: false } }) as never
+    return { result: { ok: true } } as never
+  })
   on('classic.Stop', () => ({}) as never)
   on('prompt.submit', (_, e) => ({ text: (e as { text: string }).text }) as never)
   on('store.get', (_, e) => ({ value: store.get((e as { key: string }).key) }) as never)
@@ -50,6 +55,9 @@ async function start($: { session: { start: (e: never) => Promise<unknown> } }) 
 }
 async function edit($: { tool: { call: (e: never) => Promise<unknown> } }, file = `${ROOT}/src/a.ts`) {
   await $.tool.call({ tool: 'Edit', file_path: file, old_string: 'a', new_string: 'b' } as never)
+}
+async function bash($: { tool: { call: (e: never) => Promise<unknown> } }, command: string, extra: object = {}) {
+  await $.tool.call({ tool: 'Bash', command, ...extra } as never)
 }
 async function stop($: { classic: { Stop: (e: never) => Promise<unknown> } }) {
   return (await $.classic.Stop({ stop_hook_active: false } as never)) as { block?: string }
@@ -145,4 +153,61 @@ test('new lines ignore numbers that only moved', () => {
 test('Commands lines without backticks are read; plain prose is not', () => {
   const md = '## Commands\n- Typecheck: pnpm tsc --noEmit\n- Lint: pnpm lint\n- Tests: run them before you commit\n'
   expect(checkCommands(md)).toEqual(['pnpm tsc --noEmit', 'pnpm lint'])
+})
+
+test('provenChecks only trusts plain && chains whose exit code is the check itself', () => {
+  const checks = ['pnpm tsc --noEmit', 'pnpm lint']
+  expect(provenChecks('pnpm tsc --noEmit', checks, ROOT)).toEqual(['pnpm tsc --noEmit'])
+  expect(provenChecks('pnpm tsc --noEmit && pnpm lint', checks, ROOT)).toEqual(checks)
+  expect(provenChecks('cd /proj && pnpm  tsc --noEmit 2>&1', checks, ROOT)).toEqual(['pnpm tsc --noEmit'])
+  expect(provenChecks('pnpm tsc --noEmit | tail -5', checks, ROOT)).toEqual([])
+  expect(provenChecks('pnpm tsc --noEmit || true', checks, ROOT)).toEqual([])
+  expect(provenChecks('pnpm tsc --noEmit; echo done', checks, ROOT)).toEqual([])
+  expect(provenChecks('cd packages/web && pnpm tsc --noEmit', checks, ROOT)).toEqual([])
+  expect(provenChecks('npx tsc --noEmit', checks, ROOT)).toEqual([])
+})
+
+test('a check Claude already passed after its last edit is not run again', async ($, on) => {
+  const s = stubs(on, RULES, {})
+  await start($)
+  await edit($)
+  await bash($, 'pnpm tsc --noEmit && pnpm lint')
+  const before = s.ran.length
+  expect((await stop($)).block).toBeUndefined()
+  expect(s.ran.length).toBe(before)
+})
+
+test('only the checks Claude passed are skipped; the rest still run', async ($, on) => {
+  const s = stubs(on, RULES, {})
+  await start($)
+  await edit($)
+  await bash($, 'pnpm tsc --noEmit')
+  const before = s.ran.length
+  await stop($)
+  expect(s.ran.slice(before)).toEqual(['pnpm lint'])
+})
+
+test('an edit after the check makes it count as not run', async ($, on) => {
+  const s = stubs(on, RULES, {})
+  await start($)
+  await edit($)
+  await bash($, 'pnpm tsc --noEmit && pnpm lint')
+  await edit($)
+  const before = s.ran.length
+  await stop($)
+  expect(s.ran.slice(before)).toEqual(['pnpm tsc --noEmit', 'pnpm lint'])
+})
+
+test('a failed, piped or background check run does not count', async ($, on) => {
+  const s = stubs(on, RULES, {}, {
+    'pnpm tsc --noEmit': { isError: true, result: { stdout: '', stderr: 'x', interrupted: false } },
+  })
+  await start($)
+  await edit($)
+  await bash($, 'pnpm tsc --noEmit')
+  await bash($, 'pnpm lint | tail')
+  await bash($, 'pnpm lint', { run_in_background: true })
+  const before = s.ran.length
+  await stop($)
+  expect(s.ran.slice(before)).toEqual(['pnpm tsc --noEmit', 'pnpm lint'])
 })

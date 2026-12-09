@@ -63,6 +63,25 @@ export function linesAbout(output: string, files: readonly string[], root: strin
   return out
 }
 
+// Claude 自己用 Bash 跑的指令證明了哪些檢查通過（呼叫端要先確認這次 Bash 成功、不是背景執行）。
+// 只認得用 && 串起來、每段都是單純指令的寫法：用 |、;、|| 串的話，結束碼可能不是檢查本身的，不算數。
+// 允許開頭先 cd 到專案根目錄，允許結尾 2>&1。
+export function provenChecks(bash: string, checks: readonly string[], root: string): string[] {
+  const segments = bash.replace(/\s+2>&1(?=\s*(&&|$))/g, '').split('&&').map(s => s.replace(/\s+/g, ' ').trim())
+  if (segments.some(s => s === '' || /[|;&<>`]|\$\(/.test(s))) return []
+  const ran = new Set<string>()
+  for (const seg of segments) {
+    const cd = /^cd (.+)$/.exec(seg)
+    if (cd) {
+      const to = (cd[1] ?? '').replace(/^["']|["']$/g, '').replace(/\/$/, '')
+      if (to !== '.' && to !== root.replace(/\/$/, '')) return []
+      continue
+    }
+    ran.add(seg)
+  }
+  return checks.filter(c => ran.has(c.replace(/\s+/g, ' ').trim()))
+}
+
 export type Run = { cmd: string; exitCode: number; output: string } | { cmd: string; timedOut: true }
 
 // 退回給 Claude 的說明（英文，Claude 讀得最準）

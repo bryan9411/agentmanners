@@ -1,7 +1,7 @@
 import type { EngineInterface, Register } from 'claude-code'
 
 import { projectChecks } from './commands'
-import { blockReason, fingerprints, linesAbout, newLines, pick } from './gate'
+import { blockReason, fingerprints, linesAbout, newLines, pick, provenChecks } from './gate'
 import type { Run } from './gate'
 import { tally } from './stats'
 
@@ -9,6 +9,7 @@ import { tally } from './stats'
 // 只擋這回合造成的錯誤：對話開始時先跑一次當基準，基準就有的錯誤不擋。
 // 同一回合最多退回 MAX 次，之後放行並告訴使用者檢查仍未通過；
 // 退回後 Claude 沒有再改任何檔案就想結束（例如使用者限制了能改的檔案），表示它決定不修，不再退回。
+// Claude 最後一次改檔之後，自己已經跑過而且通過的檢查不再重跑（全域規則本來就要它改完跑檢查）。
 // 沒有 Commands 區塊時不擋，每個專案只提示一次去跑 /init-project。
 
 const MAX = 3
@@ -58,6 +59,25 @@ async function captureBaseline($: EngineInterface, opts: Options): Promise<Map<s
   return found
 }
 
+// Claude 用 Bash 跑完指令：成功、而且就是 Commands 區塊列的檢查，記成已通過
+async function noteBash($: EngineInterface, e: unknown, answer: unknown, proven: Set<string>, runTests: boolean): Promise<void> {
+  const r = answer as {
+    deny?: unknown; isError?: boolean
+    result?: { interrupted?: boolean; backgroundTaskId?: string; returnCodeInterpretation?: string; timedOutAfterMs?: number }
+  }
+  try {
+    const input = e as { command?: unknown; run_in_background?: unknown }
+    const res = r.result
+    if (r.deny !== undefined || r.isError === true || typeof input.command !== 'string' || input.run_in_background === true) return
+    if (!res || res.interrupted || res.backgroundTaskId || res.returnCodeInterpretation || res.timedOutAfterMs) return
+    const root = await rootOf($)
+    const cmds = await commandsFor($, root, runTests)
+    if (cmds) for (const c of provenChecks(input.command, cmds, root)) proven.add(c)
+  } catch {
+    // 判斷不了就當沒跑過，Stop 時照常檢查
+  }
+}
+
 export const register: Register = (on, options) => {
   const opts = parseOptions(options)
   if (!opts.enabled) return
@@ -68,6 +88,8 @@ export const register: Register = (on, options) => {
   const edited = new Set<string>()
   let blocks = 0
   let editedSinceBlock = false
+  // 最後一次改檔之後，Claude 自己跑過而且通過的檢查指令
+  const proven = new Set<string>()
 
   // 對話開始：背景跑一次基準，不擋住對話
   on('session.start', async ($, e, next) => {
@@ -93,6 +115,11 @@ export const register: Register = (on, options) => {
   // 記下改過的檔案；第一次改檔前等基準跑完，基準才是改檔前的樣子
   on('tool.call', async ($, e, next) => {
     const input = e as unknown as { tool: string; file_path?: unknown; notebook_path?: unknown }
+    if (input.tool === 'Bash') {
+      const r = await next(e)
+      await noteBash($, e, r, proven, opts.runTests)
+      return r
+    }
     if (!EDIT_TOOLS.has(input.tool)) return next(e)
     if (baselineRun && edited.size === 0) await baselineRun
     const r = await next(e)
@@ -100,6 +127,7 @@ export const register: Register = (on, options) => {
     if (r.deny === undefined && r.isError !== true && typeof path === 'string') {
       edited.add(path)
       editedSinceBlock = true
+      proven.clear()
     }
     return r
   }).catch(($, e, next) => next(e))
@@ -126,7 +154,7 @@ export const register: Register = (on, options) => {
 
     const files = [...edited]
     const runs: Run[] = []
-    for (const cmd of cmds) runs.push(await runOne($, cmd, root, opts.timeoutMs))
+    for (const cmd of cmds) runs.push(proven.has(cmd) ? { cmd, exitCode: 0, output: '' } : await runOne($, cmd, root, opts.timeoutMs))
 
     const failures: { cmd: string; exitCode: number; lines: string[] }[] = []
     const timedOut: string[] = []
@@ -149,6 +177,7 @@ export const register: Register = (on, options) => {
       for (const run of runs) if (!('timedOut' in run)) updated.set(run.cmd, run.exitCode === 0 ? new Set() : fingerprints(run.output))
       baseline = updated
       edited.clear()
+      proven.clear()
     }
 
     if (failures.length === 0) {
