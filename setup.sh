@@ -6,6 +6,7 @@ set -euo pipefail
 
 VERSION="v2.5.3"   # 預設下載的 tag；--ref 可改成其他 tag 或分支
 REPO_RAW_BASE="https://raw.githubusercontent.com/bryan9411/agentmanners"
+REPO_TARBALL_BASE="https://codeload.github.com/bryan9411/agentmanners/tar.gz"
 CONFIG_DIR="$HOME/.config/agentmanners"
 MANIFEST_FILE="$CONFIG_DIR/manifest"
 MARK_START="<!-- WORKFLOW_START -->"
@@ -1147,9 +1148,22 @@ make_tmp_dir() {
   trap 'exit 143' TERM
 }
 
-# fetch_file <repo 內相對路徑>：存到 $TMP_DIR/src/<相對路徑>
+# fetch_archive：一次下載整包 tarball 解到 $TMP_DIR/src（比逐檔 curl 快很多）。
+# 失敗不中止：fetch_file 會對缺少的檔案退回逐檔下載
+fetch_archive() {
+  [ -z "${WORKFLOW_LOCAL_DIR:-}" ] || return 0
+  has_cmd curl && has_cmd tar || return 0
+  # 先完整下載再解開，避免下載中斷時留下半截檔案；解壓失敗就清掉重來（逐檔下載）
+  curl -fsSL "$REPO_TARBALL_BASE/$VERSION" -o "$TMP_DIR/repo.tgz" 2>/dev/null || return 0
+  mkdir -p "$TMP_DIR/src"
+  tar -xzf "$TMP_DIR/repo.tgz" -C "$TMP_DIR/src" --strip-components=1 2>/dev/null ||
+    { rm -rf "$TMP_DIR/src"; mkdir -p "$TMP_DIR/src"; }
+}
+
+# fetch_file <repo 內相對路徑>：存到 $TMP_DIR/src/<相對路徑>（tarball 已有就直接用）
 fetch_file() {
   local rel=$1 dest="$TMP_DIR/src/$1" src
+  [ -n "${WORKFLOW_LOCAL_DIR:-}" ] || [ ! -s "$dest" ] || return 0
   mkdir -p "$(dirname "$dest")"
   if [ -n "${WORKFLOW_LOCAL_DIR:-}" ]; then
     src="$WORKFLOW_LOCAL_DIR/$rel"
@@ -1262,6 +1276,7 @@ stage_files() {
   else
     info "  ${C_DIM}下載檔案（${VERSION}）…${C_RESET}"
   fi
+  fetch_archive
   fetch_file "global-rules.en.md"
   for s in $SELECTED_SKILLS; do
     fetch_file "skills/$s/SKILL.md"
