@@ -19,7 +19,7 @@ Never read or print `.env*`, secret/credential files, or env vars.
 Check the request against three points. A point is missing only if the request does not already answer it.
 
 1. **結果 (outcome)**: the end state the user wants, not the action. Missing when the request names only an action (`修這個閃退`, `寫季報`, `加一個 API`).
-2. **驗證 (done check)**: how to prove it worked, using the method an expert in this field would really use (a test that reproduces the bug, a command to run, a measurable behavior).
+2. **驗證 (done check)**: how to prove it worked, using the method an expert in this field would really use (a test that reproduces the bug, a command to run, a measurable behavior). It must be a check outside the model's own judgment (a test, a command's result, data, a screenshot); never offer "the AI reviews it itself".
 3. **對象 (audience)**: only for writing (docs, reports, messages, specs): who reads it and what they should be able to decide or do after reading. Skip for code tasks.
 
 If nothing is missing, say so in one line and go to Step 3.

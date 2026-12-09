@@ -56,7 +56,7 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 
 ## 第一次在專案使用
 
-每個專案第一次用之前，先讓 AI 認識這個專案：怎麼跑檢查、目錄怎麼分。
+每個專案第一次用之前，先讓 AI 認識這個專案：怎麼跑檢查，以及看程式碼看不出來的注意事項（目錄結構 AI 會自己讀，不用寫）。
 
 | 專案狀況 | 怎麼做 |
 |---|---|
@@ -68,6 +68,7 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 - 規則檔指專案根目錄的 `CLAUDE.md`（Claude Code）、`GEMINI.md`（Antigravity）、`AGENTS.md`（Codex）。
 - `/init-project` 只處理目前這個工具的規則檔，其他工具要各自再跑一次。
 - 專案規則跟這套工作流衝突時，以專案規則為準。
+- 以前跑過 `/init-project` 的專案，規則檔裡可能有描述目錄結構的 `## Architecture` 段落。再跑一次 `/init-project` 選「直接合併更新原檔」，預覽會標出「建議移除」，回 `OK` 才會刪；也可以自己手動刪掉。
 
 ## 每天怎麼用
 
@@ -121,7 +122,8 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 | 修改範圍 | 只改任務需要的地方，不順手重構 |
 | 修 bug | 先看完整錯誤，追到根源再改，回報時用一行說明原因；專案有測試且能重現時，先寫一個測試確認它因這個 bug 失敗，再改程式讓它通過（不改測試；修 2 次沒好就停下來問） |
 | 找程式碼 | 只讀相關片段；專案有 `.codegraph/` 時，查邏輯、呼叫關係、依賴先用 CodeGraph；找錯誤訊息這類固定文字就直接搜尋 |
-| 完成標準 | 自己跑 lint、typecheck 和相關測試，全部通過才算完成，再用 5 行內回報 |
+| 完成標準 | 自己跑 lint、typecheck 和相關測試，全部通過才算完成，再用 5 行內回報，附上跑了哪些檢查和結果 |
+| 同一件事糾正兩次 | 提議一行規則加進專案規則檔，你回 `OK` 才加 |
 | 機密 | 不讀、不印出 `.env`、金鑰檔和環境變數 |
 
 規則原文見 [`global-rules.en.md`](global-rules.en.md)（用英文寫，AI 遵守得比較準）。

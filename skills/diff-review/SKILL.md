@@ -21,7 +21,7 @@ Never read or print `.env*`, secret/credential files, or env vars, even if they 
 
 ## Step 2: Review the diff
 
-Check these four areas:
+Check these four areas. Report only problems that affect correctness, security, or callers; skip style, naming, and formatting.
 
 1. **Permissions and security**: missing auth/authorization checks, injection (SQL, command, XSS), unsafe input handling, secrets in code, overly broad access.
 2. **Edge cases**: null/empty/undefined, empty lists, boundaries and off-by-one, error and timeout paths, concurrency, missing validation.
