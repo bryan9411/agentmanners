@@ -42,12 +42,12 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 | Skills（指令） | `/init-project`、`/diff-review` 必裝；`/clarify`、`/locate`、`/quick-fix`、`/mvp-spec`、`/commit`、`/learn` 選用。只有你輸入才會執行 | 三種都支援 |
 | mod | 選用。美化終端機畫面、三個守門功能、使用報表，以及可一併安裝的外部 mod | 只有 Claude Code |
 
-安裝時會依序出現三個選單：要裝到哪些工具、選用 Skills、選用 mod。
+安裝時會依序出現四個選單：要裝到哪些工具、選用 Skills、選用 mod、規則設定（已選好預設值，不改就直接按 Enter）。
 
 | 按鍵 | 作用 |
 |---|---|
 | ↑ ↓ | 移動 |
-| 空白鍵 | 勾選／取消 |
+| 空白鍵 | 勾選／取消；規則設定選單是選擇該組的這一項 |
 | a | 全選／全部取消（Skills、mod 選單；最上面也有一列「全選」可以勾） |
 | Enter | 確認；選用項目不需要的話直接按 Enter 跳過 |
 | q | 取消安裝 |

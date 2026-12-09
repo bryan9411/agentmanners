@@ -994,20 +994,138 @@ lang_label() {
   case "$1" in en) echo "English" ;; auto) echo "跟著你用的語言" ;; *) echo "繁體中文（台灣）" ;; esac
 }
 
-# 安裝時的規則設定：直接按 Enter 沿用目前的值（第一次安裝就是預設值）
-select_rule_options() {
+# radio_draw <游標所在的選項列，-1 表示不顯示> <狀態列文字>
+# 分組單選選單：RADIO_TITLES 是各組標題，MENU_LABELS／RADIO_GROUP／MENU_STATE 是每個選項的文字、所屬組別、是否選中
+radio_draw() {
+  local cur=$1 msg=$2 n=${#MENU_LABELS[@]} i=0 g=-1 pointer mark
+  while [ "$i" -lt "$n" ]; do
+    if [ "${RADIO_GROUP[$i]}" != "$g" ]; then
+      g=${RADIO_GROUP[$i]}
+      printf '\r\033[2K  %s\n' "${C_BOLD}${RADIO_TITLES[$g]}${C_RESET}" >/dev/tty
+    fi
+    pointer="  "
+    [ "$i" != "$cur" ] || pointer="${C_CYAN}❯${C_RESET} "
+    mark="( )"
+    [ "${MENU_STATE[$i]}" != 1 ] || mark="${C_GREEN}(●)${C_RESET}"
+    printf '\r\033[2K    %s%s %s\n' "$pointer" "$mark" "${MENU_LABELS[$i]}" >/dev/tty
+    i=$((i + 1))
+  done
+  printf '\r\033[2K%s' "$msg" >/dev/tty
+}
+
+# radio_menu：↑↓ 移動，空白鍵選這一項（同組其他項取消），Enter 確認全部；結果留在 MENU_STATE
+radio_menu() {
+  local n=${#MENU_LABELS[@]} rows cur=0 key k2 k3 i
+  local hint="${C_DIM}  ↑↓ 移動　空白鍵 選擇　Enter 確認　q 取消${C_RESET}"
+  rows=$((n + ${#RADIO_TITLES[@]}))
+  MENU_STTY=$(stty -g </dev/tty 2>/dev/null || true)
+  trap 'menu_cancel 130' INT TERM
+  printf '\033[?25l\033[?7l' >/dev/tty
+  radio_draw "$cur" "$hint"
+  while :; do
+    key=""
+    IFS= read -rsn1 key </dev/tty || key=q
+    case "$key" in
+      $'\033')
+        k2=""
+        IFS= read -rsn1 -t 1 k2 </dev/tty || k2=""
+        case "$k2" in
+          "[" | O)
+            k3=""
+            IFS= read -rsn1 -t 1 k3 </dev/tty || k3=""
+            case "$k3" in
+              A) cur=$(((cur + n - 1) % n)) ;;
+              B) cur=$(((cur + 1) % n)) ;;
+            esac
+            ;;
+          *) menu_cancel 0 ;;
+        esac
+        ;;
+      k | K) cur=$(((cur + n - 1) % n)) ;;
+      j | J) cur=$(((cur + 1) % n)) ;;
+      " ")
+        i=0
+        while [ "$i" -lt "$n" ]; do
+          [ "${RADIO_GROUP[$i]}" != "${RADIO_GROUP[$cur]}" ] || MENU_STATE[$i]=0
+          i=$((i + 1))
+        done
+        MENU_STATE[$cur]=1
+        ;;
+      q | Q) menu_cancel 0 ;;
+      "")
+        printf '\r\033[%dA' "$rows" >/dev/tty
+        radio_draw -1 ""
+        menu_restore
+        return 0
+        ;;
+    esac
+    printf '\r\033[%dA' "$rows" >/dev/tty
+    radio_draw "$cur" "$hint"
+  done
+}
+
+# radio_add <組別> <值> <文字> <目前的值>：加一個選項，值等於目前的值就預先選好
+radio_add() {
+  local i=${#MENU_LABELS[@]}
+  RADIO_GROUP[$i]=$1
+  RADIO_VALUES[$i]=$2
+  MENU_LABELS[$i]=$3
+  MENU_STATE[$i]=0
+  [ "$2" != "$4" ] || MENU_STATE[$i]=1
+}
+
+# radio_value <組別>：這一組選中的值
+radio_value() {
+  local i=0 n=${#MENU_LABELS[@]}
+  while [ "$i" -lt "$n" ]; do
+    if [ "${RADIO_GROUP[$i]}" = "$1" ] && [ "${MENU_STATE[$i]}" = 1 ]; then
+      printf '%s' "${RADIO_VALUES[$i]}"
+      return 0
+    fi
+    i=$((i + 1))
+  done
+}
+
+# 沒辦法畫選單時（TERM=dumb）：輸入編號，直接按 Enter 沿用括號裡的選擇
+rule_options_text() {
   local a
-  resolve_rule_options
-  [ "$INTERACTIVE" = 1 ] || return 0
-  [ -z "$OPT_LANG$OPT_REPORT$OPT_RULES" ] || return 0
-  gap
   info "  規則設定（直接按 Enter 沿用括號裡的選擇）："
   a=$(ask "    回覆語言 1) 繁體中文 2) English 3) 跟著你用的語言（$(lang_label "$RULE_LANG")）：" "")
   case "$a" in 1) RULE_LANG=zh-TW ;; 2) RULE_LANG=en ;; 3) RULE_LANG=auto ;; esac
   a=$(ask "    回報長度 1) 5 行內 2) 不限行數（$([ "$RULE_REPORT" = full ] && echo 不限行數 || echo 5 行內)）：" "")
   case "$a" in 1) RULE_REPORT=short ;; 2) RULE_REPORT=full ;; esac
-  a=$(ask "    規則範圍 1) 完整 2) 核心：拿掉 Scope、Locate（$([ "$RULE_SCOPE" = core ] && echo 核心 || echo 完整)）：" "")
+  a=$(ask "    規則範圍 1) 完整 2) 核心（$([ "$RULE_SCOPE" = core ] && echo 核心 || echo 完整)）：" "")
   case "$a" in 1) RULE_SCOPE=full ;; 2) RULE_SCOPE=core ;; esac
+}
+
+# 安裝時的規則設定：預先選好目前的值（第一次安裝就是預設值），直接按 Enter 就沿用
+select_rule_options() {
+  resolve_rule_options
+  [ "$INTERACTIVE" = 1 ] || return 0
+  [ -z "$OPT_LANG$OPT_REPORT$OPT_RULES" ] || return 0
+  gap
+  if ! can_draw_menu; then
+    rule_options_text
+    return 0
+  fi
+  info "  規則設定（已選好預設值，不需要改就直接按 Enter）："
+  RADIO_TITLES=("AI 回覆語言" "回報長度" "規則範圍")
+  MENU_LABELS=()
+  MENU_STATE=()
+  RADIO_GROUP=()
+  RADIO_VALUES=()
+  radio_add 0 zh-TW "繁體中文（台灣）" "$RULE_LANG"
+  radio_add 0 en "English" "$RULE_LANG"
+  radio_add 0 auto "跟著你用的語言 ${C_DIM}你用什麼語言問，就用什麼語言回${C_RESET}" "$RULE_LANG"
+  radio_add 1 short "5 行內 ${C_DIM}只講改了什麼、檢查結果、風險${C_RESET}" "$RULE_REPORT"
+  radio_add 1 full "不限行數 ${C_DIM}項目一樣，可以寫比較詳細${C_RESET}" "$RULE_REPORT"
+  radio_add 2 full "完整 ${C_DIM}全部規則${C_RESET}" "$RULE_SCOPE"
+  radio_add 2 core "核心 ${C_DIM}拿掉「只改任務需要的地方」和「找程式碼先查 CodeGraph」${C_RESET}" "$RULE_SCOPE"
+  radio_menu
+  RULE_LANG=$(radio_value 0)
+  RULE_REPORT=$(radio_value 1)
+  RULE_SCOPE=$(radio_value 2)
+  info ""
 }
 
 print_selection() {
