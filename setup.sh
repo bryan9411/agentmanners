@@ -1015,15 +1015,16 @@ fetch_file() {
 }
 
 # render_template <來源> <工具> <輸出>
-# {{RULE_FILE}}、{{LOCAL_FILE}} 就地替換；{{LOCAL_RULE_LINE}} 所在行整行換成規則行，值為空則刪除該行
+# {{RULE_FILE}}、{{LOCAL_FILE}}、{{SKILLS_DIR}} 就地替換；{{LOCAL_RULE_LINE}} 所在行整行換成規則行，值為空則刪除該行
 render_template() {
-  local src=$1 tool=$2 out=$3 rule_name local_file local_line
+  local src=$1 tool=$2 out=$3 rule_name local_file local_line skills_dir
   rule_name=$(tool_rule_name "$tool")
+  skills_dir=$(tool_skills_dir "$tool")
   local_file=$(tool_local_file "$tool")
   local_line=$(tool_local_rule_line "$tool")
   mkdir -p "$(dirname "$out")"
   # 用 index/substr 取代 gsub，避免替換值中的 & 或 \ 被當成特殊字元
-  if ! awk -v rule="$rule_name" -v lfile="$local_file" -v lline="$local_line" '
+  if ! awk -v rule="$rule_name" -v lfile="$local_file" -v lline="$local_line" -v sdir="$skills_dir" '
     function repl(s, from, to,    i, res) {
       res = ""
       while ((i = index(s, from)) > 0) {
@@ -1039,6 +1040,7 @@ render_template() {
     {
       line = repl($0, "{{RULE_FILE}}", rule)
       line = repl(line, "{{LOCAL_FILE}}", lfile)
+      line = repl(line, "{{SKILLS_DIR}}", sdir)
       print line
     }
   ' "$src" >"$out"; then

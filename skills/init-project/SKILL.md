@@ -16,7 +16,12 @@ Never read or print `.env*`, secret/credential files, or env vars.
 
 - List the repo root. Ignore `.git/`, `README*`, `LICENSE*`, `.gitignore`, `SPEC.md`, `docs/`, and AI rule files.
 - If nothing else remains (no project config and no source files), stop: write nothing, change no exclude file.
-- Tell the user in Traditional Chinese: there is nothing to detect commands from yet; create the 初始專案 first (`/mvp-spec` writes `SPEC.md` and creates it), then run `/init-project` again.
+- Tell the user in Traditional Chinese that there is nothing to detect commands from yet, then check whether `{{SKILLS_DIR}}/mvp-spec/SKILL.md` exists:
+  - Exists: create the 初始專案 first with `/mvp-spec` (it writes `SPEC.md` and creates the project), then run `/init-project` again.
+  - Missing: offer two ways and let the user pick:
+    1. Install `/mvp-spec`: re-run the AgentManners install command (`curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.sh | bash`), tick `mvp-spec` in the optional Skills menu, open a new conversation, run `/mvp-spec`, then `/init-project`.
+    2. Create the project yourself: use the stack's official scaffold command (e.g. `npm create vite@latest`), make sure lint, typecheck, and test commands exist, then run `/init-project` again.
+- In Codex, write these commands with `$` instead of `/` (e.g. `$mvp-spec`).
 
 ## Step 1: Scan
 
