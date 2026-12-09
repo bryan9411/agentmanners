@@ -40,7 +40,9 @@ For each API, type, or function signature changed in the diff:
 
 Write the report in Traditional Chinese (Taiwan):
 
+- First line is the verdict: `可以 commit`, or `先修 N 項再 commit` (N = number of 高 findings).
 - Sort findings by severity: 高 → 中 → 低.
 - Each finding: `file:line`, the problem in one sentence, and a suggested fix.
+- A 高 finding must name a concrete trigger (the input or state that breaks it, and what goes wrong). If you cannot name one, downgrade it to 中 or 低.
 - End with a contract coverage section listing each changed API/type with its coverage line.
 - If nothing is found in an area, say so in one line. Do not pad the report.

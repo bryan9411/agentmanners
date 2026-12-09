@@ -37,7 +37,7 @@ Before editing, write one sentence in Traditional Chinese (Taiwan): `根因：<c
 
 ## Step 4: Verify
 
-1. Re-run the failing check, narrowed to the failing test file or test name when possible; run the original full command only if it can't be narrowed. If the command is not known from the error output or the project rule file's Commands section, ask the user once. If Step 3 affected or changed callers, also run their related tests.
+1. Re-run the failing check, narrowed to the failing test file or test name when possible; run the original full command only if it can't be narrowed. If the command is not known from the error output or the project rule file's Commands section (e.g. a runtime error), propose the smallest way to reproduce it (a focused test or a one-line command) and ask the user once to confirm it or give theirs. If Step 3 affected or changed callers, also run their related tests.
 2. Read only the error summary: for test runners the last 50 lines; for compilers, typecheck, or lint the first error.
 3. A new, different error is a new problem: report it, and fix it only if it is directly caused by your change.
 

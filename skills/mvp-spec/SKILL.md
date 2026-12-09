@@ -35,6 +35,7 @@ At most 50 lines in total, exactly these four sections in this order:
 # <Project> MVP Spec
 
 ## 1. MVP Scope
+- Goal: <who> can <do what> <measurable bar, e.g. within 3 minutes>
 - In: <must-have features, one line each>
 - Out: <explicitly deferred features>
 
@@ -50,11 +51,11 @@ At most 50 lines in total, exactly these four sections in this order:
 - [ ] <feature-sized task>
 ```
 
-- Keep only what the MVP needs; push nice-to-haves into `Out`.
+- Goal is one line: the outcome the core user gets, not a feature list. Keep only what the MVP needs to reach it; push nice-to-haves into `Out`.
 - Compress: one line per entity (fields inline), one line per API resource with all its methods, no blank lines inside a section.
 - In starter mode, do not list project setup as a task; Step 4 does it.
 - Phased Tasks: at most 4 phases, at most 5 tasks each. Tasks are feature-sized; commit-level breakdown happens later. Each phase ends in something runnable.
-- If the draft exceeds 50 lines, cut scope (move features to `Out`). Never squeeze lines or drop a section to fit.
+- If the draft exceeds 50 lines, cut scope (move features the Goal does not need to `Out`). Never squeeze lines or drop a section to fit.
 
 ## Step 3: Preview and write
 
