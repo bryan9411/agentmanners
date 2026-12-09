@@ -8,7 +8,7 @@ metadata:
 
 # /init-project
 
-Talk to the user in Traditional Chinese (Taiwan). Write the rule file content in English.
+Talk to the user in {{USER_LANG}}. Write the rule file content in English.
 Target rule file: `{{RULE_FILE}}` at the repo root. Local supplement file: `{{LOCAL_FILE}}`.
 Never read or print `.env*`, secret/credential files, or env vars.
 
@@ -16,7 +16,7 @@ Never read or print `.env*`, secret/credential files, or env vars.
 
 - List the repo root. Ignore `.git/`, `README*`, `LICENSE*`, `.gitignore`, `SPEC.md`, `docs/`, and AI rule files.
 - If nothing else remains (no project config and no source files), stop: write nothing, change no exclude file.
-- Tell the user in Traditional Chinese that there is nothing to detect commands from yet, then check whether `{{SKILLS_DIR}}/mvp-spec/SKILL.md` exists:
+- Tell the user in {{USER_LANG}} that there is nothing to detect commands from yet, then check whether `{{SKILLS_DIR}}/mvp-spec/SKILL.md` exists:
   - Exists: create the 初始專案 first with `/mvp-spec` (it writes `SPEC.md` and creates the project), then run `/init-project` again.
   - Missing: offer two ways and let the user pick:
     1. Install `/mvp-spec`: re-run the AgentManners install command (`curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.sh | bash`), tick `mvp-spec` in the optional Skills menu, open a new conversation, run `/mvp-spec`, then `/init-project`.
@@ -29,7 +29,7 @@ Never read or print `.env*`, secret/credential files, or env vars.
 - Detect the package manager from the lockfile.
 - Draft these sections; leave out any that would be empty:
   - `## Commands`: dev, build, typecheck, lint, and single-file test commands (the global workflow runs these after coding). Write each as a list item with a label and the command in backticks, e.g. ``- Typecheck: `pnpm tsc --noEmit` `` (the check-gate mod reads them). List only commands whose tool is configured; never invent one. Name missing checks in the report and offer setup as a separate step (adding a dependency needs OK).
-  - `## Gotchas`: only what the agent can't learn by reading the repo. Ask the user once, in Traditional Chinese, with examples: places where the code misleads (an old pattern new code must not copy, a folder that looks unused but isn't), team decisions not written in the repo, and things they have had to correct the AI on twice. One line per item. If the user skips, leave the section out.
+  - `## Gotchas`: only what the agent can't learn by reading the repo. Ask the user once, in {{USER_LANG}}, with examples: places where the code misleads (an old pattern new code must not copy, a folder that looks unused but isn't), team decisions not written in the repo, and things they have had to correct the AI on twice. One line per item. If the user skips, leave the section out.
   - Never describe architecture or directory layout; the agent reads the repo itself.
   - `## Plan` (only if `docs/PLAN.md` exists): one line — `When asked to continue, follow the "How to continue" line at the top of docs/PLAN.md.`
 
@@ -49,7 +49,7 @@ Never read or print `.env*`, secret/credential files, or env vars.
 
 ## Step 3: Case B — `{{RULE_FILE}}` already exists
 
-Read the existing file, find what Commands/Gotchas/Plan content is missing, and any section that only describes architecture or directory layout (e.g. `## Architecture` from an earlier `/init-project`), then present both options in Traditional Chinese and let the user choose:
+Read the existing file, find what Commands/Gotchas/Plan content is missing, and any section that only describes architecture or directory layout (e.g. `## Architecture` from an earlier `/init-project`), then present both options in {{USER_LANG}} and let the user choose:
 
 - **選項 1：直接合併更新原檔** — for personal projects, or when preparing a PR to add commands for the team.
   1. Back up the original to `{{RULE_FILE}}.bak.orig` and add that backup to the git exclude file.
@@ -69,4 +69,4 @@ Read the existing file, find what Commands/Gotchas/Plan content is missing, and 
 
 ## Finish
 
-Report in Traditional Chinese, 5 lines max: files written, commands verified vs. `⚠️ 未驗證`, lines added to the exclude file, and (option 2 only) any architecture/directory-layout section left in `{{RULE_FILE}}` that the team may want to remove.
+Report in {{USER_LANG}}, 5 lines max: files written, commands verified vs. `⚠️ 未驗證`, lines added to the exclude file, and (option 2 only) any architecture/directory-layout section left in `{{RULE_FILE}}` that the team may want to remove.

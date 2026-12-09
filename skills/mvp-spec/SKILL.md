@@ -8,7 +8,7 @@ metadata:
 
 # /mvp-spec
 
-Talk to the user in Traditional Chinese (Taiwan). Write `SPEC.md` content in English; keep the four section headings exactly as below.
+Talk to the user in {{USER_LANG}}. Write `SPEC.md` content in English; keep the four section headings exactly as below.
 Argument: a one-line project description plus the tech stack.
 If the argument is missing the description or the stack, ask for it once before Step 1.
 This command writes `SPEC.md`; in an empty repo it also creates the starter project (Step 4); if the user agrees, it also writes task cards (Step 6). Never implement any SPEC feature.
@@ -22,7 +22,7 @@ Never read or print `.env*`, secret/credential files, or env vars.
 
 ## Step 1: Ask first
 
-1. Ask 3 to 5 of the most critical business/architecture questions, numbered, in Traditional Chinese. Pick the ones whose answers change scope or data model, e.g. target users and roles, the one core flow, auth method, payments or third-party integrations, single vs. multi-tenant, hosting constraints.
+1. Ask 3 to 5 of the most critical business/architecture questions, numbered, in {{USER_LANG}}. Pick the ones whose answers change scope or data model, e.g. target users and roles, the one core flow, auth method, payments or third-party integrations, single vs. multi-tenant, hosting constraints.
 2. Do not ask what the argument already answers. Do not ask more than 5.
 3. Stop and wait for the answers. Do not draft anything yet.
 4. If an answer is "you decide", pick the simplest option and mark it `(assumed)` in the spec.
@@ -75,7 +75,7 @@ At most 50 lines in total, exactly these four sections in this order:
 
 ## Step 5: Offer task cards
 
-1. Ask in Traditional Chinese whether to split `SPEC.md` into 任務卡, with a one-line recommendation: skip when the SPEC has 5 or fewer tasks and no unproven technical assumption; otherwise split.
+1. Ask in {{USER_LANG}} whether to split `SPEC.md` into 任務卡, with a one-line recommendation: skip when the SPEC has 5 or fewer tasks and no unproven technical assumption; otherwise split.
 2. Wait for the answer. If no, go to Finish.
 
 ## Step 6: Write task cards (only if the user agreed)
@@ -129,7 +129,7 @@ Phase <n> · Deps: <cards or —> · Uses: <files to read; omit if none> · ⚠ 
 
 ## Finish
 
-Report in Traditional Chinese, at most 5 lines:
+Report in {{USER_LANG}}, at most 5 lines:
 - `SPEC.md` written and its line count.
 - Starter mode: 初始專案 created, with lint/typecheck/test results. Otherwise: 初始專案 skipped because the folder is not empty.
 - 任務卡: `docs/PLAN.md` and N cards written, or skipped.

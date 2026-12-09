@@ -8,7 +8,7 @@ metadata:
 
 # /diff-review
 
-Talk to the user in Traditional Chinese (Taiwan).
+Talk to the user in {{USER_LANG}}.
 Do not edit any files. This is a read-only review; report findings only.
 Intended for a fresh conversation right before a commit: judge the change by the diff itself, not by earlier conversation context.
 Never read or print `.env*`, secret/credential files, or env vars, even if they appear as changed or untracked.
@@ -38,7 +38,7 @@ For each API, type, or function signature changed in the diff:
 
 ## Report
 
-Write the report in Traditional Chinese (Taiwan):
+Write the report in {{USER_LANG}}:
 
 - First line is the verdict: `可以 commit`, or `先修 N 項再 commit` (N = number of 高 findings).
 - Sort findings by severity: 高 → 中 → 低.

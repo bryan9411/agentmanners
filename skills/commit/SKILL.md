@@ -8,7 +8,7 @@ metadata:
 
 # /commit
 
-Talk to the user in Traditional Chinese (Taiwan).
+Talk to the user in {{USER_LANG}}.
 Argument (optional): what to include, or extra context for the message.
 Commit only. Never push, amend, rebase, or create branches unless the user asks.
 Never read or print `.env*`, secret/credential files, or env vars.
@@ -22,7 +22,7 @@ Never read or print `.env*`, secret/credential files, or env vars.
 
 ## Step 2: Match the repo's style
 
-Run `git log -8 --format='%s%n%b---'`. Follow the repo's language and prefix style if it has a clear one. Otherwise use Traditional Chinese (Taiwan) with the prefixes below.
+Run `git log -8 --format='%s%n%b---'`. Follow the repo's language and prefix style if it has a clear one. Otherwise use {{USER_LANG}} with the prefixes below.
 
 ## Step 3: Write the message
 

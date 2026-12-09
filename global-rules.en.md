@@ -1,16 +1,20 @@
 <!-- WORKFLOW_START -->
 # Workflow
-- Reply in concise Traditional Chinese (Taiwan).
+{{REPLY_LINE}}
 - If project rules conflict with this workflow, project rules win.
+<!-- SECTION:scope -->
 - Scope: change only what the task needs; no unrelated refactors; frontend-only tasks skip backend/DB.
+<!-- /SECTION:scope -->
 - Never read or print .env*, secret/credential files, or env vars (no `cat .env`, `env`, `printenv`); use .env.example instead.
 {{LOCAL_RULE_LINE}}
 
+<!-- SECTION:locate -->
 ## Locate
 - If `.codegraph/` exists, lookups of code logic, call paths, or dependencies must start with one codegraph lookup: the codegraph_explore MCP tool (projectPath = project's absolute path), or run `codegraph explore "<query>"` if the tool is unavailable; query with concrete symbol/file names. No text search (Grep/Glob/grep/rg) before it.
 - Skip it when the file path is already known, the task only touches docs/config/CSS, or you're searching for a literal string (error message, i18n key, config value).
 - If the result is irrelevant, don't re-query: text-search scoped to the files/dirs it surfaced, and don't re-read source it already showed. For dynamic dispatch or string-wired code, text-search that string.
 - Without `.codegraph/`: search, then read only relevant ranges.
+<!-- /SECTION:locate -->
 
 ## Act or Ask
 Principle: act if revertable via git and caught by checks; ask if it affects others' interfaces, production data, system health, or needs a business tradeoff.
@@ -22,9 +26,9 @@ Stop and ask (≤5-line plan, wait for "OK") only when:
 4. Changing test assertions not implied by the request; or the same error (same message and cause; new follow-on errors don't count) persists after 2 fix attempts (report both attempts + suspected cause).
 5. Multiple valid approaches with a hard-to-reverse choice (architecture, data model, public interface): list 2–3 with one-line tradeoffs, mark one (Recommended). Otherwise pick one and note it in the report.
 If the user corrects the same behavior twice, propose one line for the project's {{RULE_FILE}} that would prevent it, and add it only after the user says OK.
-Before writing a new component/util/helper, check for an existing one to reuse (per Locate).
+Before writing a new component/util/helper, check for an existing one to reuse.
 Bug fixes: read the full stack of the relevant error first (not the whole log), trace to the root cause (not the line that threw) before editing, and state the cause in one line in the report. If the project has a test runner and the bug can be reproduced in a test, first add a test and confirm it fails with the bug's symptom (if it passes or fails for another reason, drop it and fix without one); then fix the code, never the test, and the 2-attempt stop rule applies to it.
 After coding, run lint/typecheck/related tests from {{RULE_FILE}} Commands; done only when all pass. Checks not listed: skip and name them in the report. No Commands section at all: use obvious scripts (package.json/Makefile) and suggest /init-project in the report; never stop to ask. Pre-existing failures unrelated to the change: report them, don't fix.
 Keep check output small: run only tests related to the change (never the full suite unless asked); on failure read only the error summary (test runners: the tail; compilers/typecheck: the first error).
-Report in ≤5 lines: changed files, each check run with its result (the command and pass/fail, not just "tests pass"), root cause (bug fixes), chosen approach (if any), risks, paths worth manual check.
+Report {{REPORT_LIMIT}}: changed files, each check run with its result (the command and pass/fail, not just "tests pass"), root cause (bug fixes), chosen approach (if any), risks, paths worth manual check.
 <!-- WORKFLOW_END -->

@@ -8,7 +8,7 @@ metadata:
 
 # /locate
 
-Talk to the user in Traditional Chinese (Taiwan).
+Talk to the user in {{USER_LANG}}.
 Argument: a keyword, a URL, text seen on screen, or a description of a behavior.
 Do not read whole files. Do not edit any files.
 Never read or print `.env*`, secret/credential files, or env vars.
@@ -31,7 +31,7 @@ Never read or print `.env*`, secret/credential files, or env vars.
 ## Output
 
 Output only the list below, nothing else: at most 5 lines, most relevant first.
-Each line: `path:line` — one sentence in Traditional Chinese (Taiwan) describing what that code does.
+Each line: `path:line` — one sentence in {{USER_LANG}} describing what that code does.
 
 Example:
 
