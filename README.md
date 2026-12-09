@@ -39,7 +39,7 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 | 項目 | 內容 | 支援的工具 |
 |---|---|---|
 | 全域規則 | 規範 AI 怎麼工作（見[AI 的工作規則](#ai-的工作規則)），每次對話自動生效 | 三種都支援 |
-| Skills（指令） | `/init-project`、`/diff-review` 必裝；`/locate`、`/quick-fix`、`/mvp-spec`、`/commit` 選用。只有你輸入才會執行 | 三種都支援 |
+| Skills（指令） | `/init-project`、`/diff-review` 必裝；`/locate`、`/quick-fix`、`/mvp-spec`、`/commit`、`/learn` 選用。只有你輸入才會執行 | 三種都支援 |
 | mod | 選用。美化終端機畫面、三個守門功能、使用報表，以及可一併安裝的外部 mod | 只有 Claude Code |
 
 安裝時會依序出現三個選單：要裝到哪些工具、選用 Skills、選用 mod。
@@ -92,6 +92,7 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 | `/quick-fix` | 貼上錯誤訊息最後約 10 行，找出原因並用最小改動修好 | `/quick-fix TypeError: ...` |
 | `/mvp-spec` | 規劃新專案：產出 50 行內的 `SPEC.md`；空資料夾會建好初始專案；可拆成任務卡 | `/mvp-spec 團購記帳網站，Next.js + Supabase` |
 | `/commit` | 照固定格式 commit：前綴、具體的標題、條列重點；不加 AI 署名；只 commit 不 push | `/commit` |
+| `/learn` | 學任何主題（程式或非程式）：問背景、小測驗確認程度、上網查現況後規劃課程，建立含 `/unit`、`/stage`、開工／收工與兩台電腦同步的學習環境；在已有 `.learning/` 的資料夾執行則升級規則 | `/learn nodejs`、`/learn 如何買股` |
 
 前兩個必裝，其他選用。Codex 請把 `/` 換成 `$`，例如 `$init-project`。
 
