@@ -13,7 +13,7 @@ MARK_END="<!-- WORKFLOW_END -->"
 
 ALL_TOOLS="claude antigravity codex"
 REQUIRED_SKILLS="init-project diff-review"
-OPTIONAL_SKILLS="locate quick-fix mvp-spec commit learn"
+OPTIONAL_SKILLS="clarify locate quick-fix mvp-spec commit learn"
 
 # 選用 mod：只支援 Claude Code。每個 mod 的檔案都是 MOD_FILES 這幾個，再加上 mod_files 列的額外檔案
 OPTIONAL_MODS="turn-cards status-bar diff-view code-frame reply-style turn-notify codegraph-guard secret-guard blast-radius am-report"
@@ -170,7 +170,7 @@ AgentManners 安裝程式 $VERSION
   --yes             不跳選單，全部取預設值（非互動模式）
   --force           沒偵測到任何 AI 工具時仍繼續安裝
   --tools=a,b       指定工具：claude、antigravity、codex
-  --skills=a,b      指定選用 Skills：locate、quick-fix、mvp-spec、commit、learn
+  --skills=a,b      指定選用 Skills：clarify、locate、quick-fix、mvp-spec、commit、learn
   --mods=a,b        指定選用 mod（只支援 Claude Code）：turn-cards、status-bar、diff-view、code-frame、reply-style、turn-notify、codegraph-guard、secret-guard、blast-radius、am-report；
                     外部 mod（從 hamzafer/claude-code-mods 安裝）：where-am-i、md-preview、browser-lanes、now-playing
   --ref=<tag|分支>   從指定的 tag 或分支下載（預設 ${VERSION}），例如測試用 --ref=main
@@ -432,6 +432,7 @@ tool_local_rule_line() {
 # 選用 Skill 的一句話說明（選單用）
 skill_desc() {
   case "$1" in
+    clarify) echo "把模糊需求用選單問清楚、改寫成好的指令後執行" ;;
     locate) echo "用現象描述、畫面文字或 URL 找程式位置，不改碼" ;;
     quick-fix) echo "貼報錯極速定位根因並最小修復" ;;
     mvp-spec) echo "新專案 MVP 藍圖、初始專案，可拆任務卡" ;;
@@ -864,7 +865,7 @@ select_skills() {
   local all="$REQUIRED_SKILLS $OPTIONAL_SKILLS"
   if [ -n "$OPT_SKILLS" ]; then
     resolve_choices "$OPT_SKILLS" "$all" 0
-    [ -z "$INVALID_CHOICES" ] || die "--skills 有不認得的 Skill：${INVALID_CHOICES}。可用的有：locate、quick-fix、mvp-spec、commit、learn。"
+    [ -z "$INVALID_CHOICES" ] || die "--skills 有不認得的 Skill：${INVALID_CHOICES}。可用的有：clarify、locate、quick-fix、mvp-spec、commit、learn。"
   elif [ "$INTERACTIVE" = 1 ]; then
     skills_menu
   else

@@ -39,7 +39,7 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 | 項目 | 內容 | 支援的工具 |
 |---|---|---|
 | 全域規則 | 規範 AI 怎麼工作（見[AI 的工作規則](#ai-的工作規則)），每次對話自動生效 | 三種都支援 |
-| Skills（指令） | `/init-project`、`/diff-review` 必裝；`/locate`、`/quick-fix`、`/mvp-spec`、`/commit`、`/learn` 選用。只有你輸入才會執行 | 三種都支援 |
+| Skills（指令） | `/init-project`、`/diff-review` 必裝；`/clarify`、`/locate`、`/quick-fix`、`/mvp-spec`、`/commit`、`/learn` 選用。只有你輸入才會執行 | 三種都支援 |
 | mod | 選用。美化終端機畫面、三個守門功能、使用報表，以及可一併安裝的外部 mod | 只有 Claude Code |
 
 安裝時會依序出現三個選單：要裝到哪些工具、選用 Skills、選用 mod。
@@ -88,6 +88,7 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 |---|---|---|
 | `/init-project` | 找出專案的 dev、build、lint、typecheck、測試指令並試跑，寫進規則檔 | `/init-project` |
 | `/diff-review` | commit 前檢查改動：資安漏洞、沒處理的邊界情況、前後端欄位對不上、N+1 查詢與外部呼叫沒設 timeout | `/diff-review` |
+| `/clarify` | 需求還模糊時用：只針對缺的部分（要的結果、怎麼驗證、給誰看）出最多 3 題選單，附建議也能自己輸入；顯示改寫好的指令，回 `OK` 才執行 | `/clarify 幫我修登入閃退` |
 | `/locate` | 在不熟的專案找程式碼，列出最多 5 個「檔案:行號」，不改任何東西 | `/locate 結帳按鈕沒反應` |
 | `/quick-fix` | 貼上錯誤訊息最後約 10 行，找出原因並用最小改動修好 | `/quick-fix TypeError: ...` |
 | `/mvp-spec` | 規劃新專案：產出 50 行內的 `SPEC.md`；空資料夾會建好初始專案；可拆成任務卡 | `/mvp-spec 團購記帳網站，Next.js + Supabase` |
