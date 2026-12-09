@@ -71,7 +71,8 @@ export function blockReason(failures: { cmd: string; exitCode: number; lines: st
   return (
     `check-gate: the project's checks fail on errors your edits introduced (attempt ${attempt} of ${max}). ` +
     'Fix them, then finish. Do not skip, weaken or disable the checks. ' +
-    'If an error is not caused by your edits, say so in your report and finish.\n\n' +
+    'If you cannot or should not fix it (for example the user limited which files you may change), say why in your report and finish. ' +
+    'Keep replying to the user in the same language as before.\n\n' +
     parts.join('\n\n')
   )
 }

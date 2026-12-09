@@ -92,9 +92,23 @@ test('after 3 send-backs it lets Claude finish and tells the person', async ($, 
   })
   await start($)
   await edit($)
-  for (let i = 1; i <= 3; i++) expect((await stop($)).block).toContain(`attempt ${i} of 3`)
+  for (let i = 1; i <= 3; i++) {
+    expect((await stop($)).block).toContain(`attempt ${i} of 3`)
+    await edit($) // Claude 試著修，但沒修好
+  }
   expect((await stop($)).block).toBeUndefined()
-  expect(s.logs.some(l => l.includes('檢查仍未通過'))).toBe(true)
+  expect(s.logs.some(l => l.includes('已退回 3 次'))).toBe(true)
+})
+
+test('when Claude edits nothing after a send-back, it is not sent back again', async ($, on) => {
+  const s = stubs(on, RULES, {
+    'pnpm tsc --noEmit': [{ exitCode: 0 }, { exitCode: 2, stdout: TSC_ERR(3) }],
+  })
+  await start($)
+  await edit($)
+  expect((await stop($)).block).toContain('attempt 1 of 3')
+  expect((await stop($)).block).toBeUndefined()
+  expect(s.logs.some(l => l.includes('沒有再修改'))).toBe(true)
 })
 
 test('without a Commands section it never blocks and hints /init-project once per project', async ($, on) => {

@@ -7,7 +7,8 @@ import { tally } from './stats'
 
 // 這回合 Claude 改過檔案，結束前跑專案規則檔 Commands 區塊列的 typecheck、lint（可選測試）。
 // 只擋這回合造成的錯誤：對話開始時先跑一次當基準，基準就有的錯誤不擋。
-// 同一回合最多退回 MAX 次，之後放行並告訴使用者檢查仍未通過。
+// 同一回合最多退回 MAX 次，之後放行並告訴使用者檢查仍未通過；
+// 退回後 Claude 沒有再改任何檔案就想結束（例如使用者限制了能改的檔案），表示它決定不修，不再退回。
 // 沒有 Commands 區塊時不擋，每個專案只提示一次去跑 /init-project。
 
 const MAX = 3
@@ -66,6 +67,7 @@ export const register: Register = (on, options) => {
   let baselineRun: Promise<void> | null = null
   const edited = new Set<string>()
   let blocks = 0
+  let editedSinceBlock = false
 
   // 對話開始：背景跑一次基準，不擋住對話
   on('session.start', async ($, e, next) => {
@@ -84,6 +86,7 @@ export const register: Register = (on, options) => {
   // 使用者送出新問題：退回次數重算
   on('prompt.submit', ($, e, next) => {
     blocks = 0
+    editedSinceBlock = false
     return next(e)
   }).catch(($, e, next) => next(e))
 
@@ -94,7 +97,10 @@ export const register: Register = (on, options) => {
     if (baselineRun && edited.size === 0) await baselineRun
     const r = await next(e)
     const path = typeof input.file_path === 'string' ? input.file_path : input.notebook_path
-    if (r.deny === undefined && r.isError !== true && typeof path === 'string') edited.add(path)
+    if (r.deny === undefined && r.isError !== true && typeof path === 'string') {
+      edited.add(path)
+      editedSinceBlock = true
+    }
     return r
   }).catch(($, e, next) => next(e))
 
@@ -151,13 +157,15 @@ export const register: Register = (on, options) => {
       settle()
       return r
     }
-    if (blocks >= MAX) {
+    if (blocks >= MAX || (blocks > 0 && !editedSinceBlock)) {
       await tally($, 'check-gate', 'gaveUp')
-      $.ui.log(`check-gate：已退回 ${MAX} 次，檢查仍未通過（${failures.map(f => f.cmd).join('、')}），請自己確認。`)
+      const why = blocks >= MAX ? `已退回 ${MAX} 次` : 'Claude 被退回後沒有再修改'
+      $.ui.log(`check-gate：${why}，檢查仍未通過（${failures.map(f => f.cmd).join('、')}），請自己確認。`)
       settle()
       return r
     }
     blocks += 1
+    editedSinceBlock = false
     await tally($, 'check-gate', 'blocked')
     return { ...r, block: blockReason(failures, blocks, MAX) }
   }).catch(($, e, next) => next(e)) // 判斷出錯時一律放行
