@@ -87,7 +87,7 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 | Skill | 用途 | 範例 |
 |---|---|---|
 | `/init-project` | 找出專案的 dev、build、lint、typecheck、測試指令並試跑，寫進規則檔 | `/init-project` |
-| `/diff-review` | commit 前檢查改動：資安漏洞、沒處理的邊界情況、前後端欄位對不上 | `/diff-review` |
+| `/diff-review` | commit 前檢查改動：資安漏洞、沒處理的邊界情況、前後端欄位對不上、N+1 查詢與外部呼叫沒設 timeout | `/diff-review` |
 | `/locate` | 在不熟的專案找程式碼，列出最多 5 個「檔案:行號」，不改任何東西 | `/locate 結帳按鈕沒反應` |
 | `/quick-fix` | 貼上錯誤訊息最後約 10 行，找出原因並用最小改動修好 | `/quick-fix TypeError: ...` |
 | `/mvp-spec` | 規劃新專案：產出 50 行內的 `SPEC.md`；空資料夾會建好初始專案；可拆成任務卡 | `/mvp-spec 團購記帳網站，Next.js + Supabase` |

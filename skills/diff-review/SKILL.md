@@ -21,11 +21,12 @@ Never read or print `.env*`, secret/credential files, or env vars, even if they 
 
 ## Step 2: Review the diff
 
-Check these three areas:
+Check these four areas:
 
 1. **Permissions and security**: missing auth/authorization checks, injection (SQL, command, XSS), unsafe input handling, secrets in code, overly broad access.
 2. **Edge cases**: null/empty/undefined, empty lists, boundaries and off-by-one, error and timeout paths, concurrency, missing validation.
 3. **Frontend/backend contract consistency**: changed API routes, request/response shapes, types, and function signatures that callers may no longer match.
+4. **Performance and external calls**: queries or API calls inside loops (N+1); outbound HTTP/SDK calls without a timeout.
 
 ## Step 3: Contract check (targeted caller search)
 
