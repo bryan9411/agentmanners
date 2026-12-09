@@ -98,6 +98,19 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 
 前兩個必裝，其他選用。Codex 請把 `/` 換成 `$`，例如 `$init-project`。
 
+### 和 Claude Code 內建指令的差別
+
+Claude Code 本身也有類似的指令，兩邊可以並用。差別如下（內建指令的說明依 [Claude Code 官方文件](https://code.claude.com/docs/en/commands)）：
+
+| 想做的事 | Claude Code 內建 | AgentManners | 什麼時候用哪個 |
+|---|---|---|---|
+| commit 前審查改動 | `/code-review`：找正確性 bug；可以調審查強度、加 `--fix` 直接修、加 `--comment` 發到 PR；在背景的子代理執行。`/security-review` 專看資安，比對的是目前分支和遠端預設分支的差異 | `/diff-review`：只讀不改；固定看資安、邊界情況、前後端契約、N+1 和外部呼叫逾時；會實際找出改到的 API、型別被誰呼叫，列出檢查了幾處；第一行直接說能不能 commit | 想要更深入的審查或自動修 → `/code-review`；改到 API、型別，要確認前後端還對得上，或在 Codex、Antigravity → `/diff-review` |
+| 產生專案規則檔 | `/init`：分析專案產生 `CLAUDE.md`，包含建置、測試指令和專案慣例；檔案已存在時提出修改建議 | `/init-project`：寫入前先試跑每個檢查指令；只寫看程式看不出來的事（踩過的雷、團隊決定），不寫目錄結構；團隊專案可以只存在本機、不進版控；Commands 的格式讓 `check-gate`、`am-report` 讀得到 | 有裝 `check-gate` 或 `am-report`、或是團隊專案 → `/init-project`；只想快速產生一份草稿 → `/init` |
+| 動手前先想清楚 | Plan mode（`/plan` 或按 `Shift+Tab`）：Claude 先讀檔、提出做法，你核准後才動手 | `/clarify`：先問你 1 到 3 題（要的結果、怎樣算完成、給誰看），改寫成清楚的指令，回 `OK` 才執行 | Plan mode 釐清「怎麼做」，`/clarify` 釐清「要什麼、怎樣算完成」。大任務可以串用：先 `/clarify`，再進 Plan mode |
+
+- AgentManners 的 Skills 在 Claude Code、Antigravity、Codex 三種工具裡行為一樣；內建指令只有 Claude Code 有，其他兩種工具各有自己的指令。
+- `/simplify`（整理程式碼）、`/verify`（實際跑起 app 確認改動）在 AgentManners 沒有對應的 Skill，直接用內建的就好。
+
 ## AI 的工作規則
 
 **直接做，做完回報：**
