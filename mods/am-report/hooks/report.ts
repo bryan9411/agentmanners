@@ -269,6 +269,10 @@ export function render(input: ReportInput): string {
       `  ${padTo('blast-radius', 16)} 攔下危險指令 ${n('blast-radius', 'held')} 次（放行 ${n('blast-radius', 'proceed')} · 取消 ${n('blast-radius', 'cancel')} · 逾時 ${n('blast-radius', 'timeout')}）`,
     )
   }
+  if (has('check-gate')) {
+    const parts = [`改完檔自動檢查通過 ${n('check-gate', 'passed')} 次`, `退回修正 ${n('check-gate', 'blocked')} 次（修好 ${n('check-gate', 'fixed')} · 放棄 ${n('check-gate', 'gaveUp')}）`]
+    guards.push(`  ${padTo('check-gate', 16)} ${parts.join(' · ')}`)
+  }
   out.push('守門')
   out.push(...(guards.length ? guards : ['  這段期間沒有擋下任何東西']))
 
@@ -346,7 +350,7 @@ export function forgetSummary(l: Ledger, project: string | typeof ALL): ForgetSu
         // 守門紀錄：擋下的搜尋、遮掉／擋下／詢問的金鑰、攔下的危險指令
         const c = (group: string, key: string) => g[group]?.[key] ?? 0
         sum.guards +=
-          c('codegraph-guard', 'blocked') + c('secret-guard', 'masked') + c('secret-guard', 'env') + c('secret-guard', 'asked') + c('blast-radius', 'held')
+          c('codegraph-guard', 'blocked') + c('secret-guard', 'masked') + c('secret-guard', 'env') + c('secret-guard', 'asked') + c('blast-radius', 'held') + c('check-gate', 'blocked')
       }
     }
   }

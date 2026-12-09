@@ -208,6 +208,13 @@ for f in mods/*/hooks/stats.ts; do
 done
 ok "共用記帳檔 stats.ts 每份都相同"
 
+for f in mods/*/hooks/commands.ts; do
+  if ! cmp -s "$f" mods/am-report/hooks/commands.ts; then
+    die "$f 和 mods/am-report/hooks/commands.ts 不一樣，共用的 Commands 讀取檔要每份都相同。"
+  fi
+done
+ok "共用的 Commands 讀取檔 commands.ts 每份都相同"
+
 if command -v claude >/dev/null 2>&1; then
   for dir in mods/*/; do
     name=$(basename "$dir")

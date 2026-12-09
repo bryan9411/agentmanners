@@ -150,6 +150,7 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 | `codegraph-guard` | 專案有 CodeGraph 索引時，AI 沒先查索引就全專案搜尋，先擋一次並提醒；再搜一次就放行 |
 | `secret-guard` | 擋下讀取 `.env` 和印出環境變數；工具輸出裡的金鑰先遮掉才給 AI 看；寫檔、commit、push 帶到金鑰時先問你 |
 | `blast-radius` | 危險的 Bash 指令（刪除、覆寫等）先攔下，列出會動到哪些檔案，你按確認才執行 |
+| `check-gate` | AI 改完檔準備結束時，自動跑專案的 typecheck、lint；改出新錯誤就退回去修，最多 3 次 |
 
 **報表類**：
 
@@ -224,6 +225,13 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 
 - 等你確認的時間預設 60 秒，逾時就取消；指令裡的路徑用到變數時沒辦法預覽，會請你自己檢查。
 - 移植自 hamzafer/claude-code-mods（MIT 授權）；暫存資料夾放行與 heredoc 判斷是本專案加的。
+
+**check-gate**
+- 檢查指令來自專案規則檔（`CLAUDE.md`、`CLAUDE.local.md`）的 Commands 區塊，也就是 `/init-project` 寫入的內容。還沒有這個區塊時不會擋，每個專案只提示一次去跑 `/init-project`。
+- 預設只跑 typecheck 和 lint；要連測試一起跑，到 `/plugin` 的設定打開「Also run tests」。帶 `--fix`、`--write` 這類會改檔的指令，以及範例路徑（`path/to/file`）的指令一律不跑。
+- 只擋這次改出來的錯誤：對話開始時會在背景先跑一次當基準，原本就有的錯誤不擋。
+- 同一回合最多退回 3 次，還沒過就放行並告訴你「檢查仍未通過」；每個指令超過 120 秒就略過（可在設定調整）。
+- 只在純問答以外、有改檔的回合執行；只支援 Claude Code。
 
 **am-report**
 - 用法：`/am-report`（最近 7 天）、`today`、`yesterday`、`2026-12-05`（某一天）、`30d`、`month`；加 `here` 只看目前這個專案，加 `save` 另存成 Markdown（例如 `/am-report today here save`）；`/am-report clean` 刪掉存過的報告；`/am-report forget <專案>` 刪掉某個專案的統計，`/am-report forget all` 全部清掉重新計算。

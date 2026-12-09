@@ -1,0 +1,26 @@
+{
+  "name": "check-gate",
+  "version": "0.1.0",
+  "description": "When Claude edited files this turn, runs the project's typecheck and lint (from the Commands section of CLAUDE.md) before it finishes, and sends it back to fix errors its edits introduced, at most 3 times.",
+  "userConfig": {
+    "enabled": {
+      "type": "boolean",
+      "title": "Run checks before Claude finishes",
+      "default": true,
+      "description": "After a turn that edited files, run the project's typecheck and lint and send Claude back when its edits broke them."
+    },
+    "runTests": {
+      "type": "boolean",
+      "title": "Also run tests",
+      "default": false,
+      "description": "Also run the test commands listed in Commands. Slower; commands with a placeholder path (path/to/file) are skipped."
+    },
+    "timeoutSeconds": {
+      "type": "number",
+      "title": "Time limit per command (seconds)",
+      "description": "A check that runs longer is stopped and skipped for this turn.",
+      "default": 120,
+      "min": 10
+    }
+  }
+}
