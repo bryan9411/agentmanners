@@ -16,17 +16,17 @@ Never read or print `.env*`, secret/credential files, or env vars, even if they 
 ## Step 1: Collect the change
 
 1. Run `git diff HEAD` (covers both staged and unstaged changes).
-2. Run `git status --porcelain` and read each untracked (`??`) file. Skip binaries, lockfiles, and generated output.
+2. Run `git status --porcelain` and read each untracked (`??`) file. Skip binaries, lockfiles, and generated output (new dependencies show up in the manifest diff, e.g. `package.json`, `requirements.txt`, `pyproject.toml`).
 3. Do not read any other file in full. The only exception is the contract check in Step 3.
 
 ## Step 2: Review the diff
 
 Check these four areas. Report only problems that affect correctness, security, or callers; skip style, naming, and formatting.
 
-1. **Permissions and security**: missing auth/authorization checks, injection (SQL, command, XSS), unsafe input handling, secrets in code, overly broad access.
+1. **Permissions and security**: missing auth/authorization checks, records fetched by a user-supplied ID without an ownership check (IDOR), injection (SQL, command, XSS), path traversal from user-supplied file paths, server-side requests to user-supplied URLs (SSRF), unsafe input handling, secrets in code, secrets or personal data written to logs, overly broad access, new dependencies that are unknown, unmaintained, or look-alike names.
 2. **Edge cases**: null/empty/undefined, empty lists, boundaries and off-by-one, error and timeout paths, concurrency, missing validation.
 3. **Frontend/backend contract consistency**: changed API routes, request/response shapes, types, and function signatures that callers may no longer match.
-4. **Performance and external calls**: queries or API calls inside loops (N+1); outbound HTTP/SDK calls without a timeout.
+4. **Performance and external calls**: queries or API calls inside loops (N+1); queries or list endpoints without a limit or pagination; new filter/sort columns with no index (check the schema or migration files); nested loops over data that grows with users; outbound HTTP/SDK calls without a timeout.
 
 ## Step 3: Contract check (targeted caller search)
 

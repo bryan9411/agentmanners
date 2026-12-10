@@ -90,7 +90,7 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 | Skill | 用途 | 範例 |
 |---|---|---|
 | [`/init-project`](skills/init-project/README.md) | 找出專案的檢查指令並試跑，寫進規則檔 | `/init-project` |
-| [`/diff-review`](skills/diff-review/README.md) | commit 前檢查改動：資安、邊界情況、前後端對不對得上、N+1 與外部呼叫逾時 | `/diff-review` |
+| [`/diff-review`](skills/diff-review/README.md) | commit 前檢查改動：資安、邊界情況、前後端對不對得上、效能（N+1、沒分頁、缺索引）與外部呼叫逾時 | `/diff-review` |
 | [`/clarify`](skills/clarify/README.md) | 需求模糊時，只問缺的部分（最多 3 題），改寫成清楚的指令，回 `OK` 才執行 | `/clarify 幫我修登入閃退` |
 | [`/locate`](skills/locate/README.md) | 在不熟的專案找程式碼，列出最多 5 個「檔案:行號」 | `/locate 結帳按鈕沒反應` |
 | [`/quick-fix`](skills/quick-fix/README.md) | 貼上錯誤訊息，找出根因並用最小改動修好 | `/quick-fix TypeError: ...` |
@@ -111,9 +111,9 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 
 **先給 5 行內的計畫，等你回 `OK`：**
 
-- 改資料庫結構、加套件、刪檔案
+- 改資料庫結構、加套件（先到套件註冊站確認套件存在、是大家常用的那個、有人維護，避免裝到名稱相近的仿冒套件）、刪檔案
 - 修改或刪除別人在用的 API 欄位、共用型別；動到登入、權限、金流計費
-- 可能拖慢效能、改資安設定、把個資寫進 log、新增排程或佇列工作
+- 可能拖慢效能（N+1、沒有 limit 或分頁的查詢、整張表讀進記憶體）、改資安設定、把個資寫進 log、新增排程或佇列工作
 - 要改既有測試的預期結果，或同一個錯誤修了 2 次還沒好
 - 有好幾種做法，而且選錯難以回頭（架構、資料結構、對外介面）：列出 2 到 3 種讓你選
 
@@ -129,6 +129,7 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 | 完成標準 | 自己跑 lint、typecheck 和相關測試，全部通過才算完成，再用 5 行內回報，附上跑了哪些檢查和結果 |
 | 同一件事糾正兩次 | 提議一行規則加進專案規則檔，你回 `OK` 才加 |
 | 機密 | 不讀、不印出 `.env`、金鑰檔和環境變數 |
+| 資安預設 | 處理輸入或提供資料的程式：在伺服器端驗證輸入、用參數化查詢、每個受保護的路由都檢查權限；不會為了讓程式能跑就關掉 TLS 驗證、CSRF 防護，或把 CORS 設成 `*` |
 
 **可以調整的地方**：安裝時的「規則設定」可以改，之後跑 `--update` 會沿用。安裝完想改，跑 [`--config`](#更新設定與移除) 選單，或加上參數再跑一次 `--update`；改完開新對話生效。
 
