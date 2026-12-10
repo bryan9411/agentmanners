@@ -42,7 +42,8 @@ MARKET_NAME="agentmanners"
 MARKET_DIR="$CONFIG_DIR/marketplace"
 
 # 參數解析結果（之後的 Commit 會用到）
-MODE="install"        # install | update | uninstall | doctor | config | delete
+MODE="install"        # install | update | uninstall | doctor | config
+UNINST_PARTIAL=0      # 1：--uninstall 只刪部分 Skill、mod（規則不動）
 CANCEL_WHAT="安裝"     # 取消時訊息裡的動作名稱
 DRY_RUN=0
 ASSUME_YES=0
@@ -169,13 +170,16 @@ AgentManners 安裝程式 $VERSION
   bash setup.sh [選項]
   curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.sh | bash -s -- [選項]
 
-選項：
+常用：
   --update          沿用上次的選擇，更新到這個版本
-  --uninstall       移除本工作流安裝的規則區塊與 Skills
-  --delete          勾選要刪除的 Skill、mod（可全選）；全域規則不動。
-                    非互動時用 --skills、--mods 指定，例如 --delete --mods=now-playing
-  --doctor          健康檢查：規則、Skills、mod 是否正常（只讀）
   --config          設定選單：回報長度、規則範圍、mod 配色、通知門檻、報告保留天數、啟用或停用 mod
+  --doctor          健康檢查：規則、Skills、mod 是否正常（只讀）
+  --uninstall       移除：選單選「全部移除」或「只刪部分 Skill、mod」（全域規則不動）。
+                    加 --skills、--mods 就只刪指定項目，例如 --uninstall --mods=now-playing；
+                    非互動又沒指定時全部移除
+  -h, --help        顯示這份說明
+
+進階：
   --dry-run         只列出將執行的動作，不寫入任何檔案
   --yes             不跳選單，全部取預設值（非互動模式）
   --force           沒偵測到任何 AI 工具時仍繼續安裝
@@ -187,7 +191,6 @@ AgentManners 安裝程式 $VERSION
   --rules=<範圍>     全域規則範圍：full（完整，預設）、core（只留核心：拿掉 Scope、Locate）
                     --update 時加上這兩個參數可以改設定，不加就沿用上次的選擇
   --ref=<tag|分支>   從指定的 tag 或分支下載（預設 ${VERSION}），例如測試用 --ref=main
-  -h, --help        顯示這份說明
 
 範例：
   bash setup.sh --yes --tools=claude,codex --skills=locate --mods=turn-cards
@@ -2428,11 +2431,38 @@ EOF
   fi
 }
 
+# uninstall_pick：互動時讓使用者選全部移除或只刪部分；結果放在 UNINST_PARTIAL
+uninstall_pick() {
+  [ "$UNINST_PARTIAL" = 0 ] || return 0
+  if [ -n "$OPT_SKILLS" ] || [ -n "$OPT_MODS" ]; then
+    UNINST_PARTIAL=1
+    return 0
+  fi
+  [ -f "$MANIFEST_FILE" ] && [ "$INTERACTIVE" = 1 ] && [ "$ASSUME_YES" != 1 ] && can_draw_menu || return 0
+  CANCEL_WHAT="移除"
+  info "  要移除哪些？"
+  RADIO_TITLES=("移除範圍")
+  MENU_LABELS=()
+  MENU_STATE=()
+  RADIO_GROUP=()
+  RADIO_VALUES=()
+  radio_add 0 all "全部移除 ${C_DIM}規則、Skills、mod 都拿掉${C_RESET}" all
+  radio_add 0 partial "只刪部分 ${C_DIM}勾選要刪的 Skill、mod，全域規則不動${C_RESET}" all
+  radio_menu
+  info ""
+  [ "$(radio_value 0)" != partial ] || UNINST_PARTIAL=1
+}
+
 run_uninstall() {
   local t item title
+  uninstall_pick
+  if [ "$UNINST_PARTIAL" = 1 ]; then
+    run_delete
+    return 0
+  fi
   step 1 2 "找出要移除的項目"
-  if [ -n "$OPT_TOOLS" ] || [ -n "$OPT_SKILLS" ] || [ -n "$OPT_MODS" ]; then
-    warn "移除模式依安裝紀錄移除，--tools、--skills、--mods 不會生效。"
+  if [ -n "$OPT_TOOLS" ]; then
+    warn "移除模式依安裝紀錄移除，--tools 不會生效。"
   fi
   make_tmp_dir
 
@@ -2475,7 +2505,7 @@ run_uninstall() {
 }
 
 # ---------------------------------------------------------------------------
-# 刪除模式（--delete）：從已安裝的 Skills、mod 挑幾個刪掉；全域規則不動
+# 部分移除（--uninstall 選「只刪部分」或加 --skills、--mods）：從已安裝的 Skills、mod 挑幾個刪掉；全域規則不動
 # ---------------------------------------------------------------------------
 
 DEL_SKILLS=""   # 要刪的 Skill 名稱（從所有裝過的工具刪除）
@@ -2626,7 +2656,7 @@ run_delete() {
   CANCEL_WHAT="刪除"
   step 1 2 "選擇要刪除的項目"
   [ -f "$MANIFEST_FILE" ] || die "找不到安裝紀錄（$(pretty_path "$MANIFEST_FILE")），沒有可刪除的項目。"
-  [ -z "$OPT_TOOLS" ] || warn "--delete 會從所有裝過的工具刪除，--tools 不會生效。"
+  [ -z "$OPT_TOOLS" ] || warn "只刪部分時會從所有裝過的工具刪除，--tools 不會生效。"
   make_tmp_dir
   skills=$(installed_skills)
   mods=$(installed_mods)
@@ -2640,7 +2670,7 @@ run_delete() {
   elif [ "$INTERACTIVE" = 1 ] && can_draw_menu; then
     delete_menu "$skills" "$mods"
   else
-    die "非互動模式請用 --skills、--mods 指定要刪除的項目，例如：--delete --skills=locate --mods=now-playing"
+    die "非互動模式請用 --skills、--mods 指定要刪除的項目，例如：--uninstall --skills=locate --mods=now-playing"
   fi
   if [ -z "$DEL_SKILLS" ] && [ -z "$DEL_MODS" ]; then
     info "  沒有勾選任何項目，沒有刪除任何東西。"
@@ -3207,7 +3237,11 @@ parse_args() {
       --uninstall) MODE="uninstall" ;;
       --update) MODE="update" ;;
       --doctor) MODE="doctor" ;;
-      --delete) MODE="delete" ;;
+      --delete)
+        # 舊參數：已併入 --uninstall，保留相容
+        MODE="uninstall"
+        UNINST_PARTIAL=1
+        ;;
       --config) MODE="config" ;;
       --dry-run) DRY_RUN=1 ;;
       --yes | -y) ASSUME_YES=1 ;;
@@ -3268,10 +3302,6 @@ main() {
     doctor)
       run_doctor
       return $?
-      ;;
-    delete)
-      run_delete
-      return 0
       ;;
     config)
       run_config

@@ -209,16 +209,13 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 # 健康檢查：規則、Skills、mod、設定檔有沒有問題（只讀，不改任何檔案）
 curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.sh | bash -s -- --doctor
 
-# 只刪掉某幾個 Skill 或 mod：勾選要刪的項目（a 全選），全域規則不動
-curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.sh | bash -s -- --delete
-
-# 全部移除
+# 移除：選單選「全部移除」，或「只刪部分」勾選要刪的 Skill、mod（a 全選，全域規則不動）
 curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.sh | bash -s -- --uninstall
 ```
 
 想加裝選用的 Skill 或 mod：再跑一次一般安裝，在選單勾選；已裝的不會重複安裝。
 
-`--delete` 不想用選單，可以直接指定：`--delete --skills=locate,commit --mods=now-playing`。Skill 會從所有裝過的工具一起刪掉；刪掉的項目之後 `--update` 也不會加回來，想裝回來就再跑一次一般安裝並勾選。
+只刪部分不想用選單，可以直接指定：`--uninstall --skills=locate,commit --mods=now-playing`（非互動又沒指定時會全部移除）。舊的 `--delete` 還能用，效果等於只刪部分。Skill 會從所有裝過的工具一起刪掉；刪掉的項目之後 `--update` 也不會加回來，想裝回來就再跑一次一般安裝並勾選。
 
 | 項目 | 更新時 | 移除時 |
 |---|---|---|
