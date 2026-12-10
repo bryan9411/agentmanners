@@ -1777,7 +1777,8 @@ plugin_listed() {
 market_added() {
   load_claude_lists
   [ "$CLAUDE_MARKETS" != "?" ] || return 0
-  printf '%s' "$CLAUDE_MARKETS" | grep -q "\"name\": *\"${1:-$MARKET_NAME}\""
+  # 不用 grep -q：清單很長時 grep 提早結束會讓 printf 寫入失敗，pipefail 下誤判成沒加過
+  printf '%s' "$CLAUDE_MARKETS" | grep "\"name\": *\"${1:-$MARKET_NAME}\"" >/dev/null
 }
 
 # drop_gone_mods <mod 清單>：從安裝紀錄拿掉已被手動移除的 mod（mod| 紀錄與 mods= 欄位）
@@ -2355,13 +2356,16 @@ remove_report_data() {
   fi
 }
 
-# 外部 marketplace 上還有沒有不在移除清單裡的 mod（重新查一次清單）
+# 外部 marketplace 上還有沒有不在移除清單裡的 mod（重新查一次清單）。
+# 不用「… | grep -q」：grep 找到就先結束，前面還在寫的指令會寫入失敗，pipefail 下整條變成失敗，
+# 結果「明明還在用」被當成「沒在用」而誤刪 marketplace（約一半機率）
 ext_market_in_use() {
-  local list
+  local list id
   [ "$DRY_RUN" = 1 ] && list=$CLAUDE_PLUGINS || list=$(claude plugin list --json 2>/dev/null </dev/null) || return 0
-  printf '%s' "$list" | grep -o "\"[A-Za-z0-9._-]*@$EXT_MARKET_NAME\"" | tr -d '"' | while read -r id; do
-    has_word "$UNINST_MODS" "${id%@*}" || echo "$id"
-  done | grep -q .
+  for id in $(printf '%s' "$list" | grep -o "\"[A-Za-z0-9._-]*@$EXT_MARKET_NAME\"" | tr -d '"'); do
+    has_word "$UNINST_MODS" "${id%@*}" || return 0
+  done
+  return 1
 }
 
 # 撞名時備份的 Skill：原位置空著才詢問是否搬回；沒搬回的保留並記下位置
