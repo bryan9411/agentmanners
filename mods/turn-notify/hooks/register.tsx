@@ -30,7 +30,11 @@ const MAX_LINE = 80
 // 任務名稱上限：iTerm2 會在通知前面加「Session <分頁名稱> #N:」，橫幅大約只剩兩行
 const TASK_MAX = 20
 
-type Failure = { command: string; code: number | null; reason: string }
+// check：測試、lint、型別檢查這類檢查失敗；要同一個指令重跑成功才不算失敗
+type Failure = { command: string; code: number | null; reason: string; check?: boolean }
+
+// 指令本身在跑檢查（測試、lint、型別檢查、建置）
+const CHECK_COMMAND = /\b(test|tests|lint|typecheck|type-check|tsc|check|vet|clippy|pytest|jest|vitest|mocha|eslint|biome|ruff|mypy|pyright|rspec|phpunit|build)\b/i
 
 type Turn = {
   startedAt: number | null
@@ -39,7 +43,8 @@ type Turn = {
   removed: number
   bash: number
   tests: string
-  // 指令 → 最後一次的結果（null 是成功）；先失敗、修好後再跑成功的不算失敗
+  // 指令 → 最後一次的結果（null 是成功）；先失敗、修好後再跑成功的不算失敗。
+  // 不是檢查的指令失敗後，只要後面還有指令成功（換個做法、或只是探查），也不算失敗
   runs: Map<string, Failure | null>
   asked: boolean
   task: string
@@ -366,7 +371,14 @@ export const register: Register = on => {
         ? (result.result as { hiddenRunFailure?: unknown }).hiddenRunFailure
         : undefined
       const failed = result.isError === true || hidden === 'tests' || hidden === 'other'
-      turn.runs.set(command, failed ? failureOf(command, text) : null)
+      if (failed) {
+        const full = stripHeredocs(String((e as { command?: unknown }).command ?? ''))
+        const check = /失敗/.test(tests) || hidden === 'tests' || hidden === 'other' || CHECK_COMMAND.test(full)
+        turn.runs.set(command, { ...failureOf(command, text), check })
+      } else {
+        turn.runs.set(command, null)
+        for (const [k, f] of turn.runs) if (f && !f.check) turn.runs.delete(k)
+      }
     }
     return result
   }).catch(($, e, next) => next(e))

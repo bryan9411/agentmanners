@@ -60,6 +60,42 @@ test('a short turn whose command still fails notifies; one fixed later in the tu
   expect(eng.sent.length).toBe(1)
 })
 
+test('a non-check command that fails midway and is followed by successful work is not a failure', async ($, on) => {
+  const eng = engine(on, {
+    'rsync -a src/ dst/': { isError: true, result: 'Exit code 1\nsome diff' },
+    'git push': { isError: true, result: 'Exit code 1\nrejected' },
+  })
+  await $.turn.start({ text: 'OK', turnId: 't1' } as never)
+  await $.tool.call({ tool: 'Bash', command: 'rsync -a src/ dst/' } as never)
+  await $.tool.call({ tool: 'Bash', command: 'rsync -a src/ other/' } as never)
+  await $.turn.complete(complete(90_000))
+  expect(eng.sent).toEqual([{ title: '✅ 完成', text: 'OK' }])
+
+  // 最後一個指令失敗就停下：仍然是沒完成
+  await $.turn.start({ text: '幫我發新版', turnId: 't2' } as never)
+  await $.tool.call({ tool: 'Bash', command: 'git push' } as never)
+  await $.turn.complete(complete(8_000))
+  expect(eng.sent[1]).toEqual({ title: '❌ 沒完成 · git 指令失敗', text: '幫我發新版' })
+})
+
+test('a failed check stays a failure even if other commands succeed after it', async ($, on) => {
+  const eng = engine(on, {
+    'npm test': { isError: true, result: 'Exit code 1\nTests: 2 failed, 15 passed' },
+    'bash scripts/test-config.sh': { isError: true, result: 'Exit code 1\n✗ --config 測試有失敗' },
+  })
+  await $.turn.start({ text: '修正登入錯誤', turnId: 't1' } as never)
+  await $.tool.call({ tool: 'Bash', command: 'npm test' } as never)
+  await $.tool.call({ tool: 'Bash', command: 'git status' } as never)
+  await $.turn.complete(complete(8_000))
+  expect(eng.sent).toEqual([{ title: '❌ 沒完成 · 測試 2 個失敗', text: '修正登入錯誤' }])
+
+  await $.turn.start({ text: '改選單', turnId: 't2' } as never)
+  await $.tool.call({ tool: 'Bash', command: 'bash scripts/test-config.sh' } as never)
+  await $.tool.call({ tool: 'Bash', command: 'git diff' } as never)
+  await $.turn.complete(complete(8_000))
+  expect(eng.sent[1]).toEqual({ title: '❌ 沒完成 · bash 指令失敗', text: '改選單' })
+})
+
 test('an interrupted turn and a subagent turn do not notify', async ($, on) => {
   const eng = engine(on)
   await $.turn.start({ text: 'x', turnId: 't1' } as never)

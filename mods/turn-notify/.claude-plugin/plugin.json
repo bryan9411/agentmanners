@@ -1,5 +1,5 @@
 {
   "name": "turn-notify",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "description": "Sends a system notification when a long turn finishes, something failed, or Claude is waiting for your answer."
 }
