@@ -15,19 +15,12 @@ const SECRET_ASKING = { plugin: 'secret-guard', key: 'asking' } as const
 // 長任務做完、有失敗、或 Claude 在等你回答時，送一則系統通知（照你在 Claude Code 的通知設定送出，
 // iTerm2 等終端機會變成 macOS 通知）。只在終端機生效。
 // 一輪超過門檻秒數（預設 60）才通知；有失敗一律通知；你按 Esc 中斷的不通知；子代理的一輪不算。
-// 設定檔 ~/.config/agentmanners/notify.json：{"seconds": 90} 改門檻，{"enabled": false} 關閉，
-// {"sound": false} 不播提示音，{"soundName": "Hero"} 換音效，{"volume": 2} 調音量（macOS 用 afplay 播系統音效）。
-// /notify-sound 可以隨時切換開關、換音效、調音量並寫回設定檔。
+// 設定檔 ~/.config/agentmanners/notify.json：{"seconds": 90} 改門檻，{"enabled": false} 關閉。
 // 權限詢問框與閒置 60 秒，Claude Code 本身就會通知，這裡不重複發。
 // 另一個 mod Blast Radius 擋下指令等你確認時，立刻通知（它 60 秒沒按就自動取消，不能等）。
 // secret-guard 掃到金鑰、跳出詢問等你確認時，也立刻通知。
 
 export const DEFAULT_SECONDS = 60
-// macOS 內建在 /System/Library/Sounds 的音效
-export const SOUNDS = ['Basso', 'Blow', 'Bottle', 'Frog', 'Funk', 'Glass', 'Hero', 'Morse', 'Ping', 'Pop', 'Purr', 'Sosumi', 'Submarine', 'Tink'] as const
-export const DEFAULT_SOUND = 'Glass'
-export const MAX_VOLUME = 10
-export const soundFile = (name: string) => `/System/Library/Sounds/${name}.aiff`
 
 const EDIT_TOOLS = new Set(['Edit', 'MultiEdit', 'Write', 'NotebookEdit'])
 const MAX_LINE = 80
@@ -47,67 +40,12 @@ type Turn = {
   task: string
 }
 
-export type Config = { enabled: boolean; seconds: number; sound: boolean; soundName: string; volume: number }
-
-const findSound = (name: string) => SOUNDS.find(s => s.toLowerCase() === name.trim().toLowerCase()) ?? null
-const validVolume = (v: unknown): v is number => typeof v === 'number' && v > 0 && v <= MAX_VOLUME
+export type Config = { enabled: boolean; seconds: number }
 
 export function parseConfig(raw: unknown): Config {
-  const o = raw && typeof raw === 'object'
-    ? (raw as { enabled?: unknown; seconds?: unknown; sound?: unknown; soundName?: unknown; volume?: unknown })
-    : {}
+  const o = raw && typeof raw === 'object' ? (raw as { enabled?: unknown; seconds?: unknown }) : {}
   const seconds = typeof o.seconds === 'number' && o.seconds >= 0 ? o.seconds : DEFAULT_SECONDS
-  const soundName = (typeof o.soundName === 'string' && findSound(o.soundName)) || DEFAULT_SOUND
-  const volume = validVolume(o.volume) ? o.volume : 1
-  return { enabled: o.enabled !== false, seconds, sound: o.sound !== false, soundName, volume }
-}
-
-export type SoundSettings = Pick<Config, 'sound' | 'soundName' | 'volume'>
-// /notify-sound 的結果：要存的新設定（null 是不改）、回給你的文字、要不要立刻試聽
-export type SoundCommand = { next: SoundSettings | null; text: string; preview: boolean }
-
-const USAGE = [
-  '用法：',
-  '  /notify-sound            開關切換',
-  '  /notify-sound on | off   開啟／關閉',
-  '  /notify-sound list       列出可選的音效',
-  '  /notify-sound Hero       換音效並試聽',
-  `  /notify-sound volume 2   調音量並試聽（大於 0、最大 ${MAX_VOLUME}，1 是原音量）`,
-].join('\n')
-
-const describe = (s: SoundSettings) => `${s.soundName}，音量 ${s.volume}`
-
-export function soundCommand(args: string, cur: SoundSettings): SoundCommand {
-  const words = args.trim().split(/\s+/).filter(Boolean)
-  const first = (words[0] ?? '').toLowerCase()
-  if (words.length === 0 || first === 'on' || first === 'off') {
-    if (words.length > 1) return { next: null, text: USAGE, preview: false }
-    const sound = first === 'on' ? true : first === 'off' ? false : !cur.sound
-    const next = { ...cur, sound }
-    return { next, text: sound ? `🔔 通知提示音已開啟（${describe(next)}）` : '🔕 通知提示音已關閉', preview: false }
-  }
-  if (first === 'list' && words.length === 1) {
-    const names = SOUNDS.map(s => (s === cur.soundName ? `${s}（目前）` : s)).join('、')
-    return { next: null, text: `可選的音效：${names}\n用 /notify-sound <名稱> 換音效並試聽`, preview: false }
-  }
-  if (first === 'volume') {
-    const v = Number(words[1])
-    if (words.length !== 2 || !validVolume(v)) {
-      return { next: null, text: `目前音量 ${cur.volume}。請輸入大於 0、最大 ${MAX_VOLUME} 的數字，例如 /notify-sound volume 2`, preview: false }
-    }
-    const next = { ...cur, sound: true, volume: v }
-    return { next, text: `🔊 音量改成 ${v}（${next.soundName}），正在試聽`, preview: true }
-  }
-  const name = words.length === 1 ? findSound(words[0]!) : null
-  if (name) {
-    const next = { ...cur, sound: true, soundName: name }
-    return { next, text: `🔔 提示音換成 ${name}（音量 ${next.volume}），正在試聽`, preview: true }
-  }
-  return { next: null, text: `找不到「${args.trim()}」。\n${USAGE}`, preview: false }
-}
-
-export function soundArgv(s: SoundSettings): string[] {
-  return s.volume === 1 ? ['afplay', soundFile(s.soundName)] : ['afplay', '-v', String(s.volume), soundFile(s.soundName)]
+  return { enabled: o.enabled !== false, seconds }
 }
 
 function fit(text: string, max: number): string {
@@ -226,35 +164,13 @@ export function questionMessage(tool: string, input: unknown, task: string): { t
   return { title: '❓ 在問你', text: typeof first === 'string' ? fit(first, MAX_LINE) : '有問題等你回答' }
 }
 
-async function configPath($: EngineInterface): Promise<string> {
-  const home = ((await $.env.get('HOME')) ?? '').replace(/\/+$/, '')
-  return `${home}/.config/agentmanners/notify.json`
-}
-
 async function loadConfig($: EngineInterface): Promise<Config> {
   try {
-    return parseConfig(JSON.parse(await $.fs.read(await configPath($))))
+    const home = ((await $.env.get('HOME')) ?? '').replace(/\/+$/, '')
+    return parseConfig(JSON.parse(await $.fs.read(`${home}/.config/agentmanners/notify.json`)))
   } catch {
     return parseConfig(null)
   }
-}
-
-// 只改音效相關欄位，其他欄位（門檻秒數、開關）照原樣保留
-async function saveSound($: EngineInterface, next: SoundSettings): Promise<void> {
-  const path = await configPath($)
-  let raw: Record<string, unknown> = {}
-  try {
-    const parsed: unknown = JSON.parse(await $.fs.read(path))
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) raw = parsed as Record<string, unknown>
-  } catch {}
-  const { sound, soundName, volume } = next
-  await $.fs.write(path, `${JSON.stringify({ ...raw, sound, soundName, volume })}\n`)
-}
-
-// 送通知；開著音效就在背景播提示音（不是 macOS、沒有 afplay 時播放失敗，不影響通知）
-async function send($: EngineInterface, config: Config, title: string, text: string): Promise<void> {
-  await $.ui.notify(text, { title }).catch(() => undefined)
-  if (config.sound) void $.process.run(soundArgv(config)).catch(() => undefined)
 }
 
 function fresh(): Turn {
@@ -274,20 +190,8 @@ export const register: Register = on => {
     const result = await next(e)
     const terminal = (await $.session.surfaces().catch(() => [] as string[])).includes('terminal')
     config = terminal ? await loadConfig($) : { ...config, enabled: false }
-    await $.command
-      .register({ name: 'notify-sound', description: 'turn-notify 通知的提示音：on、off、list、換音效（如 Hero）、volume 2' })
-      .catch(() => {}) // 名稱被占用也照常啟動
     return result
   }).catch(($, e, next) => next(e))
-
-  on('command.run', { command: 'notify-sound' }, async ($, e) => {
-    const r = soundCommand(String(e.args ?? ''), config)
-    if (!r.next) return { text: r.text, isTextDisplayOnly: true }
-    config = { ...config, ...r.next }
-    if (r.preview) void $.process.run(soundArgv(config)).catch(() => undefined)
-    const saved = await saveSound($, r.next).then(() => true, () => false)
-    return { text: saved ? r.text : `${r.text}（只在這次對話有效，設定檔寫入失敗）`, isTextDisplayOnly: true }
-  })
 
   on('turn.start', async ($, e, next) => {
     if (!e.agentId) {
@@ -301,13 +205,13 @@ export const register: Register = on => {
             if (held && held.id !== notifiedHold) {
               notifiedHold = held.id
               const { title, text } = heldMessage(held)
-              await send($, config, title, text)
+              await $.ui.notify(text, { title }).catch(() => undefined)
             }
             const asking = (await $.state.get(SECRET_ASKING).catch(() => null))?.value
             if (asking && asking.id !== notifiedAsk) {
               notifiedAsk = asking.id
               const { title, text } = secretMessage(asking)
-              await send($, config, title, text)
+              await $.ui.notify(text, { title }).catch(() => undefined)
             }
           })
         : null
@@ -322,7 +226,7 @@ export const register: Register = on => {
       const ms = (await $.clock.now()) - turn.startedAt
       if (ms >= config.seconds * 1000) {
         turn.asked = true
-        await send($, config, question.title, question.text)
+        await $.ui.notify(question.text, { title: question.title }).catch(() => undefined)
       }
     }
 
@@ -371,7 +275,7 @@ export const register: Register = on => {
       answer: e.answer ?? '',
       isError,
     })
-    await send($, config, title, text)
+    await $.ui.notify(text, { title }).catch(() => undefined)
     return result
   }).catch(($, e, next) => next(e))
 }

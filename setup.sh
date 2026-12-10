@@ -172,7 +172,7 @@ AgentManners 安裝程式 $VERSION
   --delete          勾選要刪除的 Skill、mod（可全選）；全域規則不動。
                     非互動時用 --skills、--mods 指定，例如 --delete --mods=now-playing
   --doctor          健康檢查：規則、Skills、mod 是否正常（只讀）
-  --config          設定選單：回報長度、規則範圍、mod 配色、通知門檻與提示音、報告保留天數、啟用或停用 mod
+  --config          設定選單：回報長度、規則範圍、mod 配色、通知門檻、報告保留天數、啟用或停用 mod
   --dry-run         只列出將執行的動作，不寫入任何檔案
   --yes             不跳選單，全部取預設值（非互動模式）
   --force           沒偵測到任何 AI 工具時仍繼續安裝
@@ -461,7 +461,7 @@ mod_desc() {
     diff-view) echo "diff 與指令群組預設收合，點按鈕單獨展開" ;;
     code-frame) echo "回答裡的程式碼區塊加框，標出語言與行數" ;;
     reply-style) echo "回答的標題、清單、行內程式碼上色，注意／警告變成框" ;;
-    turn-notify) echo "超過 60 秒的任務做完、有失敗、等你回答時發系統通知並播放提示音" ;;
+    turn-notify) echo "超過 60 秒的任務做完、有失敗、等你回答時發系統通知" ;;
     codegraph-guard) echo "有 .codegraph/ 時，先提醒用 codegraph 再搜尋（桌面版也生效）" ;;
     secret-guard) echo "擋讀 .env 與環境變數、遮掉輸出裡的金鑰、commit 前檢查（桌面版也生效）" ;;
     blast-radius) echo "危險的 Bash 指令先攔下，預覽會動到哪些檔案再放行（桌面版也生效）" ;;
@@ -582,7 +582,6 @@ MENU_STATE=()
 MENU_PICKED=""        # 勾選的編號（1 起算，空白分隔）
 MENU_ALL=0            # 1：選單最上面多一列「全選」
 MENU_STTY=""
-RADIO_ON_PICK=""  # radio_menu 裡按空白鍵選了之後要呼叫的函式（--config 試聽提示音用）
 
 can_draw_menu() {
   case "${TERM:-dumb}" in
@@ -1043,7 +1042,6 @@ radio_menu() {
           i=$((i + 1))
         done
         MENU_STATE[$cur]=1
-        [ -z "${RADIO_ON_PICK:-}" ] || "$RADIO_ON_PICK"
         ;;
       q | Q) menu_cancel 0 ;;
       "")
@@ -2813,14 +2811,11 @@ doctor_configs() {
   if [ -f "$f" ]; then
     if json_shape_ok "$f" &&
       ! grep -Eq '"seconds"[[:space:]]*:[[:space:]]*[^0-9[:space:]]' "$f" &&
-      ! grep -Eq '"enabled"[[:space:]]*:[[:space:]]*[^tf[:space:]]' "$f" &&
-      ! grep -Eq '"sound"[[:space:]]*:[[:space:]]*[^tf[:space:]]' "$f" &&
-      ! grep -Eq '"soundName"[[:space:]]*:[[:space:]]*[^"[:space:]]' "$f" &&
-      ! grep -Eq '"volume"[[:space:]]*:[[:space:]]*[^0-9.[:space:]]' "$f"; then
+      ! grep -Eq '"enabled"[[:space:]]*:[[:space:]]*[^tf[:space:]]' "$f"; then
       doc_ok "notify.json 格式正確"
     else
       doc_fail "notify.json 格式不對：$(pretty_path "$f")"
-      doc_hint '應該寫成 {"seconds": 60}、{"enabled": false}、{"sound": false}、{"soundName": "Hero"} 或 {"volume": 2}；寫錯時通知會改用預設值'
+      doc_hint '應該寫成 {"seconds": 60} 或 {"enabled": false}；寫錯時通知會改用預設值'
     fi
   fi
 }
@@ -2898,7 +2893,6 @@ config_pick() {
   case "$h" in "" | *[!0-9]*) h=0 ;; esac
   if can_draw_menu && { [ "$h" = 0 ] || [ "$rows" -lt "$h" ]; }; then
     radio_menu
-    RADIO_ON_PICK=""
     info ""
     return 0
   fi
@@ -2932,7 +2926,6 @@ config_pick() {
     done
     g=$((g + 1))
   done
-  RADIO_ON_PICK=""
   info ""
 }
 
@@ -2946,7 +2939,6 @@ radio_set() {
     fi
     i=$((i + 1))
   done
-  [ -z "$RADIO_ON_PICK" ] || "$RADIO_ON_PICK"
 }
 
 # config_section <標題> <說明>：每一區設定的標題列
@@ -2960,7 +2952,6 @@ config_menu_reset() {
   MENU_STATE=()
   RADIO_GROUP=()
   RADIO_VALUES=()
-  RADIO_ON_PICK=""
 }
 
 # config_rules：回報長度、規則範圍；改了就在寫入階段重寫各工具全域規則的 WORKFLOW 區塊
@@ -3005,42 +2996,17 @@ config_theme() {
   [ "$NEW_THEME" != "$cur" ] || NEW_THEME=""
 }
 
-# notify.json 目前的值放在 N_*；通知門檻、提示音各改一部分，最後由 notify_json 組回去
-NOTIFY_SOUNDS="Basso Blow Bottle Frog Funk Glass Hero Morse Ping Pop Purr Sosumi Submarine Tink"
-
-# sound_name <名稱>：不分大小寫比對 macOS 系統音效，印出正確大小寫；不認得就不印
-sound_name() {
-  local x want
-  want=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
-  for x in $NOTIFY_SOUNDS; do
-    [ "$(printf '%s' "$x" | tr '[:upper:]' '[:lower:]')" != "$want" ] || { printf '%s' "$x"; return 0; }
-  done
-}
-
-# volume_value <數字>：大於 0、最大 10 的數字印成 JSON 數字（例如 04 → 4），其他不印
-volume_value() {
-  awk -v v="$1" 'BEGIN { if (v ~ /^[0-9]+(\.[0-9]+)?$/ && v + 0 > 0 && v + 0 <= 10) print v + 0 }'
-}
-
+# notify.json 目前的值放在 N_*，選完由 notify_json 組回去
 notify_load() {
   local f="$CONFIG_DIR/notify.json"
   N_ENABLED=true
   [ "$(json_value "$f" enabled)" != false ] || N_ENABLED=false
   N_SECS=$(json_value "$f" seconds)
   case "$N_SECS" in "" | *[!0-9]*) N_SECS=60 ;; *) N_SECS=$((10#$N_SECS)) ;; esac
-  N_SOUND=true
-  [ "$(json_value "$f" sound)" != false ] || N_SOUND=false
-  N_NAME=$(sound_name "$(json_value "$f" soundName)")
-  [ -n "$N_NAME" ] || N_NAME=Glass
-  N_VOL=$(volume_value "$(json_value "$f" volume)")
-  [ -n "$N_VOL" ] || N_VOL=1
   NOTIFY_BEFORE=$(notify_json)
 }
 
-notify_json() {
-  printf '{"enabled": %s, "seconds": %s, "sound": %s, "soundName": "%s", "volume": %s}' \
-    "$N_ENABLED" "$N_SECS" "$N_SOUND" "$N_NAME" "$N_VOL"
-}
+notify_json() { printf '{"enabled": %s, "seconds": %s}' "$N_ENABLED" "$N_SECS"; }
 
 # radio_add_numbers <組別> <目前的值> <值:說明>…：數字選項；目前的值不在清單裡就補一項「目前」
 radio_add_numbers() {
@@ -3066,47 +3032,6 @@ config_notify() {
   config_pick
   cur=$(radio_value 0)
   if [ "$cur" = off ]; then N_ENABLED=false; else N_ENABLED=true; N_SECS=$cur; fi
-}
-
-# 選單裡按空白鍵選音效或音量時，立刻用選好的組合試聽（前一聲還沒播完就先停掉）
-SOUND_PREVIEW_PID=""
-sound_play() {
-  has_cmd afplay || return 0
-  [ -z "$SOUND_PREVIEW_PID" ] || kill "$SOUND_PREVIEW_PID" 2>/dev/null || true
-  afplay -v "$2" "/System/Library/Sounds/$1.aiff" >/dev/null 2>&1 &
-  SOUND_PREVIEW_PID=$!
-}
-preview_name() { [ "$(radio_value 0)" = off ] || sound_play "$(radio_value 0)" "$N_VOL"; }
-preview_volume() { sound_play "$N_NAME" "$(radio_value 0)"; }
-
-# 音效和音量分成兩個選單，24 行高的終端機也放得下
-config_sound() {
-  local x cur
-  if [ "$N_SOUND" = false ]; then cur=off; else cur=$N_NAME; fi
-  config_section "通知提示音" "按空白鍵選擇時會立刻試聽；對話裡也能用 /notify-sound 改"
-  config_menu_reset
-  RADIO_TITLES=("音效")
-  radio_add 0 off "關閉提示音" "$cur"
-  for x in $NOTIFY_SOUNDS; do
-    if [ "$x" = Glass ]; then radio_add 0 "$x" "$x ${C_DIM}預設${C_RESET}" "$cur"; else radio_add 0 "$x" "$x" "$cur"; fi
-  done
-  RADIO_ON_PICK=preview_name
-  config_pick
-  x=$(radio_value 0)
-  if [ "$x" = off ]; then
-    N_SOUND=false
-    return 0
-  fi
-  N_SOUND=true
-  N_NAME=$x
-  config_section "提示音音量" "${N_NAME}；按空白鍵選擇時會立刻試聽"
-  config_menu_reset
-  RADIO_TITLES=("音量")
-  radio_add_numbers 0 "$N_VOL" "0.5:0.5 ${C_DIM}小聲${C_RESET}" "1:1 ${C_DIM}原音量（預設）${C_RESET}" \
-    "2:2" "4:4 ${C_DIM}大聲${C_RESET}" "7:7" "10:10 ${C_DIM}最大${C_RESET}"
-  RADIO_ON_PICK=preview_volume
-  config_pick
-  N_VOL=$(radio_value 0)
 }
 
 config_report() {
@@ -3205,7 +3130,6 @@ run_config() {
     if has_word "$mods" turn-notify; then
       notify_load
       config_notify
-      config_sound
       [ "$(notify_json)" = "$NOTIFY_BEFORE" ] || NEW_NOTIFY=$(notify_json)
     fi
     ! has_word "$mods" am-report || config_report

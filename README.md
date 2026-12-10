@@ -156,7 +156,7 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 | [`diff-view`](mods/diff-view/README.md) | 改檔的 diff 和指令群組預設收合成一行中文摘要，點一下單獨展開，成功失敗一眼看出 |
 | [`code-frame`](mods/code-frame/README.md) | 回答裡的程式碼區塊加框，標出語言和行數 |
 | [`reply-style`](mods/reply-style/README.md) | 回答排版美化：標題、清單、行內程式碼上色，「注意／警告」變成彩色框 |
-| [`turn-notify`](mods/turn-notify/README.md) | 長任務做完、有失敗、或停下來問你時，發一則系統通知並播放提示音（`/notify-sound` 開關、換音效、調音量） |
+| [`turn-notify`](mods/turn-notify/README.md) | 長任務做完、有失敗、或停下來問你時，發一則系統通知 |
 
 **守門類**：改變 AI 的行為，終端機和桌面版的 Code 分頁都生效。
 
@@ -188,7 +188,6 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 |---|---|
 | 怎麼展開收合的內容 | 用滑鼠點 `[ 展開 ]` 只打開那一個，再點 `[ 收合 ]` 收回；ctrl+o 一次展開整段對話 |
 | 通知太多、太少，或想關掉 | 跑 `--config` 選單調整門檻秒數或關閉 |
-| 提示音想換、想大聲一點或關掉 | 跑 `--config` 選單（選的時候會試聽），或在對話裡用 `/notify-sound` |
 | 報告想留久一點或短一點 | 跑 `--config` 選單改 am-report 的報告保留天數 |
 | 通知出不來 | 到 macOS 系統設定 → 通知，確認終端機 App（如 iTerm2）允許通知 |
 | 裝了守門 mod，全域規則還要嗎 | 要。Codex、Antigravity 和桌面版一般聊天不會載入 mod，守門 mod 只是規則的保險 |
@@ -204,7 +203,7 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 # 更新到最新版（沿用上次的選擇）
 curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.sh | bash -s -- --update
 
-# 設定選單：回報長度、規則範圍、配色、通知門檻與提示音、報告保留天數、啟用或停用 mod
+# 設定選單：回報長度、規則範圍、配色、通知門檻、報告保留天數、啟用或停用 mod
 curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.sh | bash -s -- --config
 
 # 健康檢查：規則、Skills、mod、設定檔有沒有問題（只讀，不改任何檔案）
@@ -276,7 +275,7 @@ Claude Code 會自動讀 `CLAUDE.local.md`，Antigravity 會自動讀 `.agents/r
 | 檔案 | 內容範例 | 說明 |
 |---|---|---|
 | `theme.json` | `{"theme": "latte"}` | `"mocha"` 深色、`"latte"` 淺色、`"auto"` 自動 |
-| `notify.json` | `{"seconds": 120}`、`{"enabled": false}`、`{"sound": false}`、`{"soundName": "Hero"}`、`{"volume": 2}` | 通知門檻秒數、關閉通知、關閉提示音、換音效、調音量 |
+| `notify.json` | `{"seconds": 120}` 或 `{"enabled": false}` | 通知門檻秒數，或關閉通知 |
 
 改完要重開對話，或在對話裡輸入 `/reload-plugins`。
 
