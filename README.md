@@ -130,7 +130,7 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 | 同一件事糾正兩次 | 提議一行規則加進專案規則檔，你回 `OK` 才加 |
 | 機密 | 不讀、不印出 `.env`、金鑰檔和環境變數 |
 
-**可以調整的地方**：安裝時的「規則設定」可以改，之後跑 `--update` 會沿用；想改設定就加上參數再跑一次 `--update`。
+**可以調整的地方**：安裝時的「規則設定」可以改，之後跑 `--update` 會沿用。安裝完想改，跑 [`--config`](#更新設定與移除) 選單，或加上參數再跑一次 `--update`；改完開新對話生效。
 
 | 設定 | 選項 | 參數 |
 |---|---|---|
@@ -188,6 +188,7 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 |---|---|
 | 怎麼展開收合的內容 | 用滑鼠點 `[ 展開 ]` 只打開那一個，再點 `[ 收合 ]` 收回；ctrl+o 一次展開整段對話 |
 | 通知太多、太少，或想關掉 | 跑 `--config` 選單調整門檻秒數或關閉 |
+| 提示音想換、想大聲一點或關掉 | 跑 `--config` 選單（選的時候會試聽），或在對話裡用 `/notify-sound` |
 | 報告想留久一點或短一點 | 跑 `--config` 選單改 am-report 的報告保留天數 |
 | 通知出不來 | 到 macOS 系統設定 → 通知，確認終端機 App（如 iTerm2）允許通知 |
 | 裝了守門 mod，全域規則還要嗎 | 要。Codex、Antigravity 和桌面版一般聊天不會載入 mod，守門 mod 只是規則的保險 |
@@ -203,7 +204,7 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 # 更新到最新版（沿用上次的選擇）
 curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.sh | bash -s -- --update
 
-# 改 mod 設定：配色、通知門檻、報告保留天數、啟用或停用 mod
+# 設定選單：回報長度、規則範圍、配色、通知門檻與提示音、報告保留天數、啟用或停用 mod
 curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.sh | bash -s -- --config
 
 # 健康檢查：規則、Skills、mod、設定檔有沒有問題（只讀，不改任何檔案）

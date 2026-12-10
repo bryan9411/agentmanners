@@ -172,7 +172,7 @@ AgentManners 安裝程式 $VERSION
   --delete          勾選要刪除的 Skill、mod（可全選）；全域規則不動。
                     非互動時用 --skills、--mods 指定，例如 --delete --mods=now-playing
   --doctor          健康檢查：規則、Skills、mod 是否正常（只讀）
-  --config          設定選單：mod 配色、通知門檻、報告保留天數、啟用或停用 mod
+  --config          設定選單：回報長度、規則範圍、mod 配色、通知門檻與提示音、報告保留天數、啟用或停用 mod
   --dry-run         只列出將執行的動作，不寫入任何檔案
   --yes             不跳選單，全部取預設值（非互動模式）
   --force           沒偵測到任何 AI 工具時仍繼續安裝
@@ -582,6 +582,7 @@ MENU_STATE=()
 MENU_PICKED=""        # 勾選的編號（1 起算，空白分隔）
 MENU_ALL=0            # 1：選單最上面多一列「全選」
 MENU_STTY=""
+RADIO_ON_PICK=""  # radio_menu 裡按空白鍵選了之後要呼叫的函式（--config 試聽提示音用）
 
 can_draw_menu() {
   case "${TERM:-dumb}" in
@@ -1042,6 +1043,7 @@ radio_menu() {
           i=$((i + 1))
         done
         MENU_STATE[$cur]=1
+        [ -z "${RADIO_ON_PICK:-}" ] || "$RADIO_ON_PICK"
         ;;
       q | Q) menu_cancel 0 ;;
       "")
@@ -2888,74 +2890,260 @@ any_mod_in() {
   return 1
 }
 
+# --config 的選單：先建好 RADIO_TITLES、MENU_LABELS 等（用 radio_add），再呼叫 config_pick。
+# 能畫選單就用方向鍵選；終端機畫不出來或高度不夠，就逐組列出編號讓你輸入
+config_pick() {
+  local rows=$((${#MENU_LABELS[@]} + ${#RADIO_TITLES[@]} + 2)) h
+  h=$(tput lines 2>/dev/null || echo 0)
+  case "$h" in "" | *[!0-9]*) h=0 ;; esac
+  if can_draw_menu && { [ "$h" = 0 ] || [ "$rows" -lt "$h" ]; }; then
+    radio_menu
+    RADIO_ON_PICK=""
+    info ""
+    return 0
+  fi
+  local g=0 i k a n=${#MENU_LABELS[@]}
+  while [ "$g" -lt "${#RADIO_TITLES[@]}" ]; do
+    info "  ${C_BOLD}${RADIO_TITLES[$g]}${C_RESET}"
+    i=0
+    k=0
+    while [ "$i" -lt "$n" ]; do
+      if [ "${RADIO_GROUP[$i]}" = "$g" ]; then
+        k=$((k + 1))
+        if [ "${MENU_STATE[$i]}" = 1 ]; then a=" ${C_GREEN}← 目前${C_RESET}"; else a=""; fi
+        info "    [$k] ${MENU_LABELS[$i]}$a"
+      fi
+      i=$((i + 1))
+    done
+    while :; do
+      a=$(ask "    輸入編號，直接按 Enter 保留目前，q 取消：" "")
+      case "$a" in
+        "") break ;;
+        q | Q) cancel_install ;;
+        *[!0-9]*) warn "請輸入 1 到 $k" ;;
+        *)
+          if [ "$a" -ge 1 ] && [ "$a" -le "$k" ]; then
+            radio_set "$g" "$a"
+            break
+          fi
+          warn "請輸入 1 到 $k"
+          ;;
+      esac
+    done
+    g=$((g + 1))
+  done
+  RADIO_ON_PICK=""
+  info ""
+}
+
+# radio_set <組別> <組內第幾項，從 1 起算>：選這一項、同組其他項取消
+radio_set() {
+  local i=0 k=0 n=${#MENU_LABELS[@]}
+  while [ "$i" -lt "$n" ]; do
+    if [ "${RADIO_GROUP[$i]}" = "$1" ]; then
+      k=$((k + 1))
+      if [ "$k" = "$2" ]; then MENU_STATE[$i]=1; else MENU_STATE[$i]=0; fi
+    fi
+    i=$((i + 1))
+  done
+  [ -z "$RADIO_ON_PICK" ] || "$RADIO_ON_PICK"
+}
+
+# config_section <標題> <說明>：每一區設定的標題列
+config_section() {
+  info "  ${C_BOLD}${C_CYAN}▍${C_RESET}${C_BOLD}$1${C_RESET}  ${C_DIM}$2${C_RESET}"
+}
+
+config_menu_reset() {
+  RADIO_TITLES=()
+  MENU_LABELS=()
+  MENU_STATE=()
+  RADIO_GROUP=()
+  RADIO_VALUES=()
+  RADIO_ON_PICK=""
+}
+
+# config_rules：回報長度、規則範圍；改了就在寫入階段重寫各工具全域規則的 WORKFLOW 區塊
+config_rules() {
+  local installed
+  RULES_CHANGED=0
+  resolve_rule_options
+  OLD_RULE_REPORT=$RULE_REPORT
+  OLD_RULE_SCOPE=$RULE_SCOPE
+  config_section "全域規則" "三個工具共用，改完開新對話生效"
+  installed=$(manifest_field version)
+  if [ "$installed" != "$VERSION" ]; then
+    info "    ${C_DIM}已安裝 ${installed:-（未知版本）}，這份 setup.sh 是 ${VERSION}，版本不同時不在這裡改，以免規則跟 Skills 版本不一致。${C_RESET}"
+    info "    ${C_DIM}請改用：bash setup.sh --update --report=short|full --rules=full|core${C_RESET}"
+    info ""
+    return 0
+  fi
+  config_menu_reset
+  RADIO_TITLES=("回報長度" "規則範圍")
+  radio_add 0 short "5 行內 ${C_DIM}只講改了什麼、檢查結果、風險${C_RESET}" "$RULE_REPORT"
+  radio_add 0 full "不限行數 ${C_DIM}項目一樣，可以寫比較詳細${C_RESET}" "$RULE_REPORT"
+  radio_add 1 full "完整 ${C_DIM}全部規則${C_RESET}" "$RULE_SCOPE"
+  radio_add 1 core "核心 ${C_DIM}拿掉「只改任務需要的地方」和「找程式碼先查 CodeGraph」${C_RESET}" "$RULE_SCOPE"
+  config_pick
+  RULE_REPORT=$(radio_value 0)
+  RULE_SCOPE=$(radio_value 1)
+  [ "$RULE_REPORT$RULE_SCOPE" = "$OLD_RULE_REPORT$OLD_RULE_SCOPE" ] || RULES_CHANGED=1
+}
+
 config_theme() {
-  local cur reply
+  local cur
   cur=$(json_value "$CONFIG_DIR/theme.json" theme)
   case "$cur" in mocha | latte | auto) ;; *) cur=auto ;; esac
-  info "  ${C_BOLD}配色${C_RESET}（目前：${cur}）"
-  info "  [1] auto   跟著 Claude Code 的 /theme"
-  info "  [2] mocha  固定深色"
-  info "  [3] latte  固定淺色"
-  while :; do
-    reply=$(ask "  輸入編號，直接按 Enter 保留目前，q 取消：" "")
-    case "$reply" in
-      "") NEW_THEME=""; break ;;
-      1) NEW_THEME=auto; break ;;
-      2) NEW_THEME=mocha; break ;;
-      3) NEW_THEME=latte; break ;;
-      q | Q) cancel_install ;;
-      *) warn "請輸入 1 到 3" ;;
-    esac
-  done
+  config_section "配色" "畫面類 mod 共用"
+  config_menu_reset
+  RADIO_TITLES=("配色")
+  radio_add 0 auto "自動 ${C_DIM}跟著 Claude Code 的 /theme${C_RESET}" "$cur"
+  radio_add 0 mocha "深色 ${C_DIM}固定 Catppuccin Mocha${C_RESET}" "$cur"
+  radio_add 0 latte "淺色 ${C_DIM}固定 Catppuccin Latte${C_RESET}" "$cur"
+  config_pick
+  NEW_THEME=$(radio_value 0)
   [ "$NEW_THEME" != "$cur" ] || NEW_THEME=""
-  info ""
+}
+
+# notify.json 目前的值放在 N_*；通知門檻、提示音各改一部分，最後由 notify_json 組回去
+NOTIFY_SOUNDS="Basso Blow Bottle Frog Funk Glass Hero Morse Ping Pop Purr Sosumi Submarine Tink"
+
+# sound_name <名稱>：不分大小寫比對 macOS 系統音效，印出正確大小寫；不認得就不印
+sound_name() {
+  local x want
+  want=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
+  for x in $NOTIFY_SOUNDS; do
+    [ "$(printf '%s' "$x" | tr '[:upper:]' '[:lower:]')" != "$want" ] || { printf '%s' "$x"; return 0; }
+  done
+}
+
+# volume_value <數字>：大於 0、最大 10 的數字印成 JSON 數字（例如 04 → 4），其他不印
+volume_value() {
+  awk -v v="$1" 'BEGIN { if (v ~ /^[0-9]+(\.[0-9]+)?$/ && v + 0 > 0 && v + 0 <= 10) print v + 0 }'
+}
+
+notify_load() {
+  local f="$CONFIG_DIR/notify.json"
+  N_ENABLED=true
+  [ "$(json_value "$f" enabled)" != false ] || N_ENABLED=false
+  N_SECS=$(json_value "$f" seconds)
+  case "$N_SECS" in "" | *[!0-9]*) N_SECS=60 ;; *) N_SECS=$((10#$N_SECS)) ;; esac
+  N_SOUND=true
+  [ "$(json_value "$f" sound)" != false ] || N_SOUND=false
+  N_NAME=$(sound_name "$(json_value "$f" soundName)")
+  [ -n "$N_NAME" ] || N_NAME=Glass
+  N_VOL=$(volume_value "$(json_value "$f" volume)")
+  [ -n "$N_VOL" ] || N_VOL=1
+  NOTIFY_BEFORE=$(notify_json)
+}
+
+notify_json() {
+  printf '{"enabled": %s, "seconds": %s, "sound": %s, "soundName": "%s", "volume": %s}' \
+    "$N_ENABLED" "$N_SECS" "$N_SOUND" "$N_NAME" "$N_VOL"
+}
+
+# radio_add_numbers <組別> <目前的值> <值:說明>…：數字選項；目前的值不在清單裡就補一項「目前」
+radio_add_numbers() {
+  local g=$1 cur=$2 x v found=0
+  shift 2
+  for x in "$@"; do
+    v=${x%%:*}
+    [ "$v" != "$cur" ] || found=1
+    radio_add "$g" "$v" "${x#*:}" "$cur"
+  done
+  [ "$found" = 1 ] || [ -z "$cur" ] || radio_add "$g" "$cur" "$cur ${C_DIM}目前的設定${C_RESET}" "$cur"
 }
 
 config_notify() {
-  local enabled secs cur reply quiet="" name vol
-  enabled=$(json_value "$CONFIG_DIR/notify.json" enabled)
-  secs=$(json_value "$CONFIG_DIR/notify.json" seconds)
-  case "$secs" in "" | *[!0-9]*) secs=60 ;; esac
-  # 提示音（開關、音效、音量）由 /notify-sound 管，這裡改門檻時照原樣保留
-  [ "$(json_value "$CONFIG_DIR/notify.json" sound)" = false ] && quiet=', "sound": false'
-  name=$(json_value "$CONFIG_DIR/notify.json" soundName)
-  case "$name" in "" | *[!A-Za-z]*) ;; *) quiet="$quiet, \"soundName\": \"$name\"" ;; esac
-  vol=$(json_value "$CONFIG_DIR/notify.json" volume)
-  case "$vol" in "" | *[!0-9.]* | *.*.*) ;; *) quiet="$quiet, \"volume\": $vol" ;; esac
-  if [ "$enabled" = false ]; then cur="關閉"; else cur="開啟，超過 $secs 秒才通知"; fi
-  info "  ${C_BOLD}turn-notify 通知${C_RESET}（目前：${cur}）"
-  while :; do
-    reply=$(ask "  輸入門檻秒數（例如 120）、off 關閉，直接按 Enter 保留目前，q 取消：" "")
-    case "$reply" in
-      "") NEW_NOTIFY=""; break ;;
-      off | OFF) NEW_NOTIFY="{\"enabled\": false, \"seconds\": $secs$quiet}"; break ;;
-      q | Q) cancel_install ;;
-      *[!0-9]*) warn "請輸入整數秒數或 off" ;;
-      *) NEW_NOTIFY="{\"enabled\": true, \"seconds\": $((10#$reply))$quiet}"; break ;;
-    esac
+  local cur
+  if [ "$N_ENABLED" = false ]; then cur=off; else cur=$N_SECS; fi
+  config_section "turn-notify 通知" "一輪做超過門檻秒數才通知；有失敗一律通知"
+  config_menu_reset
+  RADIO_TITLES=("通知門檻")
+  radio_add_numbers 0 "$([ "$cur" = off ] || echo "$cur")" \
+    "30:30 秒" "60:60 秒 ${C_DIM}預設${C_RESET}" "120:2 分鐘" "300:5 分鐘" "600:10 分鐘"
+  radio_add 0 off "關閉通知" "$cur"
+  config_pick
+  cur=$(radio_value 0)
+  if [ "$cur" = off ]; then N_ENABLED=false; else N_ENABLED=true; N_SECS=$cur; fi
+}
+
+# 選單裡按空白鍵選音效或音量時，立刻用選好的組合試聽（前一聲還沒播完就先停掉）
+SOUND_PREVIEW_PID=""
+sound_play() {
+  has_cmd afplay || return 0
+  [ -z "$SOUND_PREVIEW_PID" ] || kill "$SOUND_PREVIEW_PID" 2>/dev/null || true
+  afplay -v "$2" "/System/Library/Sounds/$1.aiff" >/dev/null 2>&1 &
+  SOUND_PREVIEW_PID=$!
+}
+preview_name() { [ "$(radio_value 0)" = off ] || sound_play "$(radio_value 0)" "$N_VOL"; }
+preview_volume() { sound_play "$N_NAME" "$(radio_value 0)"; }
+
+# 音效和音量分成兩個選單，24 行高的終端機也放得下
+config_sound() {
+  local x cur
+  if [ "$N_SOUND" = false ]; then cur=off; else cur=$N_NAME; fi
+  config_section "通知提示音" "按空白鍵選擇時會立刻試聽；對話裡也能用 /notify-sound 改"
+  config_menu_reset
+  RADIO_TITLES=("音效")
+  radio_add 0 off "關閉提示音" "$cur"
+  for x in $NOTIFY_SOUNDS; do
+    if [ "$x" = Glass ]; then radio_add 0 "$x" "$x ${C_DIM}預設${C_RESET}" "$cur"; else radio_add 0 "$x" "$x" "$cur"; fi
   done
-  # 跟目前一樣就不寫
-  if [ "$enabled" != false ] && [ "$NEW_NOTIFY" = "{\"enabled\": true, \"seconds\": $secs$quiet}" ]; then NEW_NOTIFY=""; fi
-  if [ "$enabled" = false ] && [ "$NEW_NOTIFY" = "{\"enabled\": false, \"seconds\": $secs$quiet}" ]; then NEW_NOTIFY=""; fi
-  info ""
+  RADIO_ON_PICK=preview_name
+  config_pick
+  x=$(radio_value 0)
+  if [ "$x" = off ]; then
+    N_SOUND=false
+    return 0
+  fi
+  N_SOUND=true
+  N_NAME=$x
+  config_section "提示音音量" "${N_NAME}；按空白鍵選擇時會立刻試聽"
+  config_menu_reset
+  RADIO_TITLES=("音量")
+  radio_add_numbers 0 "$N_VOL" "0.5:0.5 ${C_DIM}小聲${C_RESET}" "1:1 ${C_DIM}原音量（預設）${C_RESET}" \
+    "2:2" "4:4 ${C_DIM}大聲${C_RESET}" "7:7" "10:10 ${C_DIM}最大${C_RESET}"
+  RADIO_ON_PICK=preview_volume
+  config_pick
+  N_VOL=$(radio_value 0)
 }
 
 config_report() {
-  local cur reply
+  local cur
   cur=$(json_value "$CONFIG_DIR/report.json" keepDays)
-  case "$cur" in "" | *[!0-9]* | 0) cur=90 ;; esac
-  info "  ${C_BOLD}am-report 報告保留天數${C_RESET}（目前：${cur} 天；超過的存檔報告自動刪除，記帳資料不受影響）"
-  while :; do
-    reply=$(ask "  輸入天數（例如 30），直接按 Enter 保留目前，q 取消：" "")
-    case "$reply" in
-      "") NEW_REPORT=""; break ;;
-      q | Q) cancel_install ;;
-      *[!0-9]* | 0) warn "請輸入大於 0 的整數天數" ;;
-      *) NEW_REPORT="{\"keepDays\": $((10#$reply))}"; break ;;
-    esac
-  done
+  case "$cur" in "" | *[!0-9]* | 0) cur=90 ;; *) cur=$((10#$cur)) ;; esac
+  config_section "am-report 報告保留天數" "超過的存檔報告自動刪除，記帳資料不受影響"
+  config_menu_reset
+  RADIO_TITLES=("保留天數")
+  radio_add_numbers 0 "$cur" "7:7 天" "30:30 天" "90:90 天 ${C_DIM}預設${C_RESET}" "180:180 天" "365:1 年"
+  config_pick
+  NEW_REPORT="{\"keepDays\": $(radio_value 0)}"
   [ "$NEW_REPORT" != "{\"keepDays\": $cur}" ] || NEW_REPORT=""
-  info ""
+}
+
+# 寫入階段：用新的回報長度、規則範圍重新產生全域規則，只替換各工具規則檔裡的 WORKFLOW 區塊
+apply_rule_options() {
+  local t
+  resolve_choices "$(manifest_field tools)" "$ALL_TOOLS" 0
+  SELECTED_TOOLS=$CHOICES
+  SELECTED_SKILLS=""
+  SELECTED_MODS=""
+  MODE=update
+  stage_files
+  check_rule_files
+  for t in $SELECTED_TOOLS; do
+    log_group "$(tool_label "$t")"
+    write_rule_block "$t"
+  done
+  log_group "安裝紀錄"
+  awk -v rp="$RULE_REPORT" -v rs="$RULE_SCOPE" '
+    !dr && index($0, "report=") == 1 { print "report=" rp; dr = 1; next }
+    !ds && index($0, "rules=") == 1 { print "rules=" rs; ds = 1; next }
+    { print }
+    END { if (!dr) print "report=" rp; if (!ds) print "rules=" rs }' \
+    "$MANIFEST_FILE" >"$TMP_DIR/manifest.new"
+  fs_write "$MANIFEST_FILE" "（回報長度 ${RULE_REPORT}、規則範圍 ${RULE_SCOPE}）" <"$TMP_DIR/manifest.new"
 }
 
 # 已安裝的 mod 用核取方塊開關；結果放在 MOD_TOGGLES（每項 enable:名稱 或 disable:名稱）
@@ -2971,7 +3159,7 @@ config_mods() {
     info "  ${C_DIM}這個終端機畫不出選單，開關 mod 請在 Claude Code 輸入 /plugin${C_RESET}"
     return 0
   fi
-  info "  ${C_BOLD}啟用哪些 mod${C_RESET}（打勾＝啟用；停用後檔案還在，之後可再打開）："
+  config_section "啟用哪些 mod" "打勾＝啟用；停用後檔案還在，之後可再打開"
   MENU_LABELS=()
   MENU_STATE=()
   for m in $mods; do
@@ -2995,46 +3183,54 @@ config_mods() {
 }
 
 run_config() {
-  local mods x changed=0
+  local mods x changed=0 mod_changed=0
   NEW_THEME=""
   NEW_NOTIFY=""
   NEW_REPORT=""
   MOD_TOGGLES=""
+  RULES_CHANGED=0
   CANCEL_WHAT="設定"
-  step 1 2 "選擇設定（直接按 Enter 保留目前的值）"
+  step 1 2 "選擇設定（已選好目前的值，不需要改就直接按 Enter）"
   [ "$INTERACTIVE" = 1 ] ||
-    die "--config 需要在終端機互動執行；也可以手動編輯 $(pretty_path "$CONFIG_DIR") 裡的 theme.json、notify.json、report.json。"
+    die "--config 需要在終端機互動執行；也可以手動編輯 $(pretty_path "$CONFIG_DIR") 裡的 theme.json、notify.json、report.json，回報長度與規則範圍用 --update --report=… --rules=…。"
   [ -f "$MANIFEST_FILE" ] || die "找不到安裝紀錄（$(pretty_path "$MANIFEST_FILE")），請先安裝。"
   resolve_choices "$(rename_mods "$(manifest_field mods)")" "$ALL_MODS" 0
   mods=$CHOICES
-  if [ -z "$mods" ]; then
-    info "  沒有安裝任何 mod，沒有可設定的項目。要加裝 mod，請再跑一次一般安裝並在選單勾選。"
-    return 0
-  fi
-  has_cmd claude || die "找不到 claude 指令，無法設定 mod。"
+  [ -z "$mods" ] || has_cmd claude || die "找不到 claude 指令，無法設定 mod。"
 
-  ! any_mod_in "$mods" "$MODS_WITH_THEME" || config_theme
-  ! has_word "$mods" turn-notify || config_notify
-  ! has_word "$mods" am-report || config_report
-  config_mods "$mods"
+  gap
+  config_rules
+  if [ -n "$mods" ]; then
+    ! any_mod_in "$mods" "$MODS_WITH_THEME" || config_theme
+    if has_word "$mods" turn-notify; then
+      notify_load
+      config_notify
+      config_sound
+      [ "$(notify_json)" = "$NOTIFY_BEFORE" ] || NEW_NOTIFY=$(notify_json)
+    fi
+    ! has_word "$mods" am-report || config_report
+    config_mods "$mods"
+  else
+    info "  ${C_DIM}沒有安裝 mod，只有全域規則可以設定。要加裝 mod，請再跑一次一般安裝並在選單勾選。${C_RESET}"
+  fi
 
   if [ "$DRY_RUN" = 1 ]; then x="將執行的動作"; else x="寫入設定"; fi
   step 2 2 "$x"
-  if [ -n "$NEW_THEME" ]; then
+  if [ "$RULES_CHANGED" = 1 ]; then
+    apply_rule_options
+    changed=1
+  fi
+  if [ -n "$NEW_THEME$NEW_NOTIFY$NEW_REPORT$MOD_TOGGLES" ]; then
+    log_group "mod 設定"
+    mod_changed=1
+    changed=1
+  fi
+  [ -z "$NEW_THEME" ] ||
     printf '{"theme": "%s"}\n' "$NEW_THEME" | fs_write "$CONFIG_DIR/theme.json" "（配色 ${NEW_THEME}）"
-    changed=1
-  fi
-  if [ -n "$NEW_NOTIFY" ]; then
-    printf '%s\n' "$NEW_NOTIFY" | fs_write "$CONFIG_DIR/notify.json"
-    changed=1
-  fi
-  if [ -n "$NEW_REPORT" ]; then
-    printf '%s\n' "$NEW_REPORT" | fs_write "$CONFIG_DIR/report.json"
-    changed=1
-  fi
+  [ -z "$NEW_NOTIFY" ] || printf '%s\n' "$NEW_NOTIFY" | fs_write "$CONFIG_DIR/notify.json"
+  [ -z "$NEW_REPORT" ] || printf '%s\n' "$NEW_REPORT" | fs_write "$CONFIG_DIR/report.json"
   for x in $MOD_TOGGLES; do
     run_claude "${x%%:*} ${x#*:} " plugin "${x%%:*}" "$(mod_id "${x#*:}")" -s user || true
-    changed=1
   done
   gap
   if [ "$changed" = 0 ]; then
@@ -3042,7 +3238,9 @@ run_config() {
   elif [ "$DRY_RUN" = 1 ]; then
     info "${C_YELLOW}預演結束，沒有寫入任何檔案。${C_RESET}"
   else
-    info "${C_GREEN}${C_BOLD}完成 ✔${C_RESET} 重開 Claude Code 對話，或在對話裡輸入 /reload-plugins 生效。"
+    info "${C_GREEN}${C_BOLD}完成 ✔${C_RESET}"
+    [ "$RULES_CHANGED" = 0 ] || info "  全域規則：開新對話生效（Claude Code、Antigravity、Codex 都一樣）"
+    [ "$mod_changed" = 0 ] || info "  mod 設定：重開 Claude Code 對話，或在對話裡輸入 /reload-plugins 生效"
   fi
 }
 

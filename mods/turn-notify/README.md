@@ -25,7 +25,7 @@
   | `/notify-sound volume 2` | 調音量並立刻試聽：大於 0、最大 10，1 是原音量 |
 
   換音效或調音量時，如果提示音是關的，會一併打開。
-- 跑 `--config` 選單可以調整通知門檻秒數，或關閉通知。
+- 跑 `--config` 選單可以調整通知門檻秒數、關閉通知，也可以換提示音和音量（選的時候會試聽）。
 - 也可以手動在 `~/.config/agentmanners/notify.json` 寫 `{"seconds": 120}`、`{"enabled": false}`、`{"sound": false}`、`{"soundName": "Hero"}` 或 `{"volume": 2}`，改完重開對話或輸入 `/reload-plugins`。
 
 ## 注意事項
