@@ -2812,11 +2812,13 @@ doctor_configs() {
     if json_shape_ok "$f" &&
       ! grep -Eq '"seconds"[[:space:]]*:[[:space:]]*[^0-9[:space:]]' "$f" &&
       ! grep -Eq '"enabled"[[:space:]]*:[[:space:]]*[^tf[:space:]]' "$f" &&
-      ! grep -Eq '"sound"[[:space:]]*:[[:space:]]*[^tf[:space:]]' "$f"; then
+      ! grep -Eq '"sound"[[:space:]]*:[[:space:]]*[^tf[:space:]]' "$f" &&
+      ! grep -Eq '"soundName"[[:space:]]*:[[:space:]]*[^"[:space:]]' "$f" &&
+      ! grep -Eq '"volume"[[:space:]]*:[[:space:]]*[^0-9.[:space:]]' "$f"; then
       doc_ok "notify.json 格式正確"
     else
       doc_fail "notify.json 格式不對：$(pretty_path "$f")"
-      doc_hint '應該寫成 {"seconds": 60}、{"enabled": false} 或 {"sound": false}；寫錯時通知會改用預設值'
+      doc_hint '應該寫成 {"seconds": 60}、{"enabled": false}、{"sound": false}、{"soundName": "Hero"} 或 {"volume": 2}；寫錯時通知會改用預設值'
     fi
   fi
 }
@@ -2910,12 +2912,16 @@ config_theme() {
 }
 
 config_notify() {
-  local enabled secs cur reply quiet=""
+  local enabled secs cur reply quiet="" name vol
   enabled=$(json_value "$CONFIG_DIR/notify.json" enabled)
   secs=$(json_value "$CONFIG_DIR/notify.json" seconds)
   case "$secs" in "" | *[!0-9]*) secs=60 ;; esac
-  # 提示音開關由 /notify-sound 管，這裡改門檻時照原樣保留
+  # 提示音（開關、音效、音量）由 /notify-sound 管，這裡改門檻時照原樣保留
   [ "$(json_value "$CONFIG_DIR/notify.json" sound)" = false ] && quiet=', "sound": false'
+  name=$(json_value "$CONFIG_DIR/notify.json" soundName)
+  case "$name" in "" | *[!A-Za-z]*) ;; *) quiet="$quiet, \"soundName\": \"$name\"" ;; esac
+  vol=$(json_value "$CONFIG_DIR/notify.json" volume)
+  case "$vol" in "" | *[!0-9.]* | *.*.*) ;; *) quiet="$quiet, \"volume\": $vol" ;; esac
   if [ "$enabled" = false ]; then cur="關閉"; else cur="開啟，超過 $secs 秒才通知"; fi
   info "  ${C_BOLD}turn-notify 通知${C_RESET}（目前：${cur}）"
   while :; do

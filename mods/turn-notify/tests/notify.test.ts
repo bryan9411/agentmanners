@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
-import { message, parseConfig, questionMessage, secretMessage, SOUND_FILE, soundArg, taskOf } from '../hooks/register'
+import { message, parseConfig, questionMessage, secretMessage, soundArgv, soundCommand, soundFile, taskOf } from '../hooks/register'
 
 type TestOn = Parameters<Extract<Parameters<typeof test>[1], (...args: never[]) => unknown>>[1]
 type Sent = { text: string; title?: string }
@@ -82,15 +82,40 @@ test('a question after 60s notifies once; one asked right away does not', async 
 })
 
 test('settings, durations and texts', () => {
-  expect(parseConfig(null)).toEqual({ enabled: true, seconds: 60, sound: true })
-  expect(parseConfig({ seconds: 90 })).toEqual({ enabled: true, seconds: 90, sound: true })
-  expect(parseConfig({ enabled: false })).toEqual({ enabled: false, seconds: 60, sound: true })
-  expect(parseConfig({ sound: false })).toEqual({ enabled: true, seconds: 60, sound: false })
-  expect(soundArg('', true)).toBe(false)
-  expect(soundArg('', false)).toBe(true)
-  expect(soundArg(' ON ', false)).toBe(true)
-  expect(soundArg('off', true)).toBe(false)
-  expect(soundArg('loud', true)).toBe(null)
+  const dflt = { sound: true, soundName: 'Glass', volume: 1 }
+  expect(parseConfig(null)).toEqual({ enabled: true, seconds: 60, ...dflt })
+  expect(parseConfig({ seconds: 90 })).toEqual({ enabled: true, seconds: 90, ...dflt })
+  expect(parseConfig({ enabled: false })).toEqual({ enabled: false, seconds: 60, ...dflt })
+  expect(parseConfig({ sound: false })).toEqual({ enabled: true, seconds: 60, ...dflt, sound: false })
+  expect(parseConfig({ soundName: 'hero', volume: 2.5 })).toEqual({ enabled: true, seconds: 60, ...dflt, soundName: 'Hero', volume: 2.5 })
+  expect(parseConfig({ soundName: 'Nope', volume: 99 })).toEqual({ enabled: true, seconds: 60, ...dflt })
+  expect(parseConfig({ volume: 0 }).volume).toBe(1)
+
+  // /notify-sound 的各種參數
+  expect(soundCommand('', dflt)).toEqual({ next: { ...dflt, sound: false }, text: '🔕 通知提示音已關閉', preview: false })
+  expect(soundCommand('', { ...dflt, sound: false }).next?.sound).toBe(true)
+  expect(soundCommand(' ON ', { ...dflt, sound: false }).text).toBe('🔔 通知提示音已開啟（Glass，音量 1）')
+  expect(soundCommand('off', dflt).next?.sound).toBe(false)
+  expect(soundCommand('submarine', { ...dflt, sound: false })).toEqual({
+    next: { sound: true, soundName: 'Submarine', volume: 1 }, text: '🔔 提示音換成 Submarine（音量 1），正在試聽', preview: true,
+  })
+  expect(soundCommand('volume 4', dflt)).toEqual({ next: { ...dflt, volume: 4 }, text: '🔊 音量改成 4（Glass），正在試聽', preview: true })
+  expect(soundCommand('volume 0.5', dflt).next?.volume).toBe(0.5)
+  for (const bad of ['volume', 'volume 0', 'volume 11', 'volume loud', 'volume 2 3']) {
+    expect(soundCommand(bad, dflt).next).toBe(null)
+    expect(soundCommand(bad, dflt).text).toContain('目前音量 1')
+  }
+  const list = soundCommand('list', dflt)
+  expect(list.next).toBe(null)
+  expect(list.text).toContain('Glass（目前）')
+  expect(list.text).toContain('Submarine')
+  expect(soundCommand('loud', dflt).next).toBe(null)
+  expect(soundCommand('loud', dflt).text).toContain('找不到「loud」')
+  expect(soundCommand('on off', dflt).next).toBe(null)
+
+  // 音量 1 不加 -v；其他音量加上 -v
+  expect(soundArgv(dflt)).toEqual(['afplay', '/System/Library/Sounds/Glass.aiff'])
+  expect(soundArgv({ ...dflt, soundName: 'Hero', volume: 3 })).toEqual(['afplay', '-v', '3', '/System/Library/Sounds/Hero.aiff'])
   expect(taskOf('\n<pasted_content id="1">\n  log 內容\n</pasted_content>')).toBe('log 內容')
   expect(questionMessage('ExitPlanMode', {}, '重構登入')).toEqual({ title: '📋 計畫待確認', text: '重構登入' })
   expect(questionMessage('Read', {}, '')).toBe(null)
@@ -241,7 +266,7 @@ test('a notification plays the sound by default', async ($, on) => {
   await $.turn.start({ text: 'x', turnId: 't1' } as never)
   await $.turn.complete(complete(90_000))
   expect(eng.sent.length).toBe(1)
-  expect(rig.played).toEqual([['afplay', SOUND_FILE]])
+  expect(rig.played).toEqual([['afplay', soundFile('Glass')]])
 })
 
 test('sound: false in notify.json sends the notification without the sound', async ($, on) => {
@@ -259,16 +284,17 @@ test('/notify-sound off silences the next notification and keeps the other setti
   const rig = soundRig(on, '{"enabled": true, "seconds": 30}')
   await $.session.start({ cwd: '/p', surface: 'terminal', isInteractive: true })
   expect(await run($, 'off')).toBe('🔕 通知提示音已關閉')
-  expect(rig.writes).toEqual([{ path: '/home/u/.config/agentmanners/notify.json', text: '{"enabled":true,"seconds":30,"sound":false}\n' }])
+  expect(rig.writes).toEqual([{ path: '/home/u/.config/agentmanners/notify.json', text: '{"enabled":true,"seconds":30,"sound":false,"soundName":"Glass","volume":1}\n' }])
   await $.turn.start({ text: 'x', turnId: 't1' } as never)
   await $.turn.complete(complete(40_000))
   expect(eng.sent.length).toBe(1)
   expect(rig.played).toEqual([])
-  expect(await run($, '')).toBe('🔔 通知提示音已開啟')
+  expect(await run($, '')).toBe('🔔 通知提示音已開啟（Glass，音量 1）')
   await $.turn.start({ text: 'y', turnId: 't2' } as never)
   await $.turn.complete(complete(40_000))
-  expect(rig.played).toEqual([['afplay', SOUND_FILE]])
+  expect(rig.played).toEqual([['afplay', soundFile('Glass')]])
   expect(await run($, 'loud')).toContain('用法')
+  expect(rig.writes.length).toBe(2)
 })
 
 test('/notify-sound works without a notify.json and creates it', async ($, on) => {
@@ -276,5 +302,33 @@ test('/notify-sound works without a notify.json and creates it', async ($, on) =
   const rig = soundRig(on, null)
   await $.session.start({ cwd: '/p', surface: 'terminal', isInteractive: true })
   expect(await run($, 'off')).toBe('🔕 通知提示音已關閉')
-  expect(rig.writes[0]?.text).toBe('{"sound":false}\n')
+  expect(rig.writes[0]?.text).toBe('{"sound":false,"soundName":"Glass","volume":1}\n')
+})
+
+test('/notify-sound Hero and volume 4 play a preview right away, save it, and later notifications use it', async ($, on) => {
+  const eng = engine(on)
+  const rig = soundRig(on, '{"seconds": 30}')
+  await $.session.start({ cwd: '/p', surface: 'terminal', isInteractive: true })
+  expect(await run($, 'Hero')).toBe('🔔 提示音換成 Hero（音量 1），正在試聽')
+  expect(rig.played).toEqual([['afplay', soundFile('Hero')]])
+  expect(await run($, 'volume 4')).toBe('🔊 音量改成 4（Hero），正在試聽')
+  expect(rig.played.at(-1)).toEqual(['afplay', '-v', '4', soundFile('Hero')])
+  expect(rig.writes.at(-1)?.text).toBe('{"seconds":30,"sound":true,"soundName":"Hero","volume":4}\n')
+  expect(await run($, 'list')).toContain('Hero（目前）')
+  expect(await run($, 'volume 50')).toContain('目前音量 4')
+  expect(rig.writes.length).toBe(2)
+  await $.turn.start({ text: 'x', turnId: 't1' } as never)
+  await $.turn.complete(complete(40_000))
+  expect(eng.sent.length).toBe(1)
+  expect(rig.played.at(-1)).toEqual(['afplay', '-v', '4', soundFile('Hero')])
+  expect(rig.played.length).toBe(3)
+})
+
+test('soundName and volume in notify.json are used from the start of a session', async ($, on) => {
+  engine(on)
+  const rig = soundRig(on, '{"soundName": "Funk", "volume": 2}')
+  await $.session.start({ cwd: '/p', surface: 'terminal', isInteractive: true })
+  await $.turn.start({ text: 'x', turnId: 't1' } as never)
+  await $.turn.complete(complete(90_000))
+  expect(rig.played).toEqual([['afplay', '-v', '2', soundFile('Funk')]])
 })
