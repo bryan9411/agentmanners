@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
-import { message, parseConfig, questionMessage, secretMessage, taskOf } from '../hooks/register'
+import { commandName, message, parseConfig, questionMessage, secretMessage, taskOf } from '../hooks/register'
 
 type TestOn = Parameters<Extract<Parameters<typeof test>[1], (...args: never[]) => unknown>>[1]
 type Sent = { text: string; title?: string }
@@ -35,7 +35,7 @@ test('a turn of 60s or more notifies with what it did; a shorter one does not', 
   await $.tool.call({ tool: 'Write', file_path: '/p/a.ts', content: 'a' } as never)
   await $.tool.call({ tool: 'Bash', command: 'npm test' } as never)
   await $.turn.complete(complete(134_000))
-  expect(eng.sent).toEqual([{ title: '✓ 完成', text: '幫我跑 release.sh 發 v1.9.0' }])
+  expect(eng.sent).toEqual([{ title: '✅ 完成 · 1 檔 +2 −1', text: '幫我跑 release.sh 發 v1…' }])
 
   await $.turn.start({ text: 'y', turnId: 't2' } as never)
   await $.turn.complete(complete(20_000))
@@ -50,7 +50,7 @@ test('a short turn whose command still fails notifies; one fixed later in the tu
   await $.turn.start({ text: '修正登入錯誤', turnId: 't1' } as never)
   await $.tool.call({ tool: 'Bash', command: 'npm test' } as never)
   await $.turn.complete(complete(8_000))
-  expect(eng.sent).toEqual([{ title: '✗ 沒完成', text: '修正登入錯誤（測試 2 個失敗）' }])
+  expect(eng.sent).toEqual([{ title: '❌ 沒完成 · 測試 2 個失敗', text: '修正登入錯誤' }])
 
   await $.turn.start({ text: 'y', turnId: 't2' } as never)
   await $.tool.call({ tool: 'Bash', command: 'npm test' } as never)
@@ -89,7 +89,9 @@ test('settings, durations and texts', () => {
   expect(questionMessage('ExitPlanMode', {}, '重構登入')).toEqual({ title: '📋 計畫待確認', text: '重構登入' })
   expect(questionMessage('Read', {}, '')).toBe(null)
   expect(message({ task: '', files: 0, added: 0, removed: 0, bash: 0, tests: '', failures: [], answer: '查好了，原因是快取', isError: false }))
-    .toEqual({ title: '✓ 完成', text: '查好了，原因是快取' })
+    .toEqual({ title: '✅ 完成', text: '查好了，原因是快取' })
+  expect(message({ task: '', files: 0, added: 0, removed: 0, bash: 0, tests: '', failures: [], answer: '', isError: true }))
+    .toEqual({ title: '⚠️ 出錯停下', text: '回到終端機查看' })
 })
 
 function session(on: TestOn, surface: string, notifyJson: string | null) {
@@ -150,7 +152,7 @@ test('a command Blast Radius holds is notified right away, once', async ($, on) 
   await clock.settle()
   clock.advance(5_000)
   await clock.settle()
-  expect(sent).toEqual([{ title: '⚠ 需要你按確認', text: '有個刪除檔案的指令' }])
+  expect(sent).toEqual([{ title: '⚠️ 需要你按確認', text: '有個刪除檔案的指令' }])
   await $.turn.complete(complete(10_000))
 })
 
@@ -195,4 +197,19 @@ test('secret-guard asking for a decision is notified right away, once per ask', 
 
 test('secret-guard message falls back when the reason is empty', () => {
   expect(secretMessage({ why: '' })).toEqual({ title: '🔐 secret-guard 在等你確認', text: '掃到疑似金鑰' })
+})
+
+test('a failed command is named by its program, not pasted whole', () => {
+  expect(commandName('git status --short; git log -5')).toBe('git')
+  expect(commandName('cd /p && NODE_ENV=test /usr/local/bin/npm test')).toBe('npm')
+  expect(commandName('cd /p')).toBe('')
+  const failure = (command: string) => ({ command, code: 1, reason: '' })
+  const base = { task: '幫我發新版', files: 0, added: 0, removed: 0, bash: 1, tests: '', answer: '', isError: false }
+  expect(message({ ...base, failures: [failure('git status --short; git log -5')] }))
+    .toEqual({ title: '❌ 沒完成 · git 指令失敗', text: '幫我發新版' })
+  expect(message({ ...base, failures: [failure('cd /p')] })).toEqual({ title: '❌ 沒完成 · 指令失敗', text: '幫我發新版' })
+})
+
+test('the task is cut to 20 characters so the reason is not pushed out of the banner', () => {
+  expect(taskOf('幫我發新版，另外我剛嘗試發一次 ci 跑太久了，如果秒數太10秒一下是不是建議改')).toBe('幫我發新版，另外我剛嘗試發一次 ci …')
 })

@@ -24,6 +24,8 @@ export const DEFAULT_SECONDS = 60
 
 const EDIT_TOOLS = new Set(['Edit', 'MultiEdit', 'Write', 'NotebookEdit'])
 const MAX_LINE = 80
+// 任務名稱上限：iTerm2 會在通知前面加「Session <分頁名稱> #N:」，橫幅大約只剩兩行
+const TASK_MAX = 20
 
 type Failure = { command: string; code: number | null; reason: string }
 
@@ -121,21 +123,36 @@ export function taskOf(prompt: string): string {
     .split('\n')
     .map(l => l.trim())
     .find(l => l !== '') ?? ''
-  return fit(line, 40)
+  return fit(line, TASK_MAX)
 }
 
 const firstLine = (text: string) => fit(text.split('\n').map(l => l.trim()).find(l => l !== '') ?? '', MAX_LINE)
 
-// 通知只講重點：標題是結果，內文是哪個任務（iTerm 顯示成「標題: 內文」一行）
+// 失敗指令的簡稱：跳過開頭的 cd、環境變數設定，取第一個程式名稱（去掉路徑），例如「cd x && git log -5」→「git」
+export function commandName(command: string): string {
+  for (const seg of command.split(/&&|\|\||;|\|/)) {
+    const words = seg.trim().split(/\s+/).filter(w => w !== '' && !/^[A-Za-z_][A-Za-z0-9_]*=/.test(w))
+    const first = words[0]
+    if (!first || first === 'cd') continue
+    return first.split('/').pop() || first
+  }
+  return ''
+}
+
+// 通知只講重點：標題是結果與原因（彩色 emoji），內文是哪個任務（iTerm 顯示成「標題: 內文」一行）
 export function message(s: Summary): { title: string; text: string } {
-  const task = s.task || firstLine(s.answer) || '回到終端機查看'
-  if (s.isError) return { title: '⚠ 出錯停下', text: task }
+  const task = s.task || fit(firstLine(s.answer), TASK_MAX) || '回到終端機查看'
+  if (s.isError) return { title: '⚠️ 出錯停下', text: task }
   if (s.failures.length > 0) {
     const f = s.failures[0] as Failure
-    const what = s.tests && /失敗/.test(s.tests) ? `測試 ${s.tests.replace(/（.*）/, '')}` : `${fit(f.command, 30)} 失敗`
-    return { title: '✗ 沒完成', text: `${task}（${what}）` }
+    const name = commandName(f.command)
+    const why = s.tests && /失敗/.test(s.tests)
+      ? `測試 ${s.tests.replace(/（.*）/, '')}`
+      : name ? `${fit(name, 20)} 指令失敗` : '指令失敗'
+    return { title: `❌ 沒完成 · ${why}`, text: task }
   }
-  return { title: '✓ 完成', text: task }
+  const stats = s.files > 0 ? ` · ${s.files} 檔 +${s.added} −${s.removed}` : ''
+  return { title: `✅ 完成${stats}`, text: task }
 }
 
 // Blast Radius 的風險種類翻成白話
@@ -146,7 +163,7 @@ export function heldMessage(
   held: { command: string; summary: string; risk?: string; secondsLeft?: number | null },
 ): { title: string; text: string } {
   const kind = (held.risk ? RISKS[held.risk] : undefined) ?? held.summary
-  return { title: '⚠ 需要你按確認', text: `有個${kind}的指令` }
+  return { title: '⚠️ 需要你按確認', text: `有個${kind}的指令` }
 }
 
 // secret-guard 在等你確認：標題與內文（原因只取第一句，避免太長）
