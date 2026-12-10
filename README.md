@@ -156,7 +156,7 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 | [`diff-view`](mods/diff-view/README.md) | 改檔的 diff 和指令群組預設收合成一行中文摘要，點一下單獨展開，成功失敗一眼看出 |
 | [`code-frame`](mods/code-frame/README.md) | 回答裡的程式碼區塊加框，標出語言和行數 |
 | [`reply-style`](mods/reply-style/README.md) | 回答排版美化：標題、清單、行內程式碼上色，「注意／警告」變成彩色框 |
-| [`turn-notify`](mods/turn-notify/README.md) | 長任務做完、有失敗、或停下來問你時，發一則系統通知 |
+| [`turn-notify`](mods/turn-notify/README.md) | 長任務做完、有失敗、或停下來問你時，發一則系統通知並播放提示音（`/notify-sound` 開關音效） |
 
 **守門類**：改變 AI 的行為，終端機和桌面版的 Code 分頁都生效。
 
@@ -275,7 +275,7 @@ Claude Code 會自動讀 `CLAUDE.local.md`，Antigravity 會自動讀 `.agents/r
 | 檔案 | 內容範例 | 說明 |
 |---|---|---|
 | `theme.json` | `{"theme": "latte"}` | `"mocha"` 深色、`"latte"` 淺色、`"auto"` 自動 |
-| `notify.json` | `{"seconds": 120}` 或 `{"enabled": false}` | 通知門檻秒數，或關閉通知 |
+| `notify.json` | `{"seconds": 120}`、`{"enabled": false}` 或 `{"sound": false}` | 通知門檻秒數、關閉通知，或關閉提示音 |
 
 改完要重開對話，或在對話裡輸入 `/reload-plugins`。
 

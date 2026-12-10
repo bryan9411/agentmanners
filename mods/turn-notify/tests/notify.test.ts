@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
-import { message, parseConfig, questionMessage, secretMessage, taskOf } from '../hooks/register'
+import { message, parseConfig, questionMessage, secretMessage, SOUND_FILE, soundArg, taskOf } from '../hooks/register'
 
 type TestOn = Parameters<Extract<Parameters<typeof test>[1], (...args: never[]) => unknown>>[1]
 type Sent = { text: string; title?: string }
@@ -82,9 +82,15 @@ test('a question after 60s notifies once; one asked right away does not', async 
 })
 
 test('settings, durations and texts', () => {
-  expect(parseConfig(null)).toEqual({ enabled: true, seconds: 60 })
-  expect(parseConfig({ seconds: 90 })).toEqual({ enabled: true, seconds: 90 })
-  expect(parseConfig({ enabled: false })).toEqual({ enabled: false, seconds: 60 })
+  expect(parseConfig(null)).toEqual({ enabled: true, seconds: 60, sound: true })
+  expect(parseConfig({ seconds: 90 })).toEqual({ enabled: true, seconds: 90, sound: true })
+  expect(parseConfig({ enabled: false })).toEqual({ enabled: false, seconds: 60, sound: true })
+  expect(parseConfig({ sound: false })).toEqual({ enabled: true, seconds: 60, sound: false })
+  expect(soundArg('', true)).toBe(false)
+  expect(soundArg('', false)).toBe(true)
+  expect(soundArg(' ON ', false)).toBe(true)
+  expect(soundArg('off', true)).toBe(false)
+  expect(soundArg('loud', true)).toBe(null)
   expect(taskOf('\n<pasted_content id="1">\n  log 內容\n</pasted_content>')).toBe('log 內容')
   expect(questionMessage('ExitPlanMode', {}, '重構登入')).toEqual({ title: '📋 計畫待確認', text: '重構登入' })
   expect(questionMessage('Read', {}, '')).toBe(null)
@@ -195,4 +201,80 @@ test('secret-guard asking for a decision is notified right away, once per ask', 
 
 test('secret-guard message falls back when the reason is empty', () => {
   expect(secretMessage({ why: '' })).toEqual({ title: '🔐 secret-guard 在等你確認', text: '掃到疑似金鑰' })
+})
+
+// 音效：通知時在背景跑 afplay；/notify-sound 切換後立刻生效，並只改設定檔的 sound 欄位
+function soundRig(on: TestOn, notifyJson: string | null) {
+  const played: string[][] = []
+  const writes: { path: string; text: string }[] = []
+  let file = notifyJson
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.surfaces', () => ({ value: ['terminal'] }) as never)
+  on('env.get', (_, e) => ({ value: (e as { name?: string }).name === 'HOME' ? '/home/u' : undefined }) as never)
+  on('fs.read', (_, e) => {
+    if (file !== null && (e as { path?: unknown }).path === '/home/u/.config/agentmanners/notify.json') return { value: file } as never
+    throw new Error('no such file')
+  })
+  on('fs.write', (_, e) => {
+    const w = e as { path: string; text: string }
+    writes.push({ path: w.path, text: w.text })
+    file = w.text
+    return { value: { version: 1 } } as never
+  })
+  on('command.register', () => ({ value: {} }) as never)
+  on('process.run', (_, e) => {
+    played.push((e as { argv: string[] }).argv)
+    return { value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never
+  })
+  return { played, writes }
+}
+
+type TestEngine = Parameters<Extract<Parameters<typeof test>[1], (...args: never[]) => unknown>>[0]
+
+const run = async ($: TestEngine, args: string) =>
+  ((await $.command.run({ command: 'notify-sound', args } as never)) as { text?: string }).text
+
+test('a notification plays the sound by default', async ($, on) => {
+  const eng = engine(on)
+  const rig = soundRig(on, '{"seconds": 60}')
+  await $.session.start({ cwd: '/p', surface: 'terminal', isInteractive: true })
+  await $.turn.start({ text: 'x', turnId: 't1' } as never)
+  await $.turn.complete(complete(90_000))
+  expect(eng.sent.length).toBe(1)
+  expect(rig.played).toEqual([['afplay', SOUND_FILE]])
+})
+
+test('sound: false in notify.json sends the notification without the sound', async ($, on) => {
+  const eng = engine(on)
+  const rig = soundRig(on, '{"sound": false}')
+  await $.session.start({ cwd: '/p', surface: 'terminal', isInteractive: true })
+  await $.turn.start({ text: 'x', turnId: 't1' } as never)
+  await $.turn.complete(complete(90_000))
+  expect(eng.sent.length).toBe(1)
+  expect(rig.played).toEqual([])
+})
+
+test('/notify-sound off silences the next notification and keeps the other settings', async ($, on) => {
+  const eng = engine(on)
+  const rig = soundRig(on, '{"enabled": true, "seconds": 30}')
+  await $.session.start({ cwd: '/p', surface: 'terminal', isInteractive: true })
+  expect(await run($, 'off')).toBe('🔕 通知提示音已關閉')
+  expect(rig.writes).toEqual([{ path: '/home/u/.config/agentmanners/notify.json', text: '{"enabled":true,"seconds":30,"sound":false}\n' }])
+  await $.turn.start({ text: 'x', turnId: 't1' } as never)
+  await $.turn.complete(complete(40_000))
+  expect(eng.sent.length).toBe(1)
+  expect(rig.played).toEqual([])
+  expect(await run($, '')).toBe('🔔 通知提示音已開啟')
+  await $.turn.start({ text: 'y', turnId: 't2' } as never)
+  await $.turn.complete(complete(40_000))
+  expect(rig.played).toEqual([['afplay', SOUND_FILE]])
+  expect(await run($, 'loud')).toContain('用法')
+})
+
+test('/notify-sound works without a notify.json and creates it', async ($, on) => {
+  engine(on)
+  const rig = soundRig(on, null)
+  await $.session.start({ cwd: '/p', surface: 'terminal', isInteractive: true })
+  expect(await run($, 'off')).toBe('🔕 通知提示音已關閉')
+  expect(rig.writes[0]?.text).toBe('{"sound":false}\n')
 })

@@ -461,7 +461,7 @@ mod_desc() {
     diff-view) echo "diff 與指令群組預設收合，點按鈕單獨展開" ;;
     code-frame) echo "回答裡的程式碼區塊加框，標出語言與行數" ;;
     reply-style) echo "回答的標題、清單、行內程式碼上色，注意／警告變成框" ;;
-    turn-notify) echo "超過 60 秒的任務做完、有失敗、等你回答時發系統通知" ;;
+    turn-notify) echo "超過 60 秒的任務做完、有失敗、等你回答時發系統通知並播放提示音" ;;
     codegraph-guard) echo "有 .codegraph/ 時，先提醒用 codegraph 再搜尋（桌面版也生效）" ;;
     secret-guard) echo "擋讀 .env 與環境變數、遮掉輸出裡的金鑰、commit 前檢查（桌面版也生效）" ;;
     blast-radius) echo "危險的 Bash 指令先攔下，預覽會動到哪些檔案再放行（桌面版也生效）" ;;
@@ -2811,11 +2811,12 @@ doctor_configs() {
   if [ -f "$f" ]; then
     if json_shape_ok "$f" &&
       ! grep -Eq '"seconds"[[:space:]]*:[[:space:]]*[^0-9[:space:]]' "$f" &&
-      ! grep -Eq '"enabled"[[:space:]]*:[[:space:]]*[^tf[:space:]]' "$f"; then
+      ! grep -Eq '"enabled"[[:space:]]*:[[:space:]]*[^tf[:space:]]' "$f" &&
+      ! grep -Eq '"sound"[[:space:]]*:[[:space:]]*[^tf[:space:]]' "$f"; then
       doc_ok "notify.json 格式正確"
     else
       doc_fail "notify.json 格式不對：$(pretty_path "$f")"
-      doc_hint '應該寫成 {"seconds": 60} 或 {"enabled": false}；寫錯時通知會改用預設值'
+      doc_hint '應該寫成 {"seconds": 60}、{"enabled": false} 或 {"sound": false}；寫錯時通知會改用預設值'
     fi
   fi
 }
@@ -2909,25 +2910,27 @@ config_theme() {
 }
 
 config_notify() {
-  local enabled secs cur reply
+  local enabled secs cur reply quiet=""
   enabled=$(json_value "$CONFIG_DIR/notify.json" enabled)
   secs=$(json_value "$CONFIG_DIR/notify.json" seconds)
   case "$secs" in "" | *[!0-9]*) secs=60 ;; esac
+  # 提示音開關由 /notify-sound 管，這裡改門檻時照原樣保留
+  [ "$(json_value "$CONFIG_DIR/notify.json" sound)" = false ] && quiet=', "sound": false'
   if [ "$enabled" = false ]; then cur="關閉"; else cur="開啟，超過 $secs 秒才通知"; fi
   info "  ${C_BOLD}turn-notify 通知${C_RESET}（目前：${cur}）"
   while :; do
     reply=$(ask "  輸入門檻秒數（例如 120）、off 關閉，直接按 Enter 保留目前，q 取消：" "")
     case "$reply" in
       "") NEW_NOTIFY=""; break ;;
-      off | OFF) NEW_NOTIFY="{\"enabled\": false, \"seconds\": $secs}"; break ;;
+      off | OFF) NEW_NOTIFY="{\"enabled\": false, \"seconds\": $secs$quiet}"; break ;;
       q | Q) cancel_install ;;
       *[!0-9]*) warn "請輸入整數秒數或 off" ;;
-      *) NEW_NOTIFY="{\"enabled\": true, \"seconds\": $((10#$reply))}"; break ;;
+      *) NEW_NOTIFY="{\"enabled\": true, \"seconds\": $((10#$reply))$quiet}"; break ;;
     esac
   done
   # 跟目前一樣就不寫
-  if [ "$enabled" != false ] && [ "$NEW_NOTIFY" = "{\"enabled\": true, \"seconds\": $secs}" ]; then NEW_NOTIFY=""; fi
-  if [ "$enabled" = false ] && [ "$NEW_NOTIFY" = "{\"enabled\": false, \"seconds\": $secs}" ]; then NEW_NOTIFY=""; fi
+  if [ "$enabled" != false ] && [ "$NEW_NOTIFY" = "{\"enabled\": true, \"seconds\": $secs$quiet}" ]; then NEW_NOTIFY=""; fi
+  if [ "$enabled" = false ] && [ "$NEW_NOTIFY" = "{\"enabled\": false, \"seconds\": $secs$quiet}" ]; then NEW_NOTIFY=""; fi
   info ""
 }
 
