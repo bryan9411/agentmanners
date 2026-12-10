@@ -6,6 +6,9 @@ set -euo pipefail
 
 VERSION="v2.5.7"   # 預設下載的 tag；--ref 可改成其他 tag 或分支
 REPO_RAW_BASE="https://raw.githubusercontent.com/bryan9411/agentmanners"
+# 這份 setup.sh 的完整路徑；用 curl … | bash 執行時是空的（給 setup_cmd 印出再跑一次的指令）
+SETUP_FILE=${BASH_SOURCE[0]:-}
+[ -z "$SETUP_FILE" ] || [ ! -f "$SETUP_FILE" ] || case "$SETUP_FILE" in /*) ;; *) SETUP_FILE="$PWD/$SETUP_FILE" ;; esac
 REPO_TARBALL_BASE="https://codeload.github.com/bryan9411/agentmanners/tar.gz"
 CONFIG_DIR="$HOME/.config/agentmanners"
 MANIFEST_FILE="$CONFIG_DIR/manifest"
@@ -1958,6 +1961,28 @@ $s
   if [ "$DRY_RUN" != 1 ] && [ -n "$SELECTED_MODS" ]; then
     info "        重開 Claude Code 後 mod 就會生效"
   fi
+  if [ "$DRY_RUN" != 1 ]; then
+    info ""
+    print_config_hint
+  fi
+}
+
+# setup_cmd <參數>：印出再跑一次 setup.sh 的指令。從檔案執行就用那個檔案，用 curl 管線執行就印 curl 那一行
+setup_cmd() {
+  local f
+  if [ -n "$SETUP_FILE" ] && [ -f "$SETUP_FILE" ]; then
+    f=$(pretty_path "$SETUP_FILE")
+    case "$f" in *" "*) f="\"$SETUP_FILE\"" ;; esac
+    printf 'bash %s %s' "$f" "$1"
+  else
+    printf 'curl -fsSL %s/main/setup.sh | bash -s -- %s' "$REPO_RAW_BASE" "$1"
+  fi
+}
+
+# 結尾提示：之後想改設定要跑哪個指令
+print_config_hint() {
+  info "${C_DIM}之後想改設定（回報長度、規則範圍、mod 配色、通知門檻等），跑：${C_RESET}"
+  info "  $(setup_cmd --config)"
 }
 
 install_files() {
@@ -2832,7 +2857,7 @@ run_doctor() {
       doc_ok "已安裝版本 ${ver}"
     else
       doc_warn "已安裝版本 ${ver:-（未知）}，最新是 ${VERSION}"
-      doc_hint "更新：bash setup.sh --update"
+      doc_hint "更新：$(setup_cmd --update)"
     fi
     resolve_choices "$(manifest_field tools)" "$ALL_TOOLS" 0
     tools=$CHOICES
@@ -2846,6 +2871,10 @@ run_doctor() {
   fi
   doctor_configs
 
+  if [ -f "$MANIFEST_FILE" ]; then
+    gap
+    print_config_hint
+  fi
   gap
   if [ "$DOC_FAIL" -gt 0 ]; then
     local more=""
