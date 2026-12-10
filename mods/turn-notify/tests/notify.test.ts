@@ -289,3 +289,13 @@ for (const [name, env, opts] of NOT_RICH) {
     expect(eng.sent).toEqual([{ title: '✅ 完成', text: 'x' }])
   })
 }
+
+// 用 ; 串起來的指令，exit code 來自最後一段：要用那段的程式命名；引號裡的 ; 不是分隔符號
+test('a ; list is named by its last part, and a ; inside quotes does not split', () => {
+  const cmd = `sed -i '' 's|a|b|; s|c|d|' plugin.json && claude plugin validate x; ls mods/tsconfig.json 2>/dev/null && (cd mods && npx tsc | grep y | head -5)`
+  expect(commandName(cmd)).toBe('ls')
+  expect(commandName(`sed -i '' 's/a/b/; s/c/d/' f`)).toBe('sed')
+  expect(commandName('npm test; echo "done; really"')).toBe('echo')
+  expect(commandName(["python3 - <<'EOF'", 'print(1); print(2)', 'EOF'].join('\n'))).toBe('python3')
+  expect(commandName(["cat > a.md <<'EOF'", 'x', 'EOF', 'npm test'].join('\n'))).toBe('npm')
+})

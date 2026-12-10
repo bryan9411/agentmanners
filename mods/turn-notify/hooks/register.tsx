@@ -131,15 +131,60 @@ export function taskOf(prompt: string): string {
 
 const firstLine = (text: string) => fit(text.split('\n').map(l => l.trim()).find(l => l !== '') ?? '', MAX_LINE)
 
-// 失敗指令的簡稱：跳過開頭的 cd、環境變數設定，取第一個程式名稱（去掉路徑），例如「cd x && git log -5」→「git」
+// 失敗指令的簡稱：用 ; 或換行串起來時，exit code 來自最後一段，所以只看最後一段；
+// 再跳過開頭的 cd、括號、環境變數設定，取第一個程式名稱（去掉路徑），例如「cd x && git log -5」→「git」
 export function commandName(command: string): string {
-  for (const seg of command.split(/&&|\|\||;|\|/)) {
-    const words = seg.trim().split(/\s+/).filter(w => w !== '' && !/^[A-Za-z_][A-Za-z0-9_]*=/.test(w))
+  const lists = topLevel(stripHeredocs(command), /^(;|\n)/)
+  for (const seg of topLevel(lists[lists.length - 1] ?? '', /^(&&|\|\||\|)/)) {
+    const words = seg.replace(/[(){}]/g, ' ').trim().split(/\s+/).filter(w => w !== '' && !/^[A-Za-z_][A-Za-z0-9_]*=/.test(w))
     const first = words[0]
     if (!first || first === 'cd') continue
     return first.split('/').pop() || first
   }
   return ''
+}
+
+// 依分隔符號拆開，引號裡的不算；拆完去掉空白的段落
+function topLevel(command: string, sep: RegExp): string[] {
+  const out: string[] = []
+  let cur = ''
+  let quote = ''
+  for (let i = 0; i < command.length; i++) {
+    const ch = command[i]!
+    if (quote) {
+      if (ch === quote) quote = ''
+      cur += ch
+      continue
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch
+      cur += ch
+      continue
+    }
+    const m = sep.exec(command.slice(i, i + 2))
+    if (m) {
+      out.push(cur)
+      cur = ''
+      i += m[0].length - 1
+      continue
+    }
+    cur += ch
+  }
+  out.push(cur)
+  return out.filter(s => s.trim() !== '')
+}
+
+// heredoc（<<EOF 到 EOF 之間）是給程式的文字，不是指令：命名前先拿掉
+function stripHeredocs(command: string): string {
+  const lines = command.split('\n')
+  const out: string[] = []
+  for (let i = 0; i < lines.length; i++) {
+    out.push(lines[i]!)
+    for (const m of lines[i]!.matchAll(/(?<!<)<<(-?)[ \t]*(['"]?)([A-Za-z_][\w.-]*)\2/g)) {
+      for (i++; i < lines.length; i++) if ((m[1] ? lines[i]!.replace(/^\t+/, '') : lines[i]) === m[3]) break
+    }
+  }
+  return out.join('\n')
 }
 
 // 通知只講重點：標題是結果與原因（彩色 emoji），內文是哪個任務（iTerm 顯示成「標題: 內文」一行）
