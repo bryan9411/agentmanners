@@ -1,4 +1,5 @@
 import type { EngineInterface, Register, Timer } from 'claude-code'
+import { ICONS, type IconKind } from './icons'
 
 // 讀別的 mod 的共享狀態：Blast Radius 擋下危險指令、等你按 Cancel／Proceed 時，held 不是 null；
 // secret-guard 掃到金鑰、等你按 Block it／Allow once 時，asking 不是 null。
@@ -19,6 +20,8 @@ const SECRET_ASKING = { plugin: 'secret-guard', key: 'asking' } as const
 // 權限詢問框與閒置 60 秒，Claude Code 本身就會通知，這裡不重複發。
 // 另一個 mod Blast Radius 擋下指令等你確認時，立刻通知（它 60 秒沒按就自動取消，不能等）。
 // secret-guard 掃到金鑰、跳出詢問等你確認時，也立刻通知。
+// 在 iTerm2 裡（不在 tmux 內）改送 iTerm2 的豐富通知：標題、副標（專案名稱）、內文、右側彩色狀態圖；
+// 送不出去或其他終端機，就照 Claude Code 的通知設定送。notify.json 寫 {"rich": false} 可以關掉豐富通知。
 
 export const DEFAULT_SECONDS = 60
 
@@ -42,12 +45,12 @@ type Turn = {
   task: string
 }
 
-export type Config = { enabled: boolean; seconds: number }
+export type Config = { enabled: boolean; seconds: number; rich: boolean }
 
 export function parseConfig(raw: unknown): Config {
-  const o = raw && typeof raw === 'object' ? (raw as { enabled?: unknown; seconds?: unknown }) : {}
+  const o = raw && typeof raw === 'object' ? (raw as { enabled?: unknown; seconds?: unknown; rich?: unknown }) : {}
   const seconds = typeof o.seconds === 'number' && o.seconds >= 0 ? o.seconds : DEFAULT_SECONDS
-  return { enabled: o.enabled !== false, seconds }
+  return { enabled: o.enabled !== false, seconds, rich: o.rich !== false }
 }
 
 function fit(text: string, max: number): string {
@@ -181,13 +184,63 @@ export function questionMessage(tool: string, input: unknown, task: string): { t
   return { title: '❓ 在問你', text: typeof first === 'string' ? fit(first, MAX_LINE) : '有問題等你回答' }
 }
 
+async function homeDir($: EngineInterface): Promise<string> {
+  return ((await $.env.get('HOME')) ?? '').replace(/\/+$/, '')
+}
+
 async function loadConfig($: EngineInterface): Promise<Config> {
   try {
-    const home = ((await $.env.get('HOME')) ?? '').replace(/\/+$/, '')
-    return parseConfig(JSON.parse(await $.fs.read(`${home}/.config/agentmanners/notify.json`)))
+    return parseConfig(JSON.parse(await $.fs.read(`${await homeDir($)}/.config/agentmanners/notify.json`)))
   } catch {
     return parseConfig(null)
   }
+}
+
+// 標題開頭的 emoji → 右側狀態圖
+export function iconOf(title: string): IconKind {
+  if (title.startsWith('✅')) return 'ok'
+  if (title.startsWith('❌')) return 'fail'
+  if (title.startsWith('❓') || title.startsWith('📋')) return 'ask'
+  return 'warn'
+}
+
+// Claude Code 的通知管道設成這些時，不改送 iTerm2 豐富通知（尊重使用者的選擇）
+const NOT_RICH_CHANNELS = new Set(['notifications_disabled', 'terminal_bell', 'kitty', 'ghostty'])
+
+// 能不能送 iTerm2 豐富通知：在 iTerm2、不在 tmux 內、設定沒關；可以的話把狀態圖寫到設定資料夾，回傳圖檔所在的資料夾
+export async function richDir($: EngineInterface, config: Config): Promise<string | null> {
+  if (!config.rich) return null
+  if ((await $.env.get('TERM_PROGRAM')) !== 'iTerm.app' || (await $.env.get('TMUX'))) return null
+  const settings = (await $.settings.read().catch(() => ({}))) as { preferredNotifChannel?: unknown }
+  if (typeof settings.preferredNotifChannel === 'string' && NOT_RICH_CHANNELS.has(settings.preferredNotifChannel)) return null
+  const dir = `${await homeDir($)}/.config/agentmanners/turn-notify`
+  try {
+    for (const kind of Object.keys(ICONS) as IconKind[]) await $.fs.write(`${dir}/${kind}.png`, { base64: ICONS[kind] })
+    return dir
+  } catch {
+    return null
+  }
+}
+
+// iTerm2 豐富通知（OSC 1337;Notification=…，每個值 base64）：子程式直接寫到終端機
+const RICH_SCRIPT =
+  'b() { printf %s "$1" | base64 | tr -d "\\n"; }; ' +
+  'printf "\\033]1337;Notification=title=%s;subtitle=%s;message=%s;image=%s\\007" ' +
+  '"$(b "$1")" "$(b "$2")" "$(b "$3")" "$(b "$4")" > /dev/tty'
+
+// 送一則通知：rich 是狀態圖資料夾（能送 iTerm2 豐富通知時）；失敗或不能送，就照 Claude Code 的通知設定送
+export async function send($: EngineInterface, rich: string | null, title: string, text: string): Promise<void> {
+  if (rich) {
+    try {
+      const cwd = await $.session.cwd()
+      const project = cwd.replace(/\/+$/, '').split('/').pop() ?? ''
+      const r = await $.process.run(['sh', '-c', RICH_SCRIPT, 'turn-notify', title, project, text, `${rich}/${iconOf(title)}.png`], { timeoutMs: 3000 })
+      if (r.exitCode === 0) return
+    } catch {
+      // 退回一般通知
+    }
+  }
+  await $.ui.notify(text, { title }).catch(() => undefined)
 }
 
 function fresh(): Turn {
@@ -196,7 +249,9 @@ function fresh(): Turn {
 
 export const register: Register = on => {
   let config: Config = parseConfig(null)
+  let rich: string | null = null
   let turn = fresh()
+
   // 這一輪裡每秒看一次 Blast Radius 有沒有擋下指令、secret-guard 有沒有在詢問；同一個只通知一次
   let watcher: Timer | null = null
   let notifiedHold: string | null = null
@@ -207,6 +262,7 @@ export const register: Register = on => {
     const result = await next(e)
     const terminal = (await $.session.surfaces().catch(() => [] as string[])).includes('terminal')
     config = terminal ? await loadConfig($) : { ...config, enabled: false }
+    rich = config.enabled ? await richDir($, config) : null
     return result
   }).catch(($, e, next) => next(e))
 
@@ -222,13 +278,13 @@ export const register: Register = on => {
             if (held && held.id !== notifiedHold) {
               notifiedHold = held.id
               const { title, text } = heldMessage(held)
-              await $.ui.notify(text, { title }).catch(() => undefined)
+              await send($, rich, title, text)
             }
             const asking = (await $.state.get(SECRET_ASKING).catch(() => null))?.value
             if (asking && asking.id !== notifiedAsk) {
               notifiedAsk = asking.id
               const { title, text } = secretMessage(asking)
-              await $.ui.notify(text, { title }).catch(() => undefined)
+              await send($, rich, title, text)
             }
           })
         : null
@@ -243,7 +299,7 @@ export const register: Register = on => {
       const ms = (await $.clock.now()) - turn.startedAt
       if (ms >= config.seconds * 1000) {
         turn.asked = true
-        await $.ui.notify(question.text, { title: question.title }).catch(() => undefined)
+        await send($, rich, question.title, question.text)
       }
     }
 
@@ -292,7 +348,7 @@ export const register: Register = on => {
       answer: e.answer ?? '',
       isError,
     })
-    await $.ui.notify(text, { title }).catch(() => undefined)
+    await send($, rich, title, text)
     return result
   }).catch(($, e, next) => next(e))
 }

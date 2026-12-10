@@ -1266,6 +1266,7 @@ mod_files() {
     blast-radius) files="$files hooks/bands.ts LICENSE" ;;
     check-gate) files="$files hooks/commands.ts hooks/gate.ts" ;;
     am-report) files="$files hooks/checks.ts hooks/commands.ts hooks/report.ts hooks/transcripts.ts" ;;
+    turn-notify) files="$files hooks/icons.ts" ;;
   esac
   echo "$files"
 }

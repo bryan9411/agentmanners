@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
-import { commandName, message, parseConfig, questionMessage, secretMessage, taskOf } from '../hooks/register'
+import { commandName, iconOf, message, parseConfig, questionMessage, secretMessage, taskOf } from '../hooks/register'
 
 type TestOn = Parameters<Extract<Parameters<typeof test>[1], (...args: never[]) => unknown>>[1]
 type Sent = { text: string; title?: string }
@@ -82,9 +82,10 @@ test('a question after 60s notifies once; one asked right away does not', async 
 })
 
 test('settings, durations and texts', () => {
-  expect(parseConfig(null)).toEqual({ enabled: true, seconds: 60 })
-  expect(parseConfig({ seconds: 90 })).toEqual({ enabled: true, seconds: 90 })
-  expect(parseConfig({ enabled: false })).toEqual({ enabled: false, seconds: 60 })
+  expect(parseConfig(null)).toEqual({ enabled: true, seconds: 60, rich: true })
+  expect(parseConfig({ seconds: 90 })).toEqual({ enabled: true, seconds: 90, rich: true })
+  expect(parseConfig({ enabled: false })).toEqual({ enabled: false, seconds: 60, rich: true })
+  expect(parseConfig({ rich: false })).toEqual({ enabled: true, seconds: 60, rich: false })
   expect(taskOf('\n<pasted_content id="1">\n  log 內容\n</pasted_content>')).toBe('log 內容')
   expect(questionMessage('ExitPlanMode', {}, '重構登入')).toEqual({ title: '📋 計畫待確認', text: '重構登入' })
   expect(questionMessage('Read', {}, '')).toBe(null)
@@ -213,3 +214,78 @@ test('a failed command is named by its program, not pasted whole', () => {
 test('the task is cut to 20 characters so the reason is not pushed out of the banner', () => {
   expect(taskOf('幫我發新版，另外我剛嘗試發一次 ci 跑太久了，如果秒數太10秒一下是不是建議改')).toBe('幫我發新版，另外我剛嘗試發一次 ci …')
 })
+
+test('each title gets its status picture', () => {
+  expect(iconOf('✅ 完成 · 1 檔 +2 −1')).toBe('ok')
+  expect(iconOf('❌ 沒完成 · git 指令失敗')).toBe('fail')
+  expect(iconOf('❓ 在問你')).toBe('ask')
+  expect(iconOf('📋 計畫待確認')).toBe('ask')
+  expect(iconOf('⚠️ 需要你按確認')).toBe('warn')
+  expect(iconOf('🔐 secret-guard 在等你確認')).toBe('warn')
+})
+
+// iTerm2 豐富通知：env 決定在不在 iTerm2、tmux；process.run 記下送出的參數，可以讓它失敗
+function richSession(on: TestOn, env: Record<string, string>, opts: { notifyJson?: string; runFails?: boolean; channel?: string } = {}) {
+  const runs: string[][] = []
+  const written: string[] = []
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.surfaces', () => ({ value: ['terminal'] }) as never)
+  on('env.get', (_, e) => ({ value: { HOME: '/home/u', ...env }[(e as { name: string }).name] }) as never)
+  on('settings.read', () => ({ value: opts.channel ? { preferredNotifChannel: opts.channel } : {} }) as never)
+  on('fs.read', (_, e) => {
+    if (opts.notifyJson && (e as { path?: unknown }).path === '/home/u/.config/agentmanners/notify.json') return { value: opts.notifyJson } as never
+    throw new Error('no such file')
+  })
+  on('fs.write', (_, e) => {
+    written.push((e as { path: string }).path)
+    return { value: undefined } as never
+  })
+  on('process.run', (_, e) => {
+    runs.push((e as { argv: string[] }).argv)
+    if (opts.runFails) throw new Error('cannot start')
+    return { value: { exitCode: 0, stdout: '', stderr: '' } } as never
+  })
+  return { runs, written }
+}
+
+const ITERM = { TERM_PROGRAM: 'iTerm.app' }
+
+test('in iTerm2 the notification goes out as a rich one: title, project, task, status picture', async ($, on) => {
+  const eng = engine(on)
+  const s = richSession(on, ITERM)
+  await $.session.start({ cwd: '/p', surface: 'terminal', isInteractive: true })
+  expect(s.written).toEqual(['ok', 'fail', 'warn', 'ask'].map(k => `/home/u/.config/agentmanners/turn-notify/${k}.png`))
+  await $.turn.start({ text: '修正登入錯誤', turnId: 't1' } as never)
+  await $.turn.complete(complete(90_000))
+  expect(eng.sent.length).toBe(0)
+  expect(s.runs.length).toBe(1)
+  expect(s.runs[0]!.slice(4)).toEqual(['✅ 完成', 'agentmanners', '修正登入錯誤', '/home/u/.config/agentmanners/turn-notify/ok.png'])
+  expect(s.runs[0]![2]).toContain('1337;Notification=')
+})
+
+test('a rich notification that cannot be sent falls back to the normal one', async ($, on) => {
+  const eng = engine(on)
+  richSession(on, ITERM, { runFails: true })
+  await $.session.start({ cwd: '/p', surface: 'terminal', isInteractive: true })
+  await $.turn.start({ text: '修正登入錯誤', turnId: 't1' } as never)
+  await $.turn.complete(complete(90_000))
+  expect(eng.sent).toEqual([{ title: '✅ 完成', text: '修正登入錯誤' }])
+})
+
+const NOT_RICH: [string, Record<string, string>, { notifyJson?: string; channel?: string }][] = [
+  ['inside tmux', { ...ITERM, TMUX: '/tmp/tmux-501/default,1,0' }, {}],
+  ['in another terminal', { TERM_PROGRAM: 'Apple_Terminal' }, {}],
+  ['with rich turned off in notify.json', ITERM, { notifyJson: '{"rich": false}' }],
+  ['when Claude Code notifications are turned off', ITERM, { channel: 'notifications_disabled' }],
+]
+for (const [name, env, opts] of NOT_RICH) {
+  test(`no rich notification ${name}: the normal one is sent`, async ($, on) => {
+    const eng = engine(on)
+    const s = richSession(on, env, opts)
+    await $.session.start({ cwd: '/p', surface: 'terminal', isInteractive: true })
+    await $.turn.start({ text: 'x', turnId: 't1' } as never)
+    await $.turn.complete(complete(90_000))
+    expect(s.runs.length).toBe(0)
+    expect(eng.sent).toEqual([{ title: '✅ 完成', text: 'x' }])
+  })
+}
