@@ -176,7 +176,9 @@ check "不顯示規則選單" lacks "$WORK/ver.out" "回報長度"
 check "沒有改任何檔案" test "$(snapshot "$H")" = "$before"
 
 echo "非互動執行"
-if HOME="$H" bash "$ROOT/setup.sh" --config </dev/null >"$WORK/ni.out" 2>&1; then
+# 脫離終端機執行（setsid），否則在終端機裡跑這個測試時 setup.sh 仍讀得到 /dev/tty，會畫出選單等人按鍵
+if HOME="$H" python3 -c 'import os, sys; os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])' \
+  bash "$ROOT/setup.sh" --config </dev/null >"$WORK/ni.out" 2>&1; then
   fail "非互動執行應該失敗"
 else
   check "顯示需要在終端機執行" has "$WORK/ni.out" "需要在終端機互動執行"
