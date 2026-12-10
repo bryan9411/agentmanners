@@ -1183,6 +1183,7 @@ fetch_file() {
 # render_template <來源> <工具> <輸出>
 # {{RULE_FILE}}、{{LOCAL_FILE}}、{{SKILLS_DIR}}、{{REPORT_LIMIT}} 就地替換；
 # <!-- SECTION:x --> 段落在 --rules=core 時拿掉；{{LOCAL_RULE_LINE}} 所在行整行換成規則行，值為空則刪除該行
+# <!-- TOOL:a,b --> 到 <!-- /TOOL --> 的段落只留給列出的工具（整行標記，不可巢狀）
 render_template() {
   local src=$1 tool=$2 out=$3 rule_name local_file local_line skills_dir
   local report_limit
@@ -1197,7 +1198,7 @@ render_template() {
   mkdir -p "$(dirname "$out")"
   # 用 index/substr 取代 gsub，避免替換值中的 & 或 \ 被當成特殊字元
   if ! awk -v rule="$rule_name" -v lfile="$local_file" -v lline="$local_line" -v sdir="$skills_dir" \
-    -v rlimit="$report_limit" -v scope="$RULE_SCOPE" '
+    -v rlimit="$report_limit" -v scope="$RULE_SCOPE" -v tool="$tool" '
     function repl(s, from, to,    i, res) {
       res = ""
       while ((i = index(s, from)) > 0) {
@@ -1206,6 +1207,14 @@ render_template() {
       }
       return res s
     }
+    # 工具段落：不在清單內的工具整段拿掉；標記行本身一律不輸出
+    /^<!-- TOOL:[a-z,]+ -->$/ {
+      list = substr($0, 11, length($0) - 14)
+      tskip = (index("," list ",", "," tool ",") == 0)
+      next
+    }
+    /^<!-- \/TOOL -->$/ { tskip = 0; next }
+    tskip { next }
     index($0, "{{LOCAL_RULE_LINE}}") > 0 {
       if (lline != "") print lline
       next
@@ -1229,6 +1238,9 @@ render_template() {
   fi
   if grep -q '{{' "$out"; then
     die "內部錯誤：$(basename "$src") 渲染後仍有未替換的模板變數（$(tool_label "$tool")），請回報此問題。"
+  fi
+  if grep -q '<!-- /\{0,1\}TOOL' "$out"; then
+    die "內部錯誤：$(basename "$src") 渲染後仍有工具段落標記（$(tool_label "$tool")），請回報此問題。"
   fi
 }
 
