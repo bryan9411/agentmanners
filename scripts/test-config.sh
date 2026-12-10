@@ -29,9 +29,9 @@ same() { cmp -s "$1" "$2"; }
 has() { grep -qF -- "$2" "$1"; }
 lacks() { ! grep -qF -- "$2" "$1"; }
 
-# 模擬終端機：每送一個按鍵，等畫面停止更新再送下一個；按完等程式結束，卡住就算失敗
+# 模擬終端機：每送一個按鍵，等畫面出現提示（在等下一個按鍵）再送；按完等程式結束，卡住就算失敗
 cat >"$WORK/drive.py" <<'PY'
-import fcntl, os, pty, select, signal, struct, sys, termios, time
+import fcntl, os, pty, re, select, signal, struct, sys, termios, time
 out, term, extra, keys = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4:]
 pid, fd = pty.fork()
 if pid == 0:
@@ -39,10 +39,13 @@ if pid == 0:
     os.execvp('bash', ['bash', os.environ['SETUP'], '--config'] + extra.split())
 fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack('HHHH', 40, 120, 0, 0))
 buf = b''
-def settle(quiet, limit):
+# 選單畫完最後一行是「… q 取消」，文字模式的提問結尾是「q 取消：」；看到就代表在等下一個按鍵
+READY = re.compile(r'q 取消：?\s*$')
+def wait_ready(limit=15):
     global buf
-    end, last = time.time() + limit, time.time()
-    while time.time() < end and time.time() - last < quiet:
+    start = len(buf)
+    end = time.time() + limit
+    while time.time() < end:
         r, _, _ = select.select([fd], [], [], 0.05)
         if r:
             try:
@@ -52,9 +55,11 @@ def settle(quiet, limit):
             if not d:
                 return False
             buf += d
-            last = time.time()
+        tail = re.sub(rb'\x1b\[[0-9;?]*[A-Za-z]', b'', buf[start:]).decode('utf-8', 'replace')
+        if READY.search(tail):
+            return True
     return True
-alive = settle(1.0, 15)
+alive = wait_ready()
 for k in keys:
     if not alive:
         break
@@ -62,11 +67,17 @@ for k in keys:
         os.write(fd, k.encode().decode('unicode_escape').encode())
     except OSError:
         break
-    alive = settle(0.4, 10)
+    alive = wait_ready()
 code = None
 end = time.time() + 60
 while time.time() < end:
-    settle(0.2, 0.5)
+    r, _, _ = select.select([fd], [], [], 0.05)
+    if r:
+        try:
+            d = os.read(fd, 65536)
+            buf += d
+        except OSError:
+            pass
     p, status = os.waitpid(pid, os.WNOHANG)
     if p:
         code = os.waitstatus_to_exitcode(status)

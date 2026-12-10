@@ -181,7 +181,7 @@ ok "setup.sh 語法正確"
 bash scripts/check-docs.sh >"$TMP/docs.log" 2>&1 || { say "$(cat "$TMP/docs.log")"; die "說明文件檢查沒過。"; }
 ok "每個 Skill、mod 都有 README，連結都有效"
 
-say "  設定選單測試中（約 30 秒）…"
+say "  設定選單測試中（約 5 秒）…"
 bash scripts/test-config.sh >"$TMP/config.log" 2>&1 || { say "$(cat "$TMP/config.log")"; die "--config 設定選單測試沒過。"; }
 ok "--config 設定選單測試通過"
 
