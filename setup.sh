@@ -418,21 +418,22 @@ tool_rule_name() {
   esac
 }
 
-# {{LOCAL_FILE}} 的值
+# {{LOCAL_FILE}} 的值（相對於專案根目錄）
+# Antigravity 會自動載入 .agents/rules/*.md，所以本機補充檔放那裡，不用靠全域規則提醒
 tool_local_file() {
   case "$1" in
     claude) echo "CLAUDE.local.md" ;;
-    antigravity) echo "GEMINI.local.md" ;;
+    antigravity) echo ".agents/rules/local.md" ;;
     codex) echo "AGENTS.local.md" ;;
     *) die "內部錯誤：未知的工具代號「$1」。" ;;
   esac
 }
 
-# {{LOCAL_RULE_LINE}} 的值；claude 原生載入 CLAUDE.local.md，回傳空字串代表整行刪除
+# {{LOCAL_RULE_LINE}} 的值；claude、antigravity 原生載入本機補充檔，回傳空字串代表整行刪除
 tool_local_rule_line() {
   case "$1" in
-    claude) echo "" ;;
-    antigravity | codex)
+    claude | antigravity) echo "" ;;
+    codex)
       echo "- Read $(tool_local_file "$1") at repo root (if exists) at session start; re-read before planning or verifying if its contents are no longer in context."
       ;;
     *) die "內部錯誤：未知的工具代號「$1」。" ;;

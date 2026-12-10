@@ -482,7 +482,13 @@ set -euo pipefail
 LEARNING_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(dirname "$LEARNING_DIR")"
 
+<!-- TOOL:claude,codex -->
 {local rules file line(s) from Step 4, written with printf to "$PROJECT_DIR/{{LOCAL_FILE}}"}
+<!-- /TOOL -->
+<!-- TOOL:antigravity -->
+mkdir -p "$PROJECT_DIR/.agents/rules"
+{local rules file line(s) from Step 4, written with printf to "$PROJECT_DIR/{{LOCAL_FILE}}"; project mode: put `---`, `trigger: always_on`, `---` and a blank line before it, or Antigravity won't load the file}
+<!-- /TOOL -->
 echo "✓ {{LOCAL_FILE}}"
 
 <!-- TOOL:claude -->

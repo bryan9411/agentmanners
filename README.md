@@ -353,7 +353,7 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 mod 與設定檔放在 `~/.config/agentmanners/`，不要手動刪除，要移除請用 `--uninstall`。
 
 **本機補充檔（`*.local.md`）在各工具有差別嗎？**
-Claude Code 會自動讀 `CLAUDE.local.md`。Antigravity 的 `GEMINI.local.md`、Codex 的 `AGENTS.local.md` 是靠全域規則提醒 AI 去讀，偶爾會漏讀，提醒它一句就好。
+Claude Code 會自動讀 `CLAUDE.local.md`，Antigravity 會自動讀 `.agents/rules/local.md`（檔頭要有 `trigger: always_on`，`/init-project`、`/learn` 會自動加上）。Codex 沒有原生的本機補充檔，`AGENTS.local.md` 是靠全域規則提醒 AI 去讀，偶爾會漏讀，提醒它一句就好。
 
 **已經有同名的 Skill 怎麼辦？**
 安裝時會問要跳過（預設）還是覆蓋；加 `--yes` 安裝時一律跳過。選覆蓋的話，原本的資料夾會先備份到 `~/.config/agentmanners/backup/<工具>/<名稱>/`，移除時會問要不要搬回來。

@@ -58,7 +58,12 @@ Read the existing file, find what Commands/Gotchas/Plan content is missing, and 
 - **選項 2：不動原檔，另存本機補充檔** — for team files already under version control that should not be changed.
   1. Do not touch `{{RULE_FILE}}`.
   2. Write only the missing Commands/Gotchas/Plan to `{{LOCAL_FILE}}` at the repo root, with zero content duplicated from `{{RULE_FILE}}`. Show the preview and wait for `OK` before writing.
+<!-- TOOL:claude,codex -->
   3. Add `*.local.md` to the git exclude file.
+<!-- /TOOL -->
+<!-- TOOL:antigravity -->
+  3. Create `.agents/rules/` if missing. The file must start with this frontmatter, or Antigravity won't load it: `---`, `trigger: always_on`, `---`, then a blank line. Add `{{LOCAL_FILE}}` to the git exclude file.
+<!-- /TOOL -->
   4. After writing, list the project rules you currently see (from both `{{RULE_FILE}}` and `{{LOCAL_FILE}}`) so the user can confirm the local file is being read.
 
 ## Git exclude
