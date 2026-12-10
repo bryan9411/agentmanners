@@ -178,6 +178,9 @@ trap 'exit 143' TERM
 bash -n setup.sh || die "setup.sh 語法錯誤。"
 ok "setup.sh 語法正確"
 
+bash scripts/check-docs.sh >"$TMP/docs.log" 2>&1 || { say "$(cat "$TMP/docs.log")"; die "說明文件檢查沒過。"; }
+ok "每個 Skill、mod 都有 README，連結都有效"
+
 # 假的 claude 指令：預演不會真的執行 claude，這樣也不會讀到你的 Claude Code 設定
 mkdir -p "$TMP/home/.claude" "$TMP/bin"
 printf '#!/bin/sh\nexit 0\n' >"$TMP/bin/claude"
