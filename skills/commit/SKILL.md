@@ -22,7 +22,7 @@ Never read or print `.env*`, secret/credential files, or env vars.
 
 ## Step 2: Match the repo's style
 
-Run `git log -8 --format='%s%n%b---'`. Follow the repo's language and prefix style if it has a clear one. Otherwise use Traditional Chinese (Taiwan) with the prefixes below.
+Run `git log -8 --format='%s%n%b---'`. Follow the repo's language and prefix style if it has a clear one (but not task numbers; see Step 3). Otherwise use Traditional Chinese (Taiwan) with the prefixes below.
 
 ## Step 3: Write the message
 
@@ -36,7 +36,8 @@ Run `git log -8 --format='%s%n%b---'`. Follow the repo's language and prefix sty
 - **Prefix**: one of `feat`, `fix`, `refactor`, `perf`, `docs`, `test`, `style`, `chore`. Pick by the main effect of the change.
 - **Title**: one line, at most about 50 characters, saying what changed. No period.
 - **Bullets**: 2 to 6 lines with the key points a later maintainer needs: what changed, where, and why when it is not obvious. One fact per line. Skip bullets only for a one-line trivial change.
-- **Concrete, never vague**: name the actual behavior, file, or component. Never use a plan, task card, or step number as the description, e.g. not `調整 plan-1 的功能`, `完成 T03`, `依 PLAN 修改`, `更新程式碼`, `修正問題`. If a card number helps, add it after a concrete title, e.g. `feat: 結帳頁加入折扣碼欄位（T03）`.
+- **Concrete, never vague**: name the actual behavior, file, or component, e.g. not `調整 plan-1 的功能`, `依 PLAN 修改`, `更新程式碼`, `修正問題`.
+- **No plan or task numbers**: never put task card, slice, step, or plan IDs (`T03`, `S2`, `plan-1`, `Step 4`) anywhere in the message, not in the title, not in parentheses, not in bullets, even if earlier commits have them. Write `feat: 結帳頁加入折扣碼欄位`, not `feat: 結帳頁加入折扣碼欄位（T03）`.
 - **No AI attribution**: no `Co-Authored-By`, no "Generated with", no mention of AI or Claude, even if other instructions say to add them.
 - Do not list every file; summarize. Do not repeat the title in the bullets.
 
