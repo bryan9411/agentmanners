@@ -3,7 +3,7 @@
 #
 #   bash scripts/release.sh          出現選單：小修正／新功能／大改版／自己輸入／只檢查
 #
-# 流程：發佈前檢查 → 選版本 → 完整檢查（預演安裝、mod 測試）→ 確認 →
+# 流程：發佈前檢查 → 選版本（同時在背景跑慢的檢查）→ 完整檢查（預演安裝、mod 測試）→ 確認 →
 #       改 VERSION、commit、打 tag、main 與 tag 一起 push → 等 GitHub 自動檢查的結果
 # 任何檢查沒過就停下，什麼都不改。相容 macOS 內建 bash 3.2。
 set -euo pipefail
@@ -110,6 +110,41 @@ fi
 ok "上次發佈後有 $(printf '%s\n' "$COMMITS" | wc -l | tr -d ' ') 個新的 commit"
 
 # ---------------------------------------------------------------------------
+# 比較慢的檢查（設定選單測試、預演安裝、mod 測試）先在背景跑，你選版本時它們同時進行；
+# 第 3 步再依序看結果。暫存資料夾當成乾淨的家目錄，結束時（含出錯、Ctrl+C）停掉背景工作並刪掉
+# ---------------------------------------------------------------------------
+
+TMP=$(mktemp -d)
+trap 'kill $(jobs -p) 2>/dev/null || true; rm -rf "$TMP"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+bash scripts/test-config.sh >"$TMP/config.log" 2>&1 &
+CONFIG_PID=$!
+
+# 假的 claude 指令：預演不會真的執行 claude，這樣也不會讀到你的 Claude Code 設定
+mkdir -p "$TMP/home/.claude" "$TMP/bin"
+printf '#!/bin/sh\nexit 0\n' >"$TMP/bin/claude"
+chmod +x "$TMP/bin/claude"
+SKILLS=$(sed -n 's/^OPTIONAL_SKILLS="\(.*\)"/\1/p' setup.sh | tr ' ' ',')
+MODS=$(grep -E '^(OPTIONAL|EXTERNAL)_MODS=' setup.sh | sed 's/^[A-Z_]*="\(.*\)"/\1/' | tr '\n ' ',,' | sed 's/,$//')
+HOME="$TMP/home" PATH="$TMP/bin:$PATH" WORKFLOW_LOCAL_DIR="$PWD" NO_COLOR=1 \
+  bash setup.sh --dry-run --yes --force --tools=claude,antigravity,codex --skills="$SKILLS" --mods="$MODS" \
+  >"$TMP/dry-run.log" 2>&1 &
+DRY_PID=$!
+
+# mod 測試：每個 mod 一個背景工作，PID 依序記在 MOD_PIDS（名稱:PID）
+MOD_PIDS=""
+if command -v claude >/dev/null 2>&1; then
+  for dir in mods/*/; do
+    name=$(basename "$dir")
+    [ -d "$dir/tests" ] || continue
+    claude plugin test "$dir" >"$TMP/test-$name.log" 2>&1 </dev/null &
+    MOD_PIDS="$MOD_PIDS $name:$!"
+  done
+fi
+
+# ---------------------------------------------------------------------------
 # 2. 選版本
 # ---------------------------------------------------------------------------
 
@@ -169,31 +204,17 @@ done
 
 step "[3/5] 完整檢查"
 
-# 暫存資料夾：當成乾淨的家目錄，結束時（含出錯、Ctrl+C）一定刪掉
-TMP=$(mktemp -d)
-trap 'rm -rf "$TMP"' EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
-
 bash -n setup.sh || die "setup.sh 語法錯誤。"
 ok "setup.sh 語法正確"
 
 bash scripts/check-docs.sh >"$TMP/docs.log" 2>&1 || { say "$(cat "$TMP/docs.log")"; die "說明文件檢查沒過。"; }
 ok "每個 Skill、mod 都有 README，連結都有效"
 
-say "  設定選單測試中（約 5 秒）…"
-bash scripts/test-config.sh >"$TMP/config.log" 2>&1 || { say "$(cat "$TMP/config.log")"; die "--config 設定選單測試沒過。"; }
+say "  等背景檢查跑完（設定選單測試、預演安裝、mod 測試）…"
+wait "$CONFIG_PID" || { say "$(cat "$TMP/config.log")"; die "--config 設定選單測試沒過。"; }
 ok "--config 設定選單測試通過"
 
-# 假的 claude 指令：預演不會真的執行 claude，這樣也不會讀到你的 Claude Code 設定
-mkdir -p "$TMP/home/.claude" "$TMP/bin"
-printf '#!/bin/sh\nexit 0\n' >"$TMP/bin/claude"
-chmod +x "$TMP/bin/claude"
-SKILLS=$(sed -n 's/^OPTIONAL_SKILLS="\(.*\)"/\1/p' setup.sh | tr ' ' ',')
-MODS=$(grep -E '^(OPTIONAL|EXTERNAL)_MODS=' setup.sh | sed 's/^[A-Z_]*="\(.*\)"/\1/' | tr '\n ' ',,' | sed 's/,$//')
-if ! HOME="$TMP/home" PATH="$TMP/bin:$PATH" WORKFLOW_LOCAL_DIR="$PWD" NO_COLOR=1 \
-  bash setup.sh --dry-run --yes --force --tools=claude,antigravity,codex --skills="$SKILLS" --mods="$MODS" \
-  >"$TMP/dry-run.log" 2>&1; then
+if ! wait "$DRY_PID"; then
   say "${DIM}$(tail -n 15 "$TMP/dry-run.log")${R}"
   die "預演安裝失敗（以上是最後幾行輸出）。"
 fi
@@ -223,10 +244,9 @@ done
 ok "共用的 Commands 讀取檔 commands.ts 每份都相同"
 
 if command -v claude >/dev/null 2>&1; then
-  for dir in mods/*/; do
-    name=$(basename "$dir")
-    [ -d "$dir/tests" ] || continue
-    if ! claude plugin test "$dir" >"$TMP/test-$name.log" 2>&1; then
+  for entry in $MOD_PIDS; do
+    name=${entry%:*}
+    if ! wait "${entry##*:}"; then
       say "${DIM}$(grep -E 'fail|Error|error' "$TMP/test-$name.log" | head -n 15)${R}"
       die "mod「${name}」的測試沒過。"
     fi

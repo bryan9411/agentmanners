@@ -287,7 +287,7 @@ bash scripts/release.sh
 
 | 步驟 | 內容 |
 |---|---|
-| 1. 檢查 | 在 main、改動都已 commit、跟 GitHub 同步、說明文件檢查、`--config` 設定選單測試、預演安裝全部項目、mod 測試 |
+| 1. 檢查 | 在 main、改動都已 commit、跟 GitHub 同步、說明文件檢查、`--config` 設定選單測試、預演安裝全部項目、mod 測試（比較慢的檢查在你選版本時就同時在背景跑） |
 | 2. 確認 | 列出版本變化和這次包含的 commit，回 `y` 才發佈 |
 | 3. 發佈 | 改 `VERSION`、commit、打 tag，main 和 tag 一起 push |
 | 4. 驗證 | 等 GitHub 自動檢查的結果 |

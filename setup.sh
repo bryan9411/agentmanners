@@ -71,6 +71,7 @@ NEW_ITEMS=""          # 更新時：這個版本新增、還沒安裝的選用�
 # 階段 1 暫存區（trap 於結束時清除）
 TMP_DIR=""
 RENDER_DIR=""
+SRC_DIR=""            # 來源檔所在：下載解到 $TMP_DIR/src，本機模式就是 WORKFLOW_LOCAL_DIR
 
 # --update：manifest 記錄的舊版號
 OLD_VERSION=""
@@ -154,12 +155,31 @@ ok() { info "  ${C_GREEN}✔${C_RESET} $*"; }
 
 # 把 $HOME 開頭的路徑顯示成 ~
 pretty_path() {
-  local p=$1
-  case "$p" in
-    "$HOME") p="~" ;;
-    "$HOME"/*) p="~${p#"$HOME"}" ;;
+  pretty_path_var "$1"
+  printf '%s' "$PRETTY"
+}
+
+# pretty_path_var <路徑>：結果放在 PRETTY（不用 $(…)，省一個子程序）
+pretty_path_var() {
+  PRETTY=$1
+  case "$PRETTY" in
+    "$HOME") PRETTY="~" ;;
+    "$HOME"/*) PRETTY="~${PRETTY#"$HOME"}" ;;
   esac
-  printf '%s' "$p"
+}
+
+# dir_of <路徑>：上層資料夾放在 DIR_OF，結果同 dirname，但不開子程序（安裝時要呼叫上百次）
+dir_of() {
+  local p=$1
+  while [ "$p" != / ] && [ "${p%/}" != "$p" ]; do p=${p%/}; done
+  case "$p" in
+    */*)
+      p=${p%/*}
+      while [ -n "$p" ] && [ "${p%/}" != "$p" ]; do p=${p%/}; done
+      DIR_OF=${p:-/}
+      ;;
+    *) DIR_OF=. ;;
+  esac
 }
 
 usage() {
@@ -223,7 +243,8 @@ log_action() {
     "[執行]") label="▶ 執行" color=$C_CYAN ;;
   esac
   [ -z "$note" ] || note="${C_DIM}${note}${C_RESET}"
-  info "${LOG_INDENT}${color}${label}${C_RESET} $(pretty_path "$target")${note}"
+  pretty_path_var "$target"
+  info "${LOG_INDENT}${color}${label}${C_RESET} ${PRETTY}${note}"
 }
 
 # 拒絕對空路徑、根目錄、家目錄做破壞性操作
@@ -275,7 +296,8 @@ fs_mkdir() {
 fs_write() {
   local dest=$1 note=${2:-} tmp
   guard_path "$dest"
-  fs_mkdir "$(dirname "$dest")"
+  dir_of "$dest"
+  fs_mkdir "$DIR_OF"
   if path_exists "$dest"; then
     log_action "[修改]" "$dest" "$note"
   else
@@ -303,23 +325,22 @@ fs_write() {
   fi
 }
 
-# fs_append <目的>：把 stdin 追加到檔案尾端（manifest 逐筆紀錄用，不另外印動作）
+# fs_append <目的> <一行>：把一行追加到檔案尾端（manifest 逐筆紀錄用，不另外印動作）
 fs_append() {
   local dest=$1
   guard_path "$dest"
-  fs_mkdir "$(dirname "$dest")"
-  if [ "$DRY_RUN" = 1 ]; then
-    cat >/dev/null
-    return 0
-  fi
-  cat >>"$dest" || die "無法寫入 $(pretty_path "$dest")，請確認權限與磁碟空間後重試。"
+  dir_of "$dest"
+  fs_mkdir "$DIR_OF"
+  [ "$DRY_RUN" = 1 ] && return 0
+  printf '%s\n' "$2" >>"$dest" || die "無法寫入 $(pretty_path "$dest")，請確認權限與磁碟空間後重試。"
 }
 
 # fs_copy <來源> <目的> [標籤]：標籤預設依目的是否存在用 [新增]／[修改]，備份時傳 [備份]
 fs_copy() {
   local src=$1 dest=$2 label=${3:-}
   guard_path "$dest"
-  fs_mkdir "$(dirname "$dest")"
+  dir_of "$dest"
+  fs_mkdir "$DIR_OF"
   if [ -z "$label" ]; then
     if path_exists "$dest"; then label="[修改]"; else label="[新增]"; fi
   fi
@@ -335,7 +356,8 @@ fs_move() {
   local src=$1 dest=$2
   guard_path "$src"
   guard_path "$dest"
-  fs_mkdir "$(dirname "$dest")"
+  dir_of "$dest"
+  fs_mkdir "$DIR_OF"
   log_action "[搬移]" "$(pretty_path "$src") → $(pretty_path "$dest")"
   if [ "$DRY_RUN" = 1 ]; then
     dry_record "$dest"
@@ -406,10 +428,16 @@ tool_rule_file() {
 
 # Codex 的 ~/.agents/skills 是跨工具共用目錄：只能動 <name>/，絕不刪目錄本身
 tool_skills_dir() {
+  tool_skills_dir_var "$1"
+  echo "$SKILLS_DIR"
+}
+
+# tool_skills_dir_var <工具>：結果放在 SKILLS_DIR（不用 $(…)，省一個子程序）
+tool_skills_dir_var() {
   case "$1" in
-    claude) echo "$HOME/.claude/skills" ;;
-    antigravity) echo "$HOME/.gemini/config/skills" ;;
-    codex) echo "$HOME/.agents/skills" ;;
+    claude) SKILLS_DIR="$HOME/.claude/skills" ;;
+    antigravity) SKILLS_DIR="$HOME/.gemini/config/skills" ;;
+    codex) SKILLS_DIR="$HOME/.agents/skills" ;;
     *) die "內部錯誤：未知的工具代號「$1」。" ;;
   esac
 }
@@ -1167,25 +1195,31 @@ fetch_archive() {
     { rm -rf "$TMP_DIR/src"; mkdir -p "$TMP_DIR/src"; }
 }
 
-# fetch_file <repo 內相對路徑>：存到 $TMP_DIR/src/<相對路徑>（tarball 已有就直接用）
+# fetch_file <repo 內相對路徑>：確認 $SRC_DIR/<相對路徑> 可用。
+# 下載時存到 $TMP_DIR/src（tarball 已有就直接用）；本機模式直接讀 WORKFLOW_LOCAL_DIR，不另外複製
 fetch_file() {
-  local rel=$1 dest="$TMP_DIR/src/$1" src
-  [ -n "${WORKFLOW_LOCAL_DIR:-}" ] || [ ! -s "$dest" ] || return 0
-  mkdir -p "$(dirname "$dest")"
+  local rel=$1 dest="$SRC_DIR/$1" src
   if [ -n "${WORKFLOW_LOCAL_DIR:-}" ]; then
-    src="$WORKFLOW_LOCAL_DIR/$rel"
-    cp "$src" "$dest" 2>/dev/null || true
+    src=$dest
+    [ -f "$dest" ] && [ -r "$dest" ] && [ -s "$dest" ] && return 0
+    dest=""
   else
+    [ ! -s "$dest" ] || return 0
+    dir_of "$dest"
+    mkdir -p "$DIR_OF"
     has_cmd curl || die "找不到 curl，請先安裝 curl 後重試。"
     src="$REPO_RAW_BASE/$VERSION/$rel"
     curl -fsSL "$src" -o "$dest" 2>/dev/null || true
   fi
-  if [ ! -s "$dest" ]; then
+  if [ -z "$dest" ] || [ ! -s "$dest" ]; then
     err "下載失敗：$rel"
     printf '   來源：%s\n' "$src" >&2
     die "尚未修改任何檔案。請確認網路連線（或 WORKFLOW_LOCAL_DIR 路徑）後重新執行。"
   fi
 }
+
+# render_template 依工具算好的值（快取）
+RT_TOOL="" RT_RULE_NAME="" RT_SKILLS_DIR="" RT_LOCAL_FILE="" RT_LOCAL_LINE=""
 
 # render_template <來源> <工具> <輸出>
 # {{RULE_FILE}}、{{LOCAL_FILE}}、{{SKILLS_DIR}}、{{REPORT_LIMIT}} 就地替換；
@@ -1198,11 +1232,17 @@ render_template() {
     full) report_limit="concisely" ;;
     *) report_limit="in ≤5 lines" ;;
   esac
-  rule_name=$(tool_rule_name "$tool")
-  skills_dir=$(tool_skills_dir "$tool")
-  local_file=$(tool_local_file "$tool")
-  local_line=$(tool_local_rule_line "$tool")
-  mkdir -p "$(dirname "$out")"
+  # 同一個工具會連續渲染好幾份，工具相關的值只算一次
+  if [ "$tool" != "$RT_TOOL" ]; then
+    RT_RULE_NAME=$(tool_rule_name "$tool")
+    RT_SKILLS_DIR=$(tool_skills_dir "$tool")
+    RT_LOCAL_FILE=$(tool_local_file "$tool")
+    RT_LOCAL_LINE=$(tool_local_rule_line "$tool")
+    RT_TOOL=$tool
+  fi
+  rule_name=$RT_RULE_NAME skills_dir=$RT_SKILLS_DIR local_file=$RT_LOCAL_FILE local_line=$RT_LOCAL_LINE
+  dir_of "$out"
+  [ -d "$DIR_OF" ] || mkdir -p "$DIR_OF"
   # 用 index/substr 取代 gsub，避免替換值中的 & 或 \ 被當成特殊字元
   if ! awk -v rule="$rule_name" -v lfile="$local_file" -v lline="$local_line" -v sdir="$skills_dir" \
     -v rlimit="$report_limit" -v scope="$RULE_SCOPE" -v tool="$tool" '
@@ -1243,6 +1283,8 @@ render_template() {
   ' "$src" >"$out"; then
     die "內部錯誤：無法渲染 ${src}（$(tool_label "$tool")），請回報此問題。"
   fi
+  # 正常情況只跑一次 grep；有問題時再分辨是哪一種
+  grep -q -e '{{' -e '<!-- /\{0,1\}TOOL' "$out" || return 0
   if grep -q '{{' "$out"; then
     die "內部錯誤：$(basename "$src") 渲染後仍有未替換的模板變數（$(tool_label "$tool")），請回報此問題。"
   fi
@@ -1252,8 +1294,6 @@ render_template() {
 }
 
 # 渲染結果位置：$RENDER_DIR/<工具>/global-rules.md、$RENDER_DIR/<工具>/skills/<name>/SKILL.md
-rendered_rule() { printf '%s' "$RENDER_DIR/$1/global-rules.md"; }
-rendered_skill() { printf '%s' "$RENDER_DIR/$1/skills/$2/SKILL.md"; }
 
 # 一個 mod 要裝的檔案
 mod_files() {
@@ -1290,6 +1330,7 @@ stage_files() {
   local s t f count=0
   make_tmp_dir
   RENDER_DIR="$TMP_DIR/rendered"
+  SRC_DIR=${WORKFLOW_LOCAL_DIR:-$TMP_DIR/src}
 
   if [ -n "${WORKFLOW_LOCAL_DIR:-}" ]; then
     info "  ${C_DIM}從本機讀取檔案：$(pretty_path "$WORKFLOW_LOCAL_DIR")${C_RESET}"
@@ -1309,11 +1350,19 @@ stage_files() {
     done
   done
 
+  # 渲染輸出的資料夾一次建好（render_template 看到已存在就不再呼叫 mkdir）
+  local dirs=()
   for t in $SELECTED_TOOLS; do
-    render_template "$TMP_DIR/src/global-rules.en.md" "$t" "$(rendered_rule "$t")"
+    dirs+=("$RENDER_DIR/$t")
+    for s in $SELECTED_SKILLS; do dirs+=("$RENDER_DIR/$t/skills/$s"); done
+  done
+  [ ${#dirs[@]} = 0 ] || mkdir -p "${dirs[@]}"
+
+  for t in $SELECTED_TOOLS; do
+    render_template "$SRC_DIR/global-rules.en.md" "$t" "$RENDER_DIR/$t/global-rules.md"
     count=$((count + 1))
     for s in $SELECTED_SKILLS; do
-      render_template "$TMP_DIR/src/skills/$s/SKILL.md" "$t" "$(rendered_skill "$t" "$s")"
+      render_template "$SRC_DIR/skills/$s/SKILL.md" "$t" "$RENDER_DIR/$t/skills/$s/SKILL.md"
       count=$((count + 1))
     done
   done
@@ -1412,17 +1461,17 @@ write_rule_block() {
 
   case "$state" in
     new)
-      merge_rule_block /dev/null "$(rendered_rule "$tool")" append 1 >"$merged"
+      merge_rule_block /dev/null "$RENDER_DIR/$tool/global-rules.md" append 1 >"$merged"
       note=""
       ;;
     append)
-      merge_rule_block "$file" "$(rendered_rule "$tool")" append 1 >"$merged"
+      merge_rule_block "$file" "$RENDER_DIR/$tool/global-rules.md" append 1 >"$merged"
       note="（附加 WORKFLOW 區塊）"
       ;;
     replace)
       # 原檔結尾沒有換行就維持沒有
       [ -z "$(tail -c 1 "$file")" ] || eol=0
-      merge_rule_block "$file" "$(rendered_rule "$tool")" replace "$eol" >"$merged"
+      merge_rule_block "$file" "$RENDER_DIR/$tool/global-rules.md" replace "$eol" >"$merged"
       note="（替換 WORKFLOW 區塊，其他內容不變）"
       ;;
     *) die "內部錯誤：$(pretty_path "$file") 狀態為「${state}」，請回報此問題。" ;;
@@ -1488,9 +1537,7 @@ manifest_add() {
   if grep -qxF -- "$line" "$MANIFEST_FILE" 2>/dev/null; then
     return 0
   fi
-  fs_append "$MANIFEST_FILE" <<EOF
-$line
-EOF
+  fs_append "$MANIFEST_FILE" "$line"
 }
 
 # manifest_field <欄位>：印出 manifest header 的值（第一筆）
@@ -1553,13 +1600,19 @@ manifest_set_version() {
 
 # skill_state <Skill 資料夾>：印出 none（不存在）、ours（本工作流舊版）、foreign（別人的同名 Skill）
 skill_state() {
+  skill_state_var "$1"
+  echo "$SKILL_STATE"
+}
+
+# skill_state_var <Skill 資料夾>：結果放在 SKILL_STATE（不用 $(…)，省一個子程序）
+skill_state_var() {
   local dir=$1
   if [ ! -e "$dir" ] && [ ! -L "$dir" ]; then
-    echo none
+    SKILL_STATE=none
   elif [ -f "$dir/SKILL.md" ] && grep -Eq 'installed-by:[[:space:]]*agentmanners' "$dir/SKILL.md" 2>/dev/null; then
-    echo ours
+    SKILL_STATE=ours
   else
-    echo foreign
+    SKILL_STATE=foreign
   fi
 }
 
@@ -1609,9 +1662,11 @@ ask_collision() {
 
 install_skill() {
   local tool=$1 name=$2 dir backup
-  dir="$(tool_skills_dir "$tool")/$name"
+  tool_skills_dir_var "$tool"
+  dir="$SKILLS_DIR/$name"
 
-  case "$(skill_state "$dir")" in
+  skill_state_var "$dir"
+  case "$SKILL_STATE" in
     foreign)
       ask_collision "$tool" "$name" "$dir" || return 0
       # 備份放在 Skills 目錄外，避免備份裡的 SKILL.md 被當成重複的 Skill 載入
@@ -1633,7 +1688,7 @@ install_skill() {
 
 write_skill() {
   local tool=$1 name=$2 dir=$3
-  fs_write "$dir/SKILL.md" <"$(rendered_skill "$tool" "$name")"
+  fs_write "$dir/SKILL.md" <"$RENDER_DIR/$tool/skills/$name/SKILL.md"
   manifest_add "skill|$tool|$dir"
   if [ "$tool" = codex ]; then
     write_codex_policy "$dir"
@@ -1643,7 +1698,8 @@ write_skill() {
 # --update：只更新這個工具實際裝過、而且還帶本工作流標記的 Skill；不新增、不備份、不詢問
 update_skill() {
   local tool=$1 name=$2 dir
-  dir="$(tool_skills_dir "$tool")/$name"
+  tool_skills_dir_var "$tool"
+  dir="$SKILLS_DIR/$name"
 
   # skills= 是所有工具的聯集，這個工具沒裝過的就安靜略過
   if ! grep -qxF -- "skill|$tool|$dir" "$MANIFEST_FILE" 2>/dev/null; then
@@ -1652,7 +1708,8 @@ update_skill() {
     return 0
   fi
 
-  case "$(skill_state "$dir")" in
+  skill_state_var "$dir"
+  case "$SKILL_STATE" in
     ours) write_skill "$tool" "$name" "$dir" ;;
     foreign)
       warn "$(pretty_path "$dir")/ 已沒有本工作流標記，視為你自己的 Skill，沒有更新。"
@@ -1848,7 +1905,7 @@ install_mods() {
 
   for m in $own; do
     for f in $(mod_files "$m"); do
-      fs_write "$MARKET_DIR/mods/$m/$f" <"$TMP_DIR/src/mods/$m/$f"
+      fs_write "$MARKET_DIR/mods/$m/$f" <"$SRC_DIR/mods/$m/$f"
     done
   done
 

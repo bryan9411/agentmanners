@@ -119,10 +119,17 @@ CFG="$H/.config/agentmanners"
 RULE_FILES=".claude/CLAUDE.md .gemini/GEMINI.md .codex/AGENTS.md"
 
 echo "安裝到假的家目錄"
-install "$H"
+# 三個家目錄互不相干，一起裝比較快；任何一個失敗就停（set -e）
+install "$H" &
+p1=$!
+install "$WORK/ref-full" --report=full &
+p2=$!
+install "$WORK/ref-core" --rules=core &
+p3=$!
+wait "$p1"
+wait "$p2"
+wait "$p3"
 check "安裝成功" true
-install "$WORK/ref-full" --report=full
-install "$WORK/ref-core" --rules=core
 check "安裝完成時印出開啟 --config 的指令" has "$H.log" "bash $ROOT/setup.sh --config"
 
 echo "選單模式：改回報長度、配色、通知門檻、保留天數"
