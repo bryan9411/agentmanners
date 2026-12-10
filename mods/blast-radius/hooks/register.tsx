@@ -13,7 +13,7 @@ import { tallyAll } from './stats'
 
 const PANE = 'blast-radius'
 const MAX_LISTED = 200
-const DEFAULT_TIMEOUT_SECONDS = 60
+const DEFAULT_TIMEOUT_SECONDS = 300
 
 // Held by the host, so the drawing redraws when a command is held or released.
 const held = atom({ plugin: 'blast-radius', key: 'held' } as const, null as HeldCommand | null)

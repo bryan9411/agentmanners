@@ -172,29 +172,29 @@ describe('blast-radius', () => {
     expect(ran).toEqual(['ls -la'])
   })
 
-  test('reads timeoutSeconds as whole seconds, 60 when unset or wrong', () => {
-    expect(timeoutFrom(undefined)).toBe(60)
+  test('reads timeoutSeconds as whole seconds, 300 when unset or wrong', () => {
+    expect(timeoutFrom(undefined)).toBe(300)
     expect(timeoutFrom(30)).toBe(30)
     expect(timeoutFrom('120')).toBe(120)
     expect(timeoutFrom(0)).toBe(0)
     expect(timeoutFrom(0.4)).toBe(1)
-    expect(timeoutFrom(-5)).toBe(60)
-    expect(timeoutFrom('soon')).toBe(60)
+    expect(timeoutFrom(-5)).toBe(300)
+    expect(timeoutFrom('soon')).toBe(300)
   })
 
-  test('nobody pressing within 60 s cancels with the reason', async ($, on) => {
+  test('nobody pressing within 300 s cancels with the reason', async ($, on) => {
     const clock = mock.clock(on, { now: 1_000_000 })
     const ran: string[] = []
     engine(on, ran, { clock })
     const call = $.tool.call({ tool: 'Bash', command: 'rm -rf build' } as any)
-    const ui = await paneShowing($, /auto-cancels in 60 s/)
+    const ui = await paneShowing($, /auto-cancels in 300 s/)
     await ui.unmount()
     await clock.advance(18_000)
-    const later = await paneShowing($, /auto-cancels in 42 s/)
+    const later = await paneShowing($, /auto-cancels in 282 s/)
     await later.unmount()
-    await clock.advance(42_000)
+    await clock.advance(282_000)
     const r: any = await call
-    expect(r.deny).toMatch(/nobody answered within 60 s, so it was cancelled\. It would have: delete 9 files \(1\.1 MB\)\. Don't retry it on your own: ask the user to run it/)
+    expect(r.deny).toMatch(/nobody answered within 300 s, so it was cancelled\. It would have: delete 9 files \(1\.1 MB\)\. Don't retry it on your own: ask the user to run it/)
     expect(ran).toEqual([])
   })
 
@@ -217,9 +217,9 @@ describe('blast-radius', () => {
       const ran: string[] = []
       engine(on, ran, { clock })
       const call = $.tool.call({ tool: 'Bash', command: 'rm -rf build' } as any)
-      const first = await paneShowing($, /auto-cancels in 60 s/)
+      const first = await paneShowing($, /auto-cancels in 300 s/)
       await first.unmount()
-      await clock.advance(50_000)
+      await clock.advance(290_000)
       const ui = await paneShowing($, /auto-cancels in 10 s/)
       await ui.press({ key })
       const r: any = await call
@@ -270,7 +270,7 @@ describe('blast-radius', () => {
     const ran: string[] = []
     engine(on, ran, { clock, isPlaced: false })
     const call = $.tool.call({ tool: 'Bash', command: 'rm -rf build' } as any)
-    await clock.advance(52_000)
+    await clock.advance(292_000)
     let band: any
     for (let i = 0; i < 50 && !band; i++) {
       const ui = await $.ui.mount({ plugin: 'blast-radius', surface: 'terminal', component: 'AbovePrompt', props: { bodyColumns: 100 } } as any)
@@ -287,7 +287,7 @@ describe('blast-radius', () => {
     expect(root.children.map((c: any) => c.props.key)).toEqual(['band:blast-radius'])
     await clock.advance(8_000)
     const r: any = await call
-    expect(r.deny).toMatch(/nobody answered within 60 s/)
+    expect(r.deny).toMatch(/nobody answered within 300 s/)
     expect(ran).toEqual([])
     await band.unmount()
   })
@@ -300,9 +300,9 @@ describe('blast-radius', () => {
     const second = $.tool.call({ tool: 'Bash', command: 'git push --force', tool_use_id: 'two' } as any)
     const ui = await paneShowing($, /rm -rf build/)
     await ui.unmount()
-    await clock.advance(60_000)
-    expect(((await first) as any).deny).toMatch(/nobody answered within 60 s/)
-    const next = await paneShowing($, /auto-cancels in 60 s/)
+    await clock.advance(300_000)
+    expect(((await first) as any).deny).toMatch(/nobody answered within 300 s/)
+    const next = await paneShowing($, /auto-cancels in 300 s/)
     expect(await next.find({ type: 'Text', text: /git push --force/ })).toBeDefined()
     await next.press({ key: 'proceed' })
     await second

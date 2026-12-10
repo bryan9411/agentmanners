@@ -1,6 +1,6 @@
 {
   "name": "blast-radius",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Holds risky Bash commands (deletes, force pushes, migrations, package installs, downloaded scripts piped into a shell) and shows what they would change before they run. Ported from hamzafer/claude-code-mods (MIT).",
   "author": {
     "name": "Hamza Zafar",
@@ -12,7 +12,7 @@
       "type": "number",
       "title": "Auto-cancel after (seconds)",
       "description": "How long a held command waits for Cancel or Proceed before it is canceled. 0 waits forever.",
-      "default": 60,
+      "default": 300,
       "min": 0
     }
   }

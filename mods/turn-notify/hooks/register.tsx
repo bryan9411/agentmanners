@@ -18,7 +18,7 @@ const SECRET_ASKING = { plugin: 'secret-guard', key: 'asking' } as const
 // 一輪超過門檻秒數（預設 60）才通知；有失敗一律通知；你按 Esc 中斷的不通知；子代理的一輪不算。
 // 設定檔 ~/.config/agentmanners/notify.json：{"seconds": 90} 改門檻，{"enabled": false} 關閉。
 // 權限詢問框與閒置 60 秒，Claude Code 本身就會通知，這裡不重複發。
-// 另一個 mod Blast Radius 擋下指令等你確認時，立刻通知（它 60 秒沒按就自動取消，不能等）。
+// 另一個 mod Blast Radius 擋下指令等你確認時，立刻通知（它預設 5 分鐘沒按就自動取消，不能等）。
 // secret-guard 掃到金鑰、跳出詢問等你確認時，也立刻通知。
 // 在 iTerm2 裡（不在 tmux 內）改送 iTerm2 的豐富通知：標題、副標（專案名稱）、內文、右側彩色狀態圖；
 // 送不出去或其他終端機，就照 Claude Code 的通知設定送。notify.json 寫 {"rich": false} 可以關掉豐富通知。
