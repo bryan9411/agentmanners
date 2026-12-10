@@ -165,7 +165,7 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 |---|---|
 | [`codegraph-guard`](mods/codegraph-guard/README.md) | 專案有 CodeGraph 索引時，AI 沒先查索引就全專案搜尋，先擋一次並提醒；再搜一次就放行 |
 | [`secret-guard`](mods/secret-guard/README.md) | 擋下讀取 `.env` 和印出環境變數；工具輸出裡的金鑰先遮掉才給 AI 看；寫檔、commit、push 帶到金鑰時先問你 |
-| [`blast-radius`](mods/blast-radius/README.md) | 危險的 Bash 指令（刪除、覆寫等）先攔下，列出會動到哪些檔案，你按確認才執行 |
+| [`blast-radius`](mods/blast-radius/README.md) | 危險的 Bash 指令（刪除、覆寫、裝新套件、下載腳本直接執行）先攔下，列出會動到什麼，你按確認才執行；裝套件會先查註冊站，標出找不到或剛發佈的套件 |
 | [`check-gate`](mods/check-gate/README.md) | AI 改完檔準備結束時，自動跑專案的 typecheck、lint；改出新錯誤就退回去修，最多 3 次 |
 
 **報表類**：

@@ -1,7 +1,7 @@
 export type HeldCommand = {
   id: string
   command: string
-  risk: 'delete' | 'force-push' | 'migration'
+  risk: 'delete' | 'force-push' | 'migration' | 'install' | 'pipe-shell'
   summary: string
   details: string[]
   where: 'pane' | 'band'

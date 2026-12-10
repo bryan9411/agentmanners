@@ -1,12 +1,14 @@
 // 移植自 hamzafer/claude-code-mods 的 blast-radius 0.2.6（MIT 授權，見 ../LICENSE）。
 // AgentManners 的改動：遞迴刪除的目標全部在系統暫存資料夾底下、而且路徑寫死時直接放行（見 inTempDir）；
-// heredoc 裡要寫進檔案的文字不當成指令檢查（見 stripHeredocs）。
+// heredoc 裡要寫進檔案的文字不當成指令檢查（見 stripHeredocs）；
+// 裝指定名稱的套件時先查套件註冊站、下載腳本直接交給 shell 時先攔（見 install.ts）。
 // Blast Radius: holds risky Bash commands and shows what they would change.
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { HeldCommand } from '../types'
 import { bandsFile, orderRows, parseOrder, stackBands } from './bands'
+import { type Checked, describe, findInstall, findPipeShell, type Install, parseNpmDownloads, parseNpmView, parsePypi, summarize } from './install'
 import { tallyAll } from './stats'
 
 const PANE = 'blast-radius'
@@ -19,7 +21,9 @@ const held = atom({ plugin: 'blast-radius', key: 'held' } as const, null as Held
 const MIGRATION =
   /\b(prisma\s+(migrate|db\s+push)|supabase\s+(db\s+(reset|push)|migration\s+up)|drizzle-kit\s+(push|migrate)|knex\s+migrate|sequelize(-cli)?\s+db:migrate|rails\s+db:(migrate|reset|drop)|alembic\s+(upgrade|downgrade)|typeorm\s+migration:run)\b/
 
-type Risk = { risk: HeldCommand['risk']; cwd?: string; targets?: string[]; hasQuotes?: boolean }
+type Risk = { risk: HeldCommand['risk']; cwd?: string; targets?: string[]; hasQuotes?: boolean; install?: Install; urls?: string[] }
+
+const MAX_CHECKED = 5 // 一次最多查幾個套件
 
 let bandOrder: Promise<string[]> | undefined // read once per session: restart to apply
 
@@ -37,11 +41,11 @@ export const register: Register = (on, options) => {
 
     // Nothing draws the session (a plain `claude -p` run): nobody can see the buttons, so refuse now.
     if ((await $.session.surfaces()).length === 0) {
-      const { summary } = await measure($, found)
+      const measured = await measure($, found)
       return {
         deny:
           `blast-radius: cancelled this command because this session has no screen, so nobody can answer. ` +
-          `It would have: ${summary}. Ask the user to run it themselves.`,
+          `It would have: ${measured.summary}.${detailsFor(found.risk, measured.details)} Ask the user to run it themselves.`,
       }
     }
 
@@ -105,7 +109,7 @@ export const register: Register = (on, options) => {
         }
       }
       return {
-        deny: `blast-radius: the user pressed Cancel on this command. It would have: ${one.summary}.`,
+        deny: `blast-radius: the user pressed Cancel on this command. It would have: ${one.summary}.${detailsFor(one.risk, one.details)}`,
       }
     } finally {
       holder = null
@@ -159,7 +163,13 @@ function report(
   decide: (id: string, d: 'proceed' | 'cancel') => void,
 ) {
   const { Box, Text, Button } = $.ui.resolve(e)
-  const label = { delete: 'Deletes files', 'force-push': 'Force push', migration: 'Database migration' }[one.risk]
+  const label = {
+    delete: 'Deletes files',
+    'force-push': 'Force push',
+    migration: 'Database migration',
+    install: 'Installs packages',
+    'pipe-shell': 'Runs a downloaded script',
+  }[one.risk]
   const shown = one.where === 'band' ? one.details.slice(0, 5) : one.details
   return (
     <Box flexDirection="column" paddingX={1}>
@@ -174,8 +184,8 @@ function report(
       ))}
       {one.details.length > shown.length && <Text dimColor>{`  … ${one.details.length - shown.length} more`}</Text>}
       <Box flexDirection="row" gap={1}>
-        <Button key="cancel" label="Cancel" hotkey="c" variant="primary" autoFocus onPress={() => decide(one.id, 'cancel')} />
-        <Button key="proceed" label="Proceed" hotkey="y" onPress={() => decide(one.id, 'proceed')} />
+        <Button key="cancel" label="Cancel (n)" hotkey="n" variant="primary" autoFocus onPress={() => decide(one.id, 'cancel')} />
+        <Button key="proceed" label="Proceed (y)" hotkey="y" onPress={() => decide(one.id, 'proceed')} />
         {one.secondsLeft != null && (
           <Text key="countdown" color={one.secondsLeft <= 10 ? 'yellow' : undefined} dimColor={one.secondsLeft > 10}>
             {`auto-cancels in ${one.secondsLeft} s`}
@@ -214,6 +224,10 @@ export function classify(command: string): Risk | null {
       return { risk: 'force-push', cwd }
     }
     if (MIGRATION.test(part)) return { risk: 'migration', cwd }
+    const urls = findPipeShell(part)
+    if (urls) return { risk: 'pipe-shell', cwd, urls }
+    const install = findInstall(words)
+    if (install) return { risk: 'install', cwd, install }
   }
   return null
 }
@@ -298,6 +312,26 @@ async function measure($: EngineInterface, found: Risk): Promise<Pick<HeldComman
         details: files.slice(0, MAX_LISTED),
       }
     }
+    if (found.risk === 'pipe-shell') {
+      const urls = found.urls ?? []
+      return {
+        summary: 'run a script straight from the internet, unread: open the URL and read it first',
+        details: urls.length ? urls.map(u => `from ${u}`) : ['the script URL is not written out in the command'],
+      }
+    }
+    if (found.risk === 'install' && found.install) {
+      const inst = found.install
+      const names = inst.eco === 'other' ? [] : inst.names.slice(0, MAX_CHECKED)
+      const checked = await Promise.all(names.map(n => check($, inst, n, init)))
+      const now = await $.clock.now()
+      const skipped = inst.eco === 'other' ? [] : inst.names.slice(MAX_CHECKED)
+      const details = [
+        ...(inst.eco === 'other' ? inst.names : checked.map(c => describe(c, inst.eco, now))),
+        ...skipped.map(n => `${n}: not checked (only the first ${MAX_CHECKED} are)`),
+        ...inst.unchecked.map(u => `${u}: not from the registry, check the source`),
+      ]
+      return { summary: summarize(inst, checked, now), details: details.slice(0, MAX_LISTED) }
+    }
     if (found.risk === 'force-push') {
       const lost = await $.process.run([...GIT, 'log', '--oneline', 'HEAD..@{u}'], init)
       const ahead = await $.process.run([...GIT, 'log', '--oneline', '@{u}..HEAD'], init)
@@ -317,6 +351,29 @@ async function measure($: EngineInterface, found: Risk): Promise<Pick<HeldComman
   } catch {
     return { summary: `run a risky ${found.risk} command (could not measure it)`, details: [] }
   }
+}
+
+// 到套件註冊站查一個套件：npm 用專案自己的 npm 設定（私有 registry 照樣能查），PyPI 用公開 API。
+async function check($: EngineInterface, inst: Install, name: string, init: { cwd?: string; timeoutMs: number }): Promise<Checked> {
+  try {
+    if (inst.eco === 'npm') {
+      const view = await $.process.run(['npm', 'view', name, 'version', 'time.created', 'time.modified', '--json'], init)
+      const c = parseNpmView(name, view.stdout)
+      if (c.found !== true) return c
+      const dl = await $.process.run(['curl', '-fsS', '--max-time', '5', `https://api.npmjs.org/downloads/point/last-week/${name}`], { timeoutMs: 8_000 })
+      return { ...c, weekly: parseNpmDownloads(dl.stdout) }
+    }
+    const r = await $.process.run(['curl', '-sS', '--max-time', '8', '-w', '\n%{http_code}', `https://pypi.org/pypi/${encodeURIComponent(name)}/json`], { timeoutMs: 10_000 })
+    return parsePypi(name, r.stdout)
+  } catch {
+    return { name, found: 'unknown' }
+  }
+}
+
+// 裝套件、下載腳本被擋時，把每個套件的查詢結果（或腳本網址）一併告訴 AI，它才知道是哪個名稱有問題
+function detailsFor(risk: HeldCommand['risk'], details: string[]): string {
+  if ((risk !== 'install' && risk !== 'pipe-shell') || details.length === 0) return ''
+  return ` Details: ${details.slice(0, 5).join('; ')}${details.length > 5 ? `; … ${details.length - 5} more` : ''}.`
 }
 
 // Shell-like words: quotes kept together, the quotes themselves dropped.
