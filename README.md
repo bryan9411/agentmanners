@@ -39,7 +39,7 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 | 項目 | 內容 | 支援的工具 |
 |---|---|---|
 | 全域規則 | 規範 AI 怎麼工作（見[AI 的工作規則](#ai-的工作規則)），每次對話自動生效 | 三種都支援 |
-| Skills（指令） | `/init-project`、`/diff-review` 必裝；`/clarify`、`/locate`、`/quick-fix`、`/mvp-spec`、`/commit`、`/learn` 選用。只有你輸入才會執行 | 三種都支援 |
+| Skills（指令） | `/init-project`、`/diff-review`、`/handoff` 必裝；`/clarify`、`/locate`、`/quick-fix`、`/mvp-spec`、`/commit`、`/learn` 選用。只有你輸入才會執行 | 三種都支援 |
 | mod | 選用。美化終端機畫面、三個守門功能、使用報表，以及可一併安裝的外部 mod | 只有 Claude Code |
 
 安裝時會依序出現四個選單：要裝到哪些工具、選用 Skills、選用 mod、規則設定（已選好預設值，不改就直接按 Enter）。
@@ -91,6 +91,7 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 |---|---|---|
 | [`/init-project`](skills/init-project/README.md) | 找出專案的檢查指令並試跑，寫進規則檔 | `/init-project` |
 | [`/diff-review`](skills/diff-review/README.md) | commit 前檢查改動：資安、邊界情況、前後端對不對得上、效能（N+1、沒分頁、缺索引）與外部呼叫逾時 | `/diff-review` |
+| [`/handoff`](skills/handoff/README.md) | 上下文太長時存 session 摘要，`/clear` 後用 `resume` 接著做；記下決定、檢查結果與 git 狀態，每個專案最多留 5 份 | `/handoff`、`/handoff resume` |
 | [`/clarify`](skills/clarify/README.md) | 需求模糊時，只問缺的部分（最多 3 題），改寫成清楚的指令，回 `OK` 才執行 | `/clarify 幫我修登入閃退` |
 | [`/locate`](skills/locate/README.md) | 在不熟的專案找程式碼，列出最多 5 個「檔案:行號」 | `/locate 結帳按鈕沒反應` |
 | [`/quick-fix`](skills/quick-fix/README.md) | 貼上錯誤訊息，找出根因並用最小改動修好 | `/quick-fix TypeError: ...` |
@@ -125,7 +126,7 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 | 修改範圍 | 只改任務需要的地方，不順手重構 |
 | 修 bug | 先看完整錯誤，追到根源再改，回報時用一行說明原因；專案有測試且能重現時，先寫一個測試確認它因這個 bug 失敗，再改程式讓它通過（不改測試；修 2 次沒好就停下來問） |
 | 找程式碼 | 只讀相關片段；專案有 `.codegraph/` 時，查邏輯、呼叫關係、依賴先用 CodeGraph；找錯誤訊息這類固定文字就直接搜尋 |
-| 省 token | 每次工具呼叫都會重送整段對話：彼此無關的讀檔、檢查合併成一次；跟結果無關的支線不查，選簡單的做法並註明；超過約 20 行的腳本（瀏覽器、量測）寫成暫存檔重複執行，只印精簡摘要；任務做完、下個需求無關時，用一行提醒開新對話（`/clear`）比較省 |
+| 省 token | 每次工具呼叫都會重送整段對話：彼此無關的讀檔、檢查合併成一次；跟結果無關的支線不查，選簡單的做法並註明；超過約 20 行的腳本（瀏覽器、量測）寫成暫存檔重複執行，只印精簡摘要；任務做完、下個需求無關時，用一行提醒開新對話（`/clear`）比較省；上下文很長、工作還要繼續，會提醒先 `/handoff` 存摘要再 `/clear` |
 | 查證 | 工具、API、指令、路徑、版本這類事實，寫進程式碼或文件前要先查官方文件、看原始碼或實跑，不憑記憶；自己能驗證的就自己驗證，不丟給你確認（需要安裝、登入或付費才問你）；對話回答能便宜查到就查，查不到就標「未驗證」或「推論」 |
 | 完成標準 | 自己跑 lint、typecheck 和相關測試，全部通過才算完成，再用 5 行內回報，附上跑了哪些檢查和結果 |
 | 同一件事糾正兩次 | 提議一行規則加進專案規則檔，你回 `OK` 才加 |
@@ -202,7 +203,7 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 每個指令都是在安裝指令最後加上參數：
 
 ```bash
-# 更新到最新版（沿用上次的選擇）
+# 更新到最新版（沿用上次的選擇；新版本新增的必裝 Skill 會一併裝上）
 curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.sh | bash -s -- --update
 
 # 設定選單：回報長度、規則範圍、配色、通知門檻、報告保留天數、啟用或停用 mod

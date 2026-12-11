@@ -20,6 +20,7 @@
 - Every tool call resends the whole conversation: batch independent reads and checks into one call, and skip lookups the outcome doesn't need (take the simple option and note it).
 - Write any script over ~20 lines (browser, measurement, data) to a scratchpad file once and rerun it by path; print only a compact summary.
 - When a task is done and the next request is unrelated, say in one line that a new session (`/clear`) is cheaper.
+- When the conversation has grown long (many turns or large tool outputs) and the work will continue, say in one line to save with `/handoff`, then `/clear`, then `/handoff resume`.
 
 ## Act or Ask
 Principle: act if revertable via git and caught by checks; ask if it affects others' interfaces, production data, system health, or needs a business tradeoff.

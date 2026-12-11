@@ -16,7 +16,7 @@ MARK_START="<!-- WORKFLOW_START -->"
 MARK_END="<!-- WORKFLOW_END -->"
 
 ALL_TOOLS="claude antigravity codex"
-REQUIRED_SKILLS="init-project diff-review"
+REQUIRED_SKILLS="init-project diff-review handoff"
 OPTIONAL_SKILLS="clarify locate quick-fix mvp-spec commit learn"
 
 # 選用 mod：只支援 Claude Code。每個 mod 的檔案都是 MOD_FILES 這幾個，再加上 mod_files 列的額外檔案
@@ -62,7 +62,7 @@ RULE_SCOPE="full"     # 規則範圍：full | core（拿掉 Scope、Locate）
 # 選單結果：以空白分隔
 DETECTED_TOOLS=""
 SELECTED_TOOLS=""
-SELECTED_SKILLS=""    # 含必裝的 init-project、diff-review
+SELECTED_SKILLS=""    # 含必裝的 init-project、diff-review、handoff
 SELECTED_MODS=""      # 選用 mod（只在選了 Claude Code 時才會有）
 LOG_MOD_FAILED=""     # 這次安裝或移除失敗的 mod
 LOG_MOD_GONE=""       # 更新時發現已被手動移除、因此從紀錄拿掉的 mod
@@ -857,7 +857,7 @@ skills_menu() {
     return 0
   }
   gap
-  info "  必裝 Skills 會自動安裝：/init-project、/diff-review"
+  info "  必裝 Skills 會自動安裝：/init-project、/diff-review、/handoff"
   info "  選用 Skills（不需要就直接按 Enter 跳過）："
   MENU_LABELS=()
   MENU_STATE=()
@@ -876,7 +876,7 @@ skills_menu() {
 skills_menu_text() {
   local s i=0 reply
   gap
-  info "  必裝 Skills 會自動安裝：/init-project、/diff-review"
+  info "  必裝 Skills 會自動安裝：/init-project、/diff-review、/handoff"
   info "  選用 Skills："
   for s in $OPTIONAL_SKILLS; do
     i=$((i + 1))
@@ -1557,7 +1557,8 @@ load_manifest() {
   [ -n "$CHOICES" ] || die "安裝紀錄裡沒有任何工具，請改用一般安裝：拿掉 --update 再跑一次。"
   SELECTED_TOOLS=$CHOICES
 
-  resolve_choices "$(manifest_field skills)" "$REQUIRED_SKILLS $OPTIONAL_SKILLS" 0
+  # 必裝 Skill 一律帶上：新版本新增的必裝 Skill（全域規則會用到）更新時也會裝
+  resolve_choices "$REQUIRED_SKILLS $(manifest_field skills)" "$REQUIRED_SKILLS $OPTIONAL_SKILLS" 0
   [ -z "$INVALID_CHOICES" ] || warn "安裝紀錄有不認得的 Skill，已略過：$INVALID_CHOICES"
   SELECTED_SKILLS=$CHOICES
 
@@ -1703,6 +1704,14 @@ update_skill() {
 
   # skills= 是所有工具的聯集，這個工具沒裝過的就安靜略過
   if ! grep -qxF -- "skill|$tool|$dir" "$MANIFEST_FILE" 2>/dev/null; then
+    # 新版本新增的必裝 Skill（全域規則會用到）：從沒裝過、資料夾也不存在時補裝
+    if has_word "$REQUIRED_SKILLS" "$name"; then
+      skill_state_var "$dir"
+      if [ "$SKILL_STATE" = none ]; then
+        write_skill "$tool" "$name" "$dir"
+        return 0
+      fi
+    fi
     LOG_ABSENT="$LOG_ABSENT$tool|$name
 "
     return 0
@@ -2741,8 +2750,8 @@ run_delete() {
 
   for x in $DEL_SKILLS; do info "  ${C_DIM}Skill${C_RESET}  /$x"; done
   for x in $DEL_MODS; do info "  ${C_DIM}mod${C_RESET}    $x"; done
-  if has_word "$DEL_SKILLS" init-project || has_word "$DEL_SKILLS" diff-review; then
-    warn "/init-project、/diff-review 是必裝的 Skill，刪除後要再跑一次一般安裝才會裝回來。"
+  if has_word "$DEL_SKILLS" init-project || has_word "$DEL_SKILLS" diff-review || has_word "$DEL_SKILLS" handoff; then
+    warn "/init-project、/diff-review、/handoff 是必裝的 Skill，刪除後要再跑一次一般安裝才會裝回來。"
   fi
   if [ "$INTERACTIVE" = 1 ] && [ "$DRY_RUN" != 1 ] && [ "$ASSUME_YES" != 1 ]; then
     while :; do
