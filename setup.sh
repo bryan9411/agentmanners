@@ -4,7 +4,7 @@
 # 避免 `curl | bash` 下載中斷時只執行到一半。
 set -euo pipefail
 
-VERSION="v3.0.1"   # 預設下載的 tag；--ref 可改成其他 tag 或分支
+VERSION="v3.0.2"   # 預設下載的 tag；--ref 可改成其他 tag 或分支
 REPO_RAW_BASE="https://raw.githubusercontent.com/bryan9411/agentmanners"
 # 這份 setup.sh 的完整路徑；用 curl … | bash 執行時是空的（給 setup_cmd 印出再跑一次的指令）
 SETUP_FILE=${BASH_SOURCE[0]:-}
