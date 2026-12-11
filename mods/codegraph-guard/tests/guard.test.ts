@@ -122,3 +122,35 @@ test('without am-report nothing is written', async ($, on) => {
   expect(await call($, { tool: 'Bash', command: 'rg -n createOrder src' })).toBe('blocked')
   expect(days()).toBe(null)
 })
+
+test('searches that only target dependencies, dot folders or config files are not reminded', async ($, on) => {
+  stubs(on, true)
+  for (const command of [
+    'grep -rn isolatedDevBuild node_modules/next/dist/server',
+    'grep -rn "vitest" .husky',
+    'rg -n distDir next.config.ts package.json',
+    'grep -rn TODO .github docs/README.md',
+  ]) {
+    expect(`${command} → ${await call($, { tool: 'Bash', command })}`).toBe(`${command} → allowed`)
+  }
+  expect(await call($, { tool: 'Bash', command: 'grep -rn createOrder node_modules src' })).toBe('blocked')
+})
+
+test('a search after cd into a project without an index is not reminded', async ($, on) => {
+  stubs(on, true)
+  expect(await call($, { tool: 'Bash', command: 'cd /other/repo && grep -rln createOrder mods' })).toBe('allowed')
+})
+
+test('a search after cd into a project with an index names that index', async ($, on) => {
+  stubs(on, false, ['/other/repo/.codegraph/codegraph.db'])
+  const r = (await $.tool.call({ tool: 'Bash', command: 'cd /other/repo && rg createOrder src' } as never)) as { deny?: string }
+  expect(r.deny ?? '').toContain('/other/repo/.codegraph')
+})
+
+test('a search after cd ~/repo or cd $HOME/repo looks at the index under the home folder', async ($, on) => {
+  stubs(on, false, ['/home/me/repo/.codegraph/codegraph.db'])
+  on('env.get', (_, e) => ({ value: (e as { name: string }).name === 'HOME' ? '/home/me' : undefined }) as never)
+  expect(await call($, { tool: 'Bash', command: 'cd ~/repo && rg createOrder src' })).toBe('blocked')
+  await $.prompt.submit({ text: 'next' } as never).catch(() => undefined)
+  expect(await call($, { tool: 'Bash', command: 'cd $HOME/repo && rg createOrder src' })).toBe('blocked')
+})

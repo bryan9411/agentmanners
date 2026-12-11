@@ -13,10 +13,26 @@ const BLOCKED = { plugin: 'codegraph-guard', key: 'blocked' } as const
 // 每個 agent（主對話、子代理）各自記錄這一輪的狀態
 type Turn = { usedCodegraph: boolean; reminded: boolean }
 
-// 專案的 .codegraph/ 所在資料夾：從目前資料夾往上找；沒有就是 null
+// 指令開頭 `cd <dir> &&` 的目的地：搜的是另一個 repo 時，要看那個 repo 有沒有索引
+export function cdTarget(command: string): string | null {
+  const m = /^\s*cd\s+(["']?)([^"'\s;&|]+)\1\s*(&&|;)/.exec(command)
+  return m ? m[2] : null
+}
+
+// 專案的 .codegraph/ 所在資料夾：從 start（預設目前資料夾）往上找；沒有就是 null
 // 要有 codegraph.db 才算索引：~/.codegraph 是 codegraph 本身的安裝資料夾，不能當成專案索引
-async function codegraphRoot($: EngineInterface, cache: Map<string, string | null>): Promise<string | null> {
-  const cwd = await $.session.cwd()
+async function codegraphRoot(
+  $: EngineInterface,
+  cache: Map<string, string | null>,
+  start?: string | null
+): Promise<string | null> {
+  const base = await $.session.cwd()
+  // cd ~/x、cd $HOME/x 要先換成家目錄，否則會被當成相對路徑而找不到索引
+  if (start && /^(~|\$HOME\b|\$\{HOME\})(\/|$)/.test(start)) {
+    const home = ((await $.env.get('HOME').catch(() => undefined)) ?? '').replace(/\/+$/, '')
+    if (home) start = start.replace(/^(~|\$HOME\b|\$\{HOME\})/, home)
+  }
+  const cwd = !start ? base : start.startsWith('/') ? start : `${base}/${start}`
   const cached = cache.get(cwd)
   if (cached !== undefined) return cached
   let dir = cwd
@@ -49,16 +65,29 @@ function looksLiteral(text: string): boolean {
   return /[　-鿿＀-￯]/.test(text) || /(["'])[^"']*\s[^"']*\1/.test(text)
 }
 
+// 不是專案原始碼的路徑：套件、建置產物、點開頭的資料夾（.git、.husky…）、設定檔與文件
+const NON_SOURCE =
+  /(^|\/)(node_modules|dist|build|coverage|vendor|\.[^./][^/]*)(\/|$)|\.(json|ya?ml|toml|ini|md|txt|lock|log)$|\.config\.[cm]?[jt]s$/
+
+// 搜尋的路徑全都不是原始碼時，codegraph 本來就查不到，不用提醒
+function onlyNonSource(words: string[]): boolean {
+  const args = words.filter(w => !w.startsWith('-'))
+  const paths = args.slice(1).map(w => w.replace(/^["']|["']$/g, ''))
+  return paths.length > 0 && paths.every(p => NON_SOURCE.test(p))
+}
+
 // 這段 Bash 是不是「全專案搜尋程式碼」：rg、ag、git grep、grep -r；接在管線後面的 grep 不算
 export function isCodeSearch(command: string): boolean {
   for (const chain of command.split(/&&|\|\||;|\n/)) {
     const first = chain.split('|')[0]?.trim() ?? ''
     const words = first.split(/\s+/)
     const verb = words[0] ?? ''
-    if (verb === 'rg' || verb === 'ag' || verb === 'ack') return !looksLiteral(first)
-    if (verb === 'git' && words[1] === 'grep') return !looksLiteral(first)
-    if ((verb === 'grep' || verb === 'egrep') && words.some(w => /^-[a-zA-Z]*[rR]/.test(w) || w === '--recursive')) {
-      return !looksLiteral(first)
+    if (verb === 'rg' || verb === 'ag' || verb === 'ack') {
+      if (!looksLiteral(first) && !onlyNonSource(words.slice(1))) return true
+    } else if (verb === 'git' && words[1] === 'grep') {
+      if (!looksLiteral(first)) return true
+    } else if ((verb === 'grep' || verb === 'egrep') && words.some(w => /^-[a-zA-Z]*[rR]/.test(w) || w === '--recursive')) {
+      if (!looksLiteral(first) && !onlyNonSource(words.slice(1))) return true
     }
   }
   return false
@@ -107,7 +136,7 @@ export const register: Register = on => {
       (input.tool === 'Bash' && typeof input.command === 'string' && isCodeSearch(input.command))
     if (!isSearch || turn.usedCodegraph || turn.reminded) return next(e)
 
-    const root = await codegraphRoot($, roots)
+    const root = await codegraphRoot($, roots, input.tool === 'Bash' ? cdTarget(String(input.command)) : null)
     if (!root) return next(e)
 
     turn.reminded = true
