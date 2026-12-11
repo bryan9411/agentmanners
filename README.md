@@ -91,7 +91,7 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 |---|---|---|
 | [`/init-project`](skills/init-project/README.md) | 找出專案的檢查指令並試跑，寫進規則檔 | `/init-project` |
 | [`/diff-review`](skills/diff-review/README.md) | commit 前檢查改動：資安、邊界情況、前後端對不對得上、效能（N+1、沒分頁、缺索引）與外部呼叫逾時 | `/diff-review` |
-| [`/handoff`](skills/handoff/README.md) | 上下文太長時存 session 摘要，`/clear` 後用 `resume` 接著做；記下決定、檢查結果與 git 狀態，每個專案最多留 5 份 | `/handoff`、`/handoff resume` |
+| [`/handoff`](skills/handoff/README.md) | 上下文太長時存 session 摘要，`/clear` 後用 `resume` 接著做；記下決定與限制、檢查結果、未驗證項目與 git 狀態，`list` 看有哪些主題，每個專案最多留 5 份 | `/handoff`、`/handoff list`、`/handoff resume` |
 | [`/clarify`](skills/clarify/README.md) | 需求模糊時，只問缺的部分（最多 3 題），改寫成清楚的指令，回 `OK` 才執行 | `/clarify 幫我修登入閃退` |
 | [`/locate`](skills/locate/README.md) | 在不熟的專案找程式碼，列出最多 5 個「檔案:行號」 | `/locate 結帳按鈕沒反應` |
 | [`/quick-fix`](skills/quick-fix/README.md) | 貼上錯誤訊息，找出根因並用最小改動修好 | `/quick-fix TypeError: ...` |
