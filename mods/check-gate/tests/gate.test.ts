@@ -160,6 +160,20 @@ test('new lines ignore numbers that only moved', () => {
   expect(newLines(`src/b.ts(1,1): error TS2304: Cannot find name 'x'.`, base).length).toBe(1)
 })
 
+test('continuation lines of an old tsc error are not new, even when their text changes', () => {
+  const head = `src/auth.ts(66,19): error TS2322: Type 'A' is not assignable to type 'B'.`
+  const base = fingerprints(`${head}\n  Type '{ user: U; } | { orders: O; }' is not assignable to type 'S'.`)
+  expect(newLines(`${head}\n  Type '{ orders: O; } | { user: U; }' is not assignable to type 'S'.`, base)).toEqual([])
+  // 新的 tsc 錯誤，連同縮排的說明行都算新的
+  const fresh = `src/new.ts(1,1): error TS2322: Type 'X' is not assignable to type 'Y'.\n  Property 'z' is missing.`
+  expect(newLines(fresh, base).length).toBe(2)
+})
+
+test('eslint errors under a file that already had errors are still new', () => {
+  const base = fingerprints('/proj/src/a.ts\n  3:1  error  Unexpected var  no-var')
+  expect(newLines('/proj/src/a.ts\n  9:1  error  x is not defined  no-undef', base).length).toBe(1)
+})
+
 test('Commands lines without backticks are read; plain prose is not', () => {
   const md = '## Commands\n- Typecheck: pnpm tsc --noEmit\n- Lint: pnpm lint\n- Tests: run them before you commit\n'
   expect(checkCommands(md)).toEqual(['pnpm tsc --noEmit', 'pnpm lint'])

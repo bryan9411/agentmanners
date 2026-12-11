@@ -36,13 +36,19 @@ export function fingerprints(output: string): Set<string> {
   return new Set(output.split('\n').map(fingerprint).filter(Boolean))
 }
 
+// tsc 錯誤的第一行；後面縮排的說明行裡 union 型別的順序每次跑都可能不同
+const TSC_HEAD = /: error TS\d+:/
+
 // 這次輸出裡、基準沒有的行（保留原文，最多 limit 行）
 export function newLines(output: string, baseline: ReadonlySet<string>, limit = 30): string[] {
   const out: string[] = []
   const seen = new Set<string>()
+  let oldTscError = false
   for (const raw of output.split('\n')) {
     const line = raw.replace(/\x1b\[[0-9;]*m/g, '').trimEnd()
     const f = fingerprint(line)
+    if (!/^\s/.test(line)) oldTscError = TSC_HEAD.test(line) && baseline.has(f)
+    else if (oldTscError) continue
     if (!f || baseline.has(f) || seen.has(f)) continue
     seen.add(f)
     out.push(line)
