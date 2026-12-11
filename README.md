@@ -165,7 +165,7 @@ Skill 也一樣：同一個 Skill 會依你選的 AI 各裝一份適合的版本
 | mod | 一句話 |
 |---|---|
 | [`turn-cards`](mods/turn-cards/README.md) | 你的問題變成卡片，工作中即時顯示進度，每輪結尾寫出用量、快取省下的 token 與估計花費 |
-| [`status-bar`](mods/status-bar/README.md) | 彩色狀態列：模型、git 分支、上下文用量（用到 60% 提醒先 `/handoff` 再開新對話）、方案用量、花費 |
+| [`status-bar`](mods/status-bar/README.md) | 彩色狀態列：模型、git 分支、上下文用量（用到自動壓縮視窗 60% 或 200k 提醒先 `/handoff` 再開新對話）、方案用量、花費 |
 | [`diff-view`](mods/diff-view/README.md) | 改檔的 diff 和指令群組預設收合成一行中文摘要，點一下單獨展開，成功失敗一眼看出 |
 | [`code-frame`](mods/code-frame/README.md) | 回答裡的程式碼區塊加框，標出語言和行數 |
 | [`reply-style`](mods/reply-style/README.md) | 回答排版美化：標題、清單、行內程式碼上色，「注意／警告」變成彩色框 |
@@ -281,7 +281,7 @@ Claude Code 會自動讀 `CLAUDE.local.md`，Antigravity 會自動讀 `.agents/r
 
 | 工具 | 怎麼看上下文用量 |
 |---|---|
-| Claude Code | 裝 [`status-bar`](mods/status-bar/README.md)，60% 起會提醒；或輸入 `/context` |
+| Claude Code | 裝 [`status-bar`](mods/status-bar/README.md)，用到自動壓縮視窗 60% 或 200k 起會提醒；或輸入 `/context` |
 | Codex | 輸入 `/status`；或用 `/statusline` 把 `context-remaining` 固定在底部（0.171 版起） |
 | Antigravity | 桌面版到 Settings → Appearance → Advanced Settings 打開上下文用量指示（預設關閉）；CLI 輸入 `/context`；網頁版目前沒有 |
 

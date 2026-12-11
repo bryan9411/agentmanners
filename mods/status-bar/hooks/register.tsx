@@ -1,7 +1,7 @@
 import type { EngineInterface, Register } from 'claude-code'
 import { loadTheme, themed, watchTheme } from './theme'
 
-// 狀態列：模型 · effort │ 路徑 │ git 分支 │ ctx（70% 起加開新對話提醒）│ 5h／7d 用量 │ 花費（深色 Mocha、淺色 Latte 色塊，見 theme.ts）
+// 狀態列：模型 · effort │ 路徑 │ git 分支 │ ctx（到自動壓縮視窗 60% 或 200k 起加開新對話提醒）│ 5h／7d 用量 │ 花費（深色 Mocha、淺色 Latte 色塊，見 theme.ts）
 // 狀態列這個元件只在終端機出現；保險起見仍判斷，其他介面一律照原樣。
 
 const C = themed(p => ({
@@ -96,12 +96,31 @@ function limitText(w: RateLimit | undefined, label: string, now: number): { text
 
 const pctColor = (pct: number) => (pct >= 80 ? C.red : pct >= 50 ? C.yellow : C.green)
 
-// 上下文用到 60% 起提醒先 /handoff 再開新對話：自動壓縮可能在 73% 左右就發生，存摘要本身也要用掉一些上下文；85% 起改紅色
+// 提醒先 /handoff 再開新對話：用到自動壓縮視窗的 60%，或用到 200k，先到者為準；85% 起改紅色
+// 比對自動壓縮視窗而非模型上限：1M 模型預設約 367k 就壓縮，比對 1M 的 60%（600k）永遠等不到
+// 200k：長上下文超過這個量後品質明顯下降；存摘要本身也要用掉一些上下文
 export const CTX_HINT_PCT = 60
+export const CTX_HINT_TOKENS = 200_000
+// 壓縮視窗用本機估算讀取（不呼叫 API），每 60 秒才重讀一次，跟上 /autocompact、/model 的變更
+const WINDOW_TTL_MS = 60_000
 const hintColor = (pct: number) => (pct >= 85 ? C.red : C.yellow)
+
+// 自動壓縮視窗（token），0 表示讀不到；at 是上次讀取的時間
+type CompactWindow = { at: number; max: number }
+
+async function compactWindow($: EngineInterface, cw: CompactWindow, now: number): Promise<number> {
+  if (now - cw.at < WINDOW_TTL_MS) return cw.max
+  cw.at = now
+  cw.max = await $.session
+    .usage({ breakdown: 'summary' })
+    .then(u => u.context?.breakdown?.rawMaxTokens ?? 0)
+    .catch(() => 0)
+  return cw.max
+}
 
 export const register: Register = on => {
   const ef: Effort = { turn: null, settingsAtTurn: null }
+  const cw: CompactWindow = { at: -Infinity, max: 0 }
 
   // 只在有終端機的時候，每 5 秒重畫一次狀態列：/effort 切換、git 狀態變化能及時反映
   // 換主題立刻跟上
@@ -145,14 +164,19 @@ export const register: Register = on => {
     const home = cwd.match(/^\/Users\/[^/]+|^\/home\/[^/]+/)?.[0]
     const dir = home ? `~${cwd.slice(home.length)}` : cwd
 
-    // ctx：目前用掉的上下文 token / 模型上限；顏色看離自動壓縮多近
-    const ctx = usage?.context
-    const pct = ctx?.percent ?? 0
-    const ctxColor = pctColor(pct)
-    const ctxText = ctx ? `ctx ${short(ctx.tokens ?? 0)}/${short(ctx.window)}` : null
-    const ctxHint = ctx && pct >= CTX_HINT_PCT ? '⚠ 建議 /handoff 後開新對話' : null
-    // 方案的 5 小時、7 天用量（API key 等沒有方案限制的情況就不顯示）
     const now = await $.clock.now().catch(() => Date.now())
+
+    // ctx：目前用掉的上下文 token / 模型上限；顏色、提醒看離自動壓縮視窗多近（讀不到就用模型上限）
+    const ctx = usage?.context
+    const tokens = ctx?.tokens ?? 0
+    const cwMax = ctx ? await compactWindow($, cw, now) : 0
+    const limit = ctx ? (cwMax > 0 ? Math.min(cwMax, ctx.window) : ctx.window) : 0
+    const pct = cwMax > 0 && limit > 0 ? Math.round((tokens / limit) * 100) : (ctx?.percent ?? 0)
+    const ctxColor = pctColor(pct)
+    const ctxText = ctx ? `ctx ${short(tokens)}/${short(ctx.window)}` : null
+    const ctxHint =
+      ctx && (pct >= CTX_HINT_PCT || tokens >= CTX_HINT_TOKENS) ? '⚠ 建議 /handoff 後開新對話' : null
+    // 方案的 5 小時、7 天用量（API key 等沒有方案限制的情況就不顯示）
     const limits = (usage?.rateLimits ?? []) as readonly RateLimit[]
     const five = limitText(limits.find(w => w.kind === 'five_hour'), '5h', now)
     const seven = limitText(limits.find(w => w.kind === 'seven_day'), '7d', now)

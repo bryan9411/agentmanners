@@ -11,12 +11,15 @@ const NOW = Date.parse('2026-12-07T10:00:00Z')
 type TestOn = Parameters<Extract<Parameters<typeof test>[1], (...args: never[]) => unknown>>[1]
 
 // 測試環境沒有真的 session，給固定值；effortLevel 可以在測試中途改
-function stubs(on: TestOn, settings: { effortLevel?: string }, rateLimits: unknown[] = [], context = { tokens: 39_000, window: 1_000_000, percent: 4 }) {
+// rawMaxTokens：自動壓縮視窗，只在呼叫帶 breakdown 時回傳；不給就當讀不到
+function stubs(on: TestOn, settings: { effortLevel?: string }, rateLimits: unknown[] = [], context = { tokens: 39_000, window: 1_000_000, percent: 4 }, rawMaxTokens?: number) {
   on('session.model', () => ({ value: 'claude-opus-5-5' }))
   on('session.cwd', () => ({ value: '/Users/someone/Documents/Baton' }))
-  on('session.usage', () => ({
-    value: { startedAt: 0, context, rateLimits, cost: { usd: 0.15 } },
-  }) as never)
+  on('session.usage', (_, e) => {
+    const asked = (e as { breakdown?: unknown } | undefined)?.breakdown !== undefined
+    const breakdown = asked && rawMaxTokens !== undefined ? { rawMaxTokens } : undefined
+    return { value: { startedAt: 0, context: { ...context, breakdown }, rateLimits, cost: { usd: 0.15 } } } as never
+  })
   on('clock.now', () => ({ value: NOW }) as never)
   on('settings.read', () => ({ value: { ...settings } }) as never)
   on('env.get', () => ({ value: undefined }) as never)
@@ -95,5 +98,32 @@ test('context at 60% or more: suggests /handoff then a new conversation', async 
   const shown = await texts(ui)
   expect(shown).toContain(' ctx 620k/1M ')
   expect(shown).toContain(' ⚠ 建議 /handoff 後開新對話 ')
+  await ui.unmount()
+})
+
+test('1M model compacting at 400k: measures against the compaction window', async ($, on) => {
+  stubs(on, { effortLevel: 'medium' }, [], { tokens: 250_000, window: 1_000_000, percent: 25 }, 400_000)
+  const ui = await $.ui.mount({ ...BAR, surface: 'terminal' })
+  const shown = await texts(ui)
+  expect(shown).toContain(' ctx 250k/1M ')
+  expect(shown).toContain(' ⚠ 建議 /handoff 後開新對話 ')
+  await ui.unmount()
+})
+
+test('200k or more tokens: suggests /handoff even under 60% of the window', async ($, on) => {
+  stubs(on, { effortLevel: 'medium' }, [], { tokens: 210_000, window: 1_000_000, percent: 21 }, 1_000_000)
+  const ui = await $.ui.mount({ ...BAR, surface: 'terminal' })
+  const shown = await texts(ui)
+  expect(shown).toContain(' ctx 210k/1M ')
+  expect(shown).toContain(' ⚠ 建議 /handoff 後開新對話 ')
+  await ui.unmount()
+})
+
+test('200k model under 60%: no suggestion', async ($, on) => {
+  stubs(on, { effortLevel: 'medium' }, [], { tokens: 100_000, window: 200_000, percent: 50 }, 200_000)
+  const ui = await $.ui.mount({ ...BAR, surface: 'terminal' })
+  const shown = await texts(ui)
+  expect(shown).toContain(' ctx 100k/200k ')
+  expect(shown).not.toContain('建議 /handoff')
   await ui.unmount()
 })
