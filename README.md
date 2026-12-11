@@ -142,7 +142,17 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 
 - 例如：`bash setup.sh --update --report=full --rules=core`。
 
-規則原文見 [`global-rules.en.md`](global-rules.en.md)（用英文寫，AI 遵守得比較準；`{{...}}` 是安裝時依設定替換的位置）。
+**各 AI 的差別**：三個 AI 共用同一份基礎規則；Antigravity、Codex 沒有 mod 可以守門，另外加一段補充規則，Claude Code 則交給守門類 mod 擋。
+
+| 補充規則 | 對應 Claude Code 的 mod |
+|---|---|
+| 寫檔、commit、push 前先檢查有沒有金鑰，有就停下來問；輸出裡看到金鑰不重複印出 | [`secret-guard`](mods/secret-guard/README.md) |
+| 遞迴刪除、`git push --force`、資料庫 migration、裝指定套件、下載腳本直接執行前，先說會動到什麼，等你回 `OK` | [`blast-radius`](mods/blast-radius/README.md) |
+| 有改檔的回合，回覆前先跑 typecheck、lint，改出新錯誤先修（3 次沒過就回報） | [`check-gate`](mods/check-gate/README.md) |
+
+Skill 也一樣：同一個 Skill 會依你選的 AI 各裝一份適合的版本（例如 `/learn` 給 Claude Code 用 `.claude/skills/`，給 Codex 用 `AGENTS.local.md`），不用另外選。
+
+規則原文見 [`global-rules.en.md`](global-rules.en.md)（共用）和 [`rules/`](rules)（各 AI 的補充）；用英文寫，AI 遵守得比較準；`{{...}}` 是安裝時依設定替換的位置。
 
 ## mod（只支援 Claude Code）
 
@@ -289,7 +299,7 @@ bash scripts/release.sh
 
 | 步驟 | 內容 |
 |---|---|
-| 1. 檢查 | 在 main、改動都已 commit、跟 GitHub 同步、說明文件檢查、`--config` 設定選單測試、預演安裝全部項目、mod 測試（比較慢的檢查在你選版本時就同時在背景跑） |
+| 1. 檢查 | 在 main、改動都已 commit、跟 GitHub 同步、說明文件檢查、`--config` 設定選單測試、安裝測試、預演安裝全部項目、mod 測試（比較慢的檢查在你選版本時就同時在背景跑） |
 | 2. 確認 | 列出版本變化和這次包含的 commit，回 `y` 才發佈 |
 | 3. 發佈 | 改 `VERSION`、commit、打 tag，main 和 tag 一起 push |
 | 4. 驗證 | 等 GitHub 自動檢查的結果 |

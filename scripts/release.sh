@@ -121,6 +121,8 @@ trap 'exit 143' TERM
 
 bash scripts/test-config.sh >"$TMP/config.log" 2>&1 &
 CONFIG_PID=$!
+bash scripts/test-install.sh >"$TMP/install.log" 2>&1 &
+INSTALL_PID=$!
 
 # 假的 claude 指令：預演不會真的執行 claude，這樣也不會讀到你的 Claude Code 設定
 mkdir -p "$TMP/home/.claude" "$TMP/bin"
@@ -213,6 +215,8 @@ ok "每個 Skill、mod 都有 README，連結都有效"
 say "  等背景檢查跑完（設定選單測試、預演安裝、mod 測試）…"
 wait "$CONFIG_PID" || { say "$(cat "$TMP/config.log")"; die "--config 設定選單測試沒過。"; }
 ok "--config 設定選單測試通過"
+wait "$INSTALL_PID" || { say "$(cat "$TMP/install.log")"; die "安裝測試沒過。"; }
+ok "安裝測試通過（各 AI 的規則、Skill 版本、mod、更新、移除）"
 
 if ! wait "$DRY_PID"; then
   say "${DIM}$(tail -n 15 "$TMP/dry-run.log")${R}"

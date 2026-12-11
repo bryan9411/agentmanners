@@ -16,6 +16,9 @@ MARK_START="<!-- WORKFLOW_START -->"
 MARK_END="<!-- WORKFLOW_END -->"
 
 ALL_TOOLS="claude antigravity codex"
+# 有自己補充規則（rules/<工具>.en.md）的工具：沒有 mod 守門，規則要寫得比 Claude Code 多。
+# 補充規則插在全域規則的 {{TOOL_RULES}} 那一行；不在清單裡的工具整行刪除
+TOOLS_WITH_RULES="antigravity codex"
 REQUIRED_SKILLS="init-project diff-review handoff"
 OPTIONAL_SKILLS="clarify locate quick-fix mvp-spec commit learn"
 
@@ -472,6 +475,12 @@ tool_local_rule_line() {
       ;;
     *) die "內部錯誤：未知的工具代號「$1」。" ;;
   esac
+}
+
+# tool_has_rules <工具>：有沒有自己的補充規則 rules/<工具>.en.md
+tool_has_rules() {
+  case " $TOOLS_WITH_RULES " in *" $1 "*) return 0 ;; esac
+  return 1
 }
 
 # 選用 Skill 的一句話說明（選單用）
@@ -1225,8 +1234,9 @@ RT_TOOL="" RT_RULE_NAME="" RT_SKILLS_DIR="" RT_LOCAL_FILE="" RT_LOCAL_LINE=""
 # {{RULE_FILE}}、{{LOCAL_FILE}}、{{SKILLS_DIR}}、{{REPORT_LIMIT}} 就地替換；
 # <!-- SECTION:x --> 段落在 --rules=core 時拿掉；{{LOCAL_RULE_LINE}} 所在行整行換成規則行，值為空則刪除該行
 # <!-- TOOL:a,b --> 到 <!-- /TOOL --> 的段落只留給列出的工具（整行標記，不可巢狀）
+# {{TOOL_RULES}} 所在行整行換成 <補充規則檔>（已渲染好的檔案）的內容；沒給就刪除該行
 render_template() {
-  local src=$1 tool=$2 out=$3 rule_name local_file local_line skills_dir
+  local src=$1 tool=$2 out=$3 trules=${4:-} rule_name local_file local_line skills_dir
   local report_limit
   case "$RULE_REPORT" in
     full) report_limit="concisely" ;;
@@ -1245,7 +1255,7 @@ render_template() {
   [ -d "$DIR_OF" ] || mkdir -p "$DIR_OF"
   # 用 index/substr 取代 gsub，避免替換值中的 & 或 \ 被當成特殊字元
   if ! awk -v rule="$rule_name" -v lfile="$local_file" -v lline="$local_line" -v sdir="$skills_dir" \
-    -v rlimit="$report_limit" -v scope="$RULE_SCOPE" -v tool="$tool" '
+    -v rlimit="$report_limit" -v scope="$RULE_SCOPE" -v tool="$tool" -v trules="$trules" '
     function repl(s, from, to,    i, res) {
       res = ""
       while ((i = index(s, from)) > 0) {
@@ -1264,6 +1274,11 @@ render_template() {
     tskip { next }
     index($0, "{{LOCAL_RULE_LINE}}") > 0 {
       if (lline != "") print lline
+      next
+    }
+    index($0, "{{TOOL_RULES}}") > 0 {
+      if (trules != "") { while ((getline l < trules) > 0) print l; close(trules) }
+      blank = 0
       next
     }
     # 選用段落：<!-- SECTION:x --> 到 <!-- /SECTION:x -->，core 時整段拿掉；標記行本身一律不輸出
@@ -1293,7 +1308,7 @@ render_template() {
   fi
 }
 
-# 渲染結果位置：$RENDER_DIR/<工具>/global-rules.md、$RENDER_DIR/<工具>/skills/<name>/SKILL.md
+# 渲染結果位置：$RENDER_DIR/<工具>/global-rules.md（已含補充規則 tool-rules.md）、$RENDER_DIR/<工具>/skills/<name>/SKILL.md
 
 # 一個 mod 要裝的檔案
 mod_files() {
@@ -1339,6 +1354,9 @@ stage_files() {
   fi
   fetch_archive
   fetch_file "global-rules.en.md"
+  for t in $SELECTED_TOOLS; do
+    ! tool_has_rules "$t" || fetch_file "rules/$t.en.md"
+  done
   for s in $SELECTED_SKILLS; do
     fetch_file "skills/$s/SKILL.md"
   done
@@ -1359,8 +1377,15 @@ stage_files() {
   [ ${#dirs[@]} = 0 ] || mkdir -p "${dirs[@]}"
 
   for t in $SELECTED_TOOLS; do
-    render_template "$SRC_DIR/global-rules.en.md" "$t" "$RENDER_DIR/$t/global-rules.md"
-    count=$((count + 1))
+    if tool_has_rules "$t"; then
+      # 補充規則先渲染（替換 {{RULE_FILE}} 等），再插進全域規則
+      render_template "$SRC_DIR/rules/$t.en.md" "$t" "$RENDER_DIR/$t/tool-rules.md"
+      render_template "$SRC_DIR/global-rules.en.md" "$t" "$RENDER_DIR/$t/global-rules.md" "$RENDER_DIR/$t/tool-rules.md"
+      count=$((count + 2))
+    else
+      render_template "$SRC_DIR/global-rules.en.md" "$t" "$RENDER_DIR/$t/global-rules.md"
+      count=$((count + 1))
+    fi
     for s in $SELECTED_SKILLS; do
       render_template "$SRC_DIR/skills/$s/SKILL.md" "$t" "$RENDER_DIR/$t/skills/$s/SKILL.md"
       count=$((count + 1))

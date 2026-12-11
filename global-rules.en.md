@@ -39,4 +39,5 @@ Bug fixes: read the full stack of the relevant error first (not the whole log), 
 After coding, run lint/typecheck/related tests from {{RULE_FILE}} Commands; done only when all pass. Checks not listed: skip and name them in the report. No Commands section at all: use obvious scripts (package.json/Makefile) and suggest /init-project in the report; never stop to ask. Pre-existing failures unrelated to the change: report them, don't fix.
 Keep check output small: run only tests related to the change (never the full suite unless asked); on failure read only the error summary (test runners: the tail; compilers/typecheck: the first error).
 Report {{REPORT_LIMIT}}: changed files, each check run with its result (the command and pass/fail, not just "tests pass"), root cause (bug fixes), chosen approach (if any), risks, paths worth manual check.
+{{TOOL_RULES}}
 <!-- WORKFLOW_END -->

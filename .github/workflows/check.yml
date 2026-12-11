@@ -20,6 +20,9 @@ jobs:
       - name: 設定選單測試（模擬終端機操作 --config，檢查寫出的規則檔與設定檔）
         run: bash scripts/test-config.sh
 
+      - name: 安裝測試（各 AI 拿到自己的規則與 Skill 版本，mod 只給 Claude Code，更新、移除）
+        run: bash scripts/test-install.sh
+
       - name: 準備假的家目錄與 claude 指令（預演不會真的執行 claude）
         run: |
           mkdir -p "$RUNNER_TEMP/home/.claude" "$RUNNER_TEMP/bin"
