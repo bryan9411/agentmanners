@@ -39,7 +39,7 @@ test('terminal: draws model, folder, branch, ctx and cost', async ($, on) => {
   expect(shown).toContain(' ~/Documents/Baton ')
   expect(shown).toContain(' ⎇ dev ± ')
   expect(shown).toContain(' ctx 39k/1M ')
-  expect(shown).not.toContain('建議開新對話')
+  expect(shown).not.toContain('建議 /handoff')
   expect(shown).toContain(' $0.15 ')
   await ui.unmount()
 })
@@ -89,11 +89,11 @@ test('a statusLine command of your own is left as it is', async ($, on) => {
   await ui.unmount()
 })
 
-test('context at 70% or more: suggests a new conversation', async ($, on) => {
-  stubs(on, { effortLevel: 'medium' }, [], { tokens: 720_000, window: 1_000_000, percent: 72 })
+test('context at 60% or more: suggests /handoff then a new conversation', async ($, on) => {
+  stubs(on, { effortLevel: 'medium' }, [], { tokens: 620_000, window: 1_000_000, percent: 62 })
   const ui = await $.ui.mount({ ...BAR, surface: 'terminal' })
   const shown = await texts(ui)
-  expect(shown).toContain(' ctx 720k/1M ')
-  expect(shown).toContain(' ⚠ 建議開新對話 ')
+  expect(shown).toContain(' ctx 620k/1M ')
+  expect(shown).toContain(' ⚠ 建議 /handoff 後開新對話 ')
   await ui.unmount()
 })

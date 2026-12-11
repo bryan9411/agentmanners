@@ -126,7 +126,7 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 | 修改範圍 | 只改任務需要的地方，不順手重構 |
 | 修 bug | 先看完整錯誤，追到根源再改，回報時用一行說明原因；專案有測試且能重現時，先寫一個測試確認它因這個 bug 失敗，再改程式讓它通過（不改測試；修 2 次沒好就停下來問） |
 | 找程式碼 | 只讀相關片段；專案有 `.codegraph/` 時，查邏輯、呼叫關係、依賴先用 CodeGraph；找錯誤訊息這類固定文字就直接搜尋 |
-| 省 token | 每次工具呼叫都會重送整段對話：彼此無關的讀檔、檢查合併成一次；跟結果無關的支線不查，選簡單的做法並註明；超過約 20 行的腳本（瀏覽器、量測）寫成暫存檔重複執行，只印精簡摘要；任務做完、下個需求無關時，用一行提醒開新對話（`/clear`）比較省；上下文很長、工作還要繼續，會提醒先 `/handoff` 存摘要再 `/clear` |
+| 省 token | 每次工具呼叫都會重送整段對話：彼此無關的讀檔、檢查合併成一次；跟結果無關的支線不查，選簡單的做法並註明；超過約 20 行的腳本（瀏覽器、量測）寫成暫存檔重複執行，只印精簡摘要；任務做完、下個需求無關時，用一行提醒開新對話（`/clear`）比較省；一個階段做完而對話已經很長，或發現要重讀讀過的檔案、想不起先前的決定，會提醒先 `/handoff` 存摘要再 `/clear`（什麼時候該存見[常見問題](#常見問題)） |
 | 查證 | 工具、API、指令、路徑、版本這類事實，寫進程式碼或文件前要先查官方文件、看原始碼或實跑，不憑記憶；自己能驗證的就自己驗證，不丟給你確認（需要安裝、登入或付費才問你）；對話回答能便宜查到就查，查不到就標「未驗證」或「推論」 |
 | 完成標準 | 自己跑 lint、typecheck 和相關測試，全部通過才算完成，再用 5 行內回報，附上跑了哪些檢查和結果 |
 | 同一件事糾正兩次 | 提議一行規則加進專案規則檔，你回 `OK` 才加 |
@@ -165,7 +165,7 @@ Skill 也一樣：同一個 Skill 會依你選的 AI 各裝一份適合的版本
 | mod | 一句話 |
 |---|---|
 | [`turn-cards`](mods/turn-cards/README.md) | 你的問題變成卡片，工作中即時顯示進度，每輪結尾寫出花費時間與 Token |
-| [`status-bar`](mods/status-bar/README.md) | 彩色狀態列：模型、git 分支、上下文用量（快滿時提醒開新對話）、方案用量、花費 |
+| [`status-bar`](mods/status-bar/README.md) | 彩色狀態列：模型、git 分支、上下文用量（用到 60% 提醒先 `/handoff` 再開新對話）、方案用量、花費 |
 | [`diff-view`](mods/diff-view/README.md) | 改檔的 diff 和指令群組預設收合成一行中文摘要，點一下單獨展開，成功失敗一眼看出 |
 | [`code-frame`](mods/code-frame/README.md) | 回答裡的程式碼區塊加框，標出語言和行數 |
 | [`reply-style`](mods/reply-style/README.md) | 回答排版美化：標題、清單、行內程式碼上色，「注意／警告」變成彩色框 |
@@ -275,6 +275,15 @@ mod 與設定檔放在 `~/.config/agentmanners/`，不要手動刪除，要移�
 
 **本機補充檔（`*.local.md`）在各工具有差別嗎？**
 Claude Code 會自動讀 `CLAUDE.local.md`，Antigravity 會自動讀 `.agents/rules/local.md`（檔頭要有 `trigger: always_on`，`/init-project`、`/learn` 會自動加上）。Codex 沒有原生的本機補充檔，`AGENTS.local.md` 是靠全域規則提醒 AI 去讀，偶爾會漏讀，提醒它一句就好。
+
+**什麼時候該 `/handoff`？各 AI 怎麼看上下文用量？**
+用量過半、剛好做完一個階段時最好；最晚 60%，因為自動壓縮可能在 73% 左右就發生，存摘要本身也要用掉一些上下文。快做完的小任務就直接做完。不管用量多少，AI 開始重讀讀過的檔案、想不起先前的決定，或同一個錯誤一直修不好時，也該存了。AI 自己看不到用量數字，要靠你看：
+
+| 工具 | 怎麼看上下文用量 |
+|---|---|
+| Claude Code | 裝 [`status-bar`](mods/status-bar/README.md)，60% 起會提醒；或輸入 `/context` |
+| Codex | 輸入 `/status`；或用 `/statusline` 把 `context-remaining` 固定在底部（0.171 版起） |
+| Antigravity | 桌面版到 Settings → Appearance → Advanced Settings 打開上下文用量指示（預設關閉）；CLI 輸入 `/context`；網頁版目前沒有 |
 
 **已經有同名的 Skill 怎麼辦？**
 安裝時會問要跳過（預設）還是覆蓋；加 `--yes` 安裝時一律跳過。選覆蓋的話，原本的資料夾會先備份到 `~/.config/agentmanners/backup/<工具>/<名稱>/`，移除時會問要不要搬回來。

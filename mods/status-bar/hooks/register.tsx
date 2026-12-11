@@ -96,8 +96,8 @@ function limitText(w: RateLimit | undefined, label: string, now: number): { text
 
 const pctColor = (pct: number) => (pct >= 80 ? C.red : pct >= 50 ? C.yellow : C.green)
 
-// 上下文用到 70% 起提醒開新對話（快自動壓縮時品質會下降）；85% 起改紅色
-export const CTX_HINT_PCT = 70
+// 上下文用到 60% 起提醒先 /handoff 再開新對話：自動壓縮可能在 73% 左右就發生，存摘要本身也要用掉一些上下文；85% 起改紅色
+export const CTX_HINT_PCT = 60
 const hintColor = (pct: number) => (pct >= 85 ? C.red : C.yellow)
 
 export const register: Register = on => {
@@ -150,7 +150,7 @@ export const register: Register = on => {
     const pct = ctx?.percent ?? 0
     const ctxColor = pctColor(pct)
     const ctxText = ctx ? `ctx ${short(ctx.tokens ?? 0)}/${short(ctx.window)}` : null
-    const ctxHint = ctx && pct >= CTX_HINT_PCT ? '⚠ 建議開新對話' : null
+    const ctxHint = ctx && pct >= CTX_HINT_PCT ? '⚠ 建議 /handoff 後開新對話' : null
     // 方案的 5 小時、7 天用量（API key 等沒有方案限制的情況就不顯示）
     const now = await $.clock.now().catch(() => Date.now())
     const limits = (usage?.rateLimits ?? []) as readonly RateLimit[]
