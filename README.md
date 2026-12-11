@@ -164,7 +164,7 @@ Skill 也一樣：同一個 Skill 會依你選的 AI 各裝一份適合的版本
 
 | mod | 一句話 |
 |---|---|
-| [`turn-cards`](mods/turn-cards/README.md) | 你的問題變成卡片，工作中即時顯示進度，每輪結尾寫出花費時間與 Token |
+| [`turn-cards`](mods/turn-cards/README.md) | 你的問題變成卡片，工作中即時顯示進度，每輪結尾寫出用量、快取省下的 token 與估計花費 |
 | [`status-bar`](mods/status-bar/README.md) | 彩色狀態列：模型、git 分支、上下文用量（用到 60% 提醒先 `/handoff` 再開新對話）、方案用量、花費 |
 | [`diff-view`](mods/diff-view/README.md) | 改檔的 diff 和指令群組預設收合成一行中文摘要，點一下單獨展開，成功失敗一眼看出 |
 | [`code-frame`](mods/code-frame/README.md) | 回答裡的程式碼區塊加框，標出語言和行數 |

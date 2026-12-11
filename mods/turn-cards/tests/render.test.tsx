@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { commandStyle, originLabel } from '../hooks/register'
+import { commandStyle, endSegments, originLabel } from '../hooks/register'
 
 const prompt = (requestId: string, text: string, isExpanded = false) => ({
   plugin: 'turn-cards',
@@ -134,7 +134,7 @@ test('terminal: the end-of-turn line does not list the files changed this turn',
 
   const ui = await $.ui.mount({ ...END, surface: 'terminal' })
   const shown = await texts(ui)
-  expect(shown).toContain('完成 · 21s · ')
+  expect(shown).toContain('✓ 完成 21s')
   expect(shown).not.toContain('hello.js')
   await ui.unmount()
 })
@@ -154,7 +154,7 @@ test('terminal: the end-of-turn line shows this turn\'s tokens and estimated cos
   } as never)
 
   const ui = await $.ui.mount({ ...END, requestId: 'end-usage', surface: 'terminal' })
-  expect(await texts(ui)).toContain('完成 · 21s · ↑120k ↓3k 約$0.42 · ')
+  expect(await texts(ui)).toContain('✓ 完成 21s · ↑120k −99k · 約 $0.42')
   await ui.unmount()
 })
 
@@ -174,7 +174,7 @@ test('desktop: everything stays as Claude Code draws it', async ($, on) => {
     const ui = await $.ui.mount({ ...site, surface: 'desktop' })
     const shown = await texts(ui)
     expect(shown).not.toContain(' 你 #')
-    expect(shown).not.toContain('完成 ·')
+    expect(shown).not.toContain('✓ 完成')
     await ui.unmount()
   }
 })
@@ -224,7 +224,7 @@ test('terminal: the end-of-turn line shows CodeGraph queries and searches codegr
   await $.turn.complete({ answer: 'done' } as never)
 
   const ui = await $.ui.mount({ ...END, requestId: 'end-cg', surface: 'terminal' })
-  expect(await texts(ui)).toContain('完成 · 21s · CodeGraph 2 次、擋下 1 次搜尋 · ')
+  expect(await texts(ui)).toContain('CodeGraph 2 次、擋下 1 次搜尋')
   await ui.unmount()
 })
 
@@ -296,4 +296,11 @@ test('command output styles', () => {
   expect(commandStyle('a\nb\n', false)).toBe('box')
   expect(commandStyle('one line\n', false)).toBe('line')
   expect(commandStyle('boom', true)).toBe('error')
+})
+
+test('end-of-turn segments: old records without cache data still show, no savings guessed', () => {
+  const texts = endSegments({ at: 0, files: [], tok: { in: 5000, out: 200 }, usd: 0.1 }).map(g => g.text)
+  expect(texts.some(t => t.startsWith('−'))).toBe(false)
+  expect(texts).toContain('約 $0.10')
+  expect(texts).toContain('↑5k')
 })

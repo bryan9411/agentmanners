@@ -15,6 +15,7 @@ const C = themed(p => ({
   overlay: p.overlay,
   divider: p.muted,
   red: p.red,
+  text: p.text,
 }))
 
 // 送出問題或一輪結束後，多久內第一次畫出的列才算「這次的」，才標上時間
@@ -41,13 +42,22 @@ type PromptRecord = { n: number; t: number | null }
 // 存在 $.store 的每輪結尾：結束時間、改過的檔案、這輪的 Token（送出含快取／輸出）與估計花費
 // tok、usd 是後來加的，舊紀錄沒有，就不顯示
 // cg 是後來加的：這輪查 CodeGraph 幾次（q）、codegraph-guard 擋下幾次全專案搜尋（b）
+// cr 是後來加的：這輪從快取讀的輸入 Token，用來算快取省下多少
 type EndRecord = {
   at: number
   files: string[]
   tok?: { in: number; out: number }
   usd?: number
   cg?: { q: number; b: number }
+  cr?: number
 }
+
+// 快取讀取的價格是一般輸入的 0.1 倍（Anthropic 價目表），所以每讀 1 個快取 Token 省下 0.9 個
+const CACHE_SAVING = 0.9
+
+// 結尾那一行的一段：文字、顏色、要不要加粗；drop 越大越先在窄螢幕被拿掉（0 = 一定留著）
+// tight：和前一段只隔一個空格（↑120k −99k 是一組），不用「 · 」
+type Segment = { text: string; color: keyof typeof C; bold?: boolean; drop: number; tight?: boolean }
 
 // 這一輪到目前為止做了什麼：工作中顯示在轉圈那一行
 type Progress = { reads: Set<string>; bash: number; search: number; codegraph: number }
@@ -92,30 +102,27 @@ function hhmm(ms: number): string {
   return `${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
-// 把 token 數寫短：8123 → 8k、1234567 → 1.2M（和 status-bar 同一種寫法）
-function short(n: number): string {
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`
-  if (n >= 1000) return `${Math.round(n / 1000)}k`
-  return String(n)
-}
-
-// 「↑1.2M ↓3k 約$0.42」：↑ 送出（含快取讀寫），↓ 模型輸出；花費是 Claude Code 的估計值，不是帳單
-function usageText(record: EndRecord): string {
-  const parts: string[] = []
+// 每輪結尾要顯示的各段：↑送出 −快取省下 → 實際約花多少 → CodeGraph → 時間
+// 花費是 Claude Code 的估計值，不是帳單；舊紀錄缺的欄位就不顯示
+export function endSegments(record: EndRecord): Segment[] {
+  const out: Segment[] = []
   const tok = record.tok
-  if (tok && typeof tok.in === 'number' && typeof tok.out === 'number') parts.push(`↑${short(tok.in)} ↓${short(tok.out)}`)
-  if (typeof record.usd === 'number') parts.push(`約$${record.usd.toFixed(2)}`)
-  return parts.join(' ')
-}
-
-// 「CodeGraph 2 次、擋下 1 次搜尋」：兩個都是 0 就不顯示
-function codegraphText(record: EndRecord): string {
+  if (tok && typeof tok.in === 'number') {
+    out.push({ text: `↑${short(tok.in)}`, color: 'subtext', drop: 0 })
+    if (typeof record.cr === 'number' && record.cr > 0) {
+      out.push({ text: `−${short(record.cr * CACHE_SAVING)}`, color: 'green', drop: 0, tight: true })
+    }
+  }
+  if (typeof record.usd === 'number') out.push({ text: `約 $${record.usd.toFixed(2)}`, color: 'peach', bold: true, drop: 0 })
   const cg = record.cg
-  if (!cg || typeof cg.q !== 'number' || typeof cg.b !== 'number') return ''
-  const parts: string[] = []
-  if (cg.q > 0) parts.push(`CodeGraph ${cg.q} 次`)
-  if (cg.b > 0) parts.push(`擋下 ${cg.b} 次搜尋`)
-  return parts.join('、')
+  if (cg && typeof cg.q === 'number' && typeof cg.b === 'number') {
+    const parts: string[] = []
+    if (cg.q > 0) parts.push(`CodeGraph ${cg.q} 次`)
+    if (cg.b > 0) parts.push(`擋下 ${cg.b} 次搜尋`)
+    if (parts.length > 0) out.push({ text: parts.join('、'), color: 'sky', drop: 4 })
+  }
+  out.push({ text: `${hhmm(record.at)} 結束`, color: 'overlay', drop: 5 })
+  return out
 }
 
 // 「讀 6 檔 · 搜 2 · 跑 3 指令 · 改 1 檔」：是 0 的項目不顯示
@@ -127,6 +134,13 @@ function progressText(p: Progress, edited: number): string {
   if (p.bash > 0) parts.push(`跑 ${p.bash} 指令`)
   if (edited > 0) parts.push(`改 ${edited} 檔`)
   return parts.join(' · ')
+}
+
+// 把 token 數寫短：8123 → 8k、1234567 → 1.2M（和 status-bar 同一種寫法）
+function short(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`
+  if (n >= 1000) return `${Math.round(n / 1000)}k`
+  return String(Math.round(n))
 }
 
 function duration(ms: number): string {
@@ -188,7 +202,7 @@ function truncate(text: string, max: number): string {
 // 這次執行的狀態：每一列第一次畫出時決定好的內容，重畫時沿用
 type State = {
   prompts: Map<string, PromptRecord>
-  ends: Map<string, string>
+  ends: Map<string, Segment[]>
   submittedAt: number | null
   files: Set<string>
   progress: Progress
@@ -243,7 +257,7 @@ async function promptRecord($: EngineInterface, st: State, id: string): Promise<
 }
 
 // 每輪結尾的摘要：存在本機，/resume 回到舊對話時照樣顯示
-async function endSummary($: EngineInterface, st: State, id: string): Promise<string> {
+async function endSummary($: EngineInterface, st: State, id: string): Promise<Segment[]> {
   const cached = st.ends.get(id)
   if (cached !== undefined) return cached
 
@@ -268,15 +282,8 @@ async function endSummary($: EngineInterface, st: State, id: string): Promise<st
     }
   }
 
-  let summary = ''
-  if (record && typeof record.at === 'number') {
-    // 改了哪些檔不列在這裡（路徑太長會讓分隔線斷成好幾行），改檔結果本身已有摘要
-    const cg = codegraphText(record)
-    if (cg) summary += ` · ${cg}`
-    const usage = usageText(record)
-    if (usage) summary += ` · ${usage}`
-    summary += ` · ${hhmm(record.at)}`
-  }
+  // 改了哪些檔只寫檔數，不列路徑（路徑太長會讓分隔線斷成好幾行）
+  const summary = record && typeof record.at === 'number' ? endSegments(record) : []
   st.ends.set(id, summary)
   return summary
 }
@@ -355,6 +362,7 @@ export const register: Register = on => {
         in: u.input_tokens + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0),
         out: u.output_tokens,
       }
+      end.cr = u.cache_read_input_tokens ?? 0
     }
     const usd = (await $.session.usage().catch(() => null))?.cost?.usd
     if (typeof usd === 'number' && st.usdAtStart !== null) end.usd = Math.max(0, usd - st.usdAtStart)
@@ -491,7 +499,6 @@ export const register: Register = on => {
     )
   })
 
-  // 每輪結尾：「──── 完成 · 8s · CodeGraph 2 次 · ↑120k ↓3k 約$0.42 · 14:12 ────」
   // 斜線指令的輸出：內容照 Claude Code 原樣，只在外面加框或指令名稱
   on('ui.render', { component: 'CommandOutput' }, async ($, e, next) => {
     if (e.surface !== 'terminal') return next(e)
@@ -521,17 +528,35 @@ export const register: Register = on => {
   on('ui.render', { component: 'TurnDuration' }, async ($, e, next) => {
     if (e.surface !== 'terminal' || e.props.isExpanded || e.props.waitingFor) return next(e)
 
-    const summary = await endSummary($, st, e.requestId)
-    const label = ` 完成 · ${duration(e.props.durationMs)}${summary} `
-
-    const width = Math.max(cells(label) + 4, (e.viewport?.columns ?? 80) - 2)
-    const left = Math.floor((width - cells(label)) / 2)
-    const right = width - cells(label) - left
+    // 每輪結尾：「── ✓ 完成 21s · ↑120k −99k · 約 $0.42 · CodeGraph 2 次、擋下 1 次搜尋 · 14:12 結束 ──」
+    // ↑ 這輪送出的 token（含快取），− 快取省下的（快取讀取 × 0.9）
+    // 靠左一條分隔線，每段各有顏色；螢幕太窄時從最不重要的段落開始拿掉，維持一行
+    const head: Segment = { text: `✓ 完成 ${duration(e.props.durationMs)}`, color: 'green', bold: true, drop: 0 }
+    let segs = [head, ...(await endSummary($, st, e.requestId))]
+    const width = (e.viewport?.columns ?? 80) - 2
+    const SEP = ' · '
+    const gap = (g: Segment) => (g.tight ? ' ' : SEP)
+    const used = (list: Segment[]) => 4 + list.reduce((n, g, i) => n + cells(g.text) + (i > 0 ? cells(gap(g)) : 0), 0) + 1
+    while (used(segs) > width) {
+      const worst = Math.max(...segs.map(g => g.drop))
+      if (worst === 0) break
+      segs = segs.filter(g => g !== segs.find(x => x.drop === worst))
+    }
+    const tail = '─'.repeat(Math.max(2, width - used(segs) + 1))
 
     const { Box, Text } = $.ui.resolve(e)
     return (
       <Box marginTop={1}>
-        <Text color={C.divider}>{'─'.repeat(left) + label + '─'.repeat(right)}</Text>
+        <Text>
+          <Text color={C.divider}>{'── '}</Text>
+          {segs.map((g, i) => (
+            <Text>
+              {i > 0 ? <Text color={C.divider}>{gap(g)}</Text> : null}
+              <Text color={C[g.color]} bold={g.bold}>{g.text}</Text>
+            </Text>
+          ))}
+          <Text color={C.divider}>{` ${tail}`}</Text>
+        </Text>
       </Box>
     )
   })
