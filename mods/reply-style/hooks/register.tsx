@@ -2,7 +2,7 @@ import type { Register, RenderChildren } from 'claude-code'
 import { themed, useTheme } from './theme'
 
 // Claude 的回答：標題加色條與細線、行內程式碼加底色、清單符號上色、
-// 「注意／警告／提示／建議」引用變成框、表格加框、結尾的問句加亮。
+// 「注意／警告／提示／建議」引用變成框、表格加框、結尾的問句加亮、建議 /handoff 再 /clear 的那一行改黃色。
 // 只在終端機生效；程式碼區塊與畫不下的表格交回 Claude Code 原本的畫法（code-frame 照常加框）。
 // 解析失敗就整段照原樣畫。配色：深色 Mocha、淺色 Latte，依 Claude Code 主題自動切換（見 theme.ts）
 
@@ -229,6 +229,11 @@ export function fitColumns(natural: number[], cols: number): number[] | null {
   return ws
 }
 
+// 建議存摘要或開新對話的那一行（同時提到 /handoff 和 /clear）：加 ⚠ 並改黃色，跟狀態列的提醒一樣醒目
+export function isSessionHint(text: string): boolean {
+  return /\/handoff\b/.test(text) && /\/clear\b/.test(text)
+}
+
 export const register: Register = on => {
   useTheme(on)
   on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
@@ -400,7 +405,9 @@ export const register: Register = on => {
         case 'para':
           rows.push(
             <Box key={key}>
-              {isQuestion(b, idx) ? <Text color={C.sky} bold>{plain(b.text)}</Text> : inline(b.text)}
+              {isSessionHint(b.text)
+                ? <Text><Text color={C.yellow} bold>{'⚠ '}</Text>{inline(b.text, C.yellow)}</Text>
+                : isQuestion(b, idx) ? <Text color={C.sky} bold>{plain(b.text)}</Text> : inline(b.text)}
             </Box>,
           )
           break

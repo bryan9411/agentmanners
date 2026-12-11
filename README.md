@@ -168,7 +168,7 @@ Skill 也一樣：同一個 Skill 會依你選的 AI 各裝一份適合的版本
 | [`status-bar`](mods/status-bar/README.md) | 彩色狀態列：模型、git 分支、上下文用量（用到自動壓縮視窗 60% 或 200k 提醒先 `/handoff` 再開新對話）、方案用量、花費 |
 | [`diff-view`](mods/diff-view/README.md) | 改檔的 diff 和指令群組預設收合成一行中文摘要，點一下單獨展開，成功失敗一眼看出 |
 | [`code-frame`](mods/code-frame/README.md) | 回答裡的程式碼區塊加框，標出語言和行數 |
-| [`reply-style`](mods/reply-style/README.md) | 回答排版美化：標題、清單、行內程式碼上色，「注意／警告」變成彩色框 |
+| [`reply-style`](mods/reply-style/README.md) | 回答排版美化：標題、清單、行內程式碼上色，「注意／警告」變成彩色框，建議 `/handoff` 再 `/clear` 的那一行改黃色 |
 | [`turn-notify`](mods/turn-notify/README.md) | 長任務做完、有失敗、或停下來問你時，發一則系統通知 |
 
 **守門類**：改變 AI 的行為，終端機和桌面版的 Code 分頁都生效。

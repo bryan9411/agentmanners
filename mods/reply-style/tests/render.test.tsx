@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { fitColumns, segWidth, segments, wrapSegs } from '../hooks/register'
+import { fitColumns, isSessionHint, segWidth, segments, wrapSegs } from '../hooks/register'
 
 const REPLY = [
   '## 根因',
@@ -100,5 +100,15 @@ test('terminal: on a narrow screen long cells wrap, and every row is separated b
   const shown = await texts(ui)
   expect(shown).toContain(' setup_colors ')
   expect((shown.match(/├/g) ?? []).length).toBeGreaterThanOrEqual(2)
+  await ui.unmount()
+})
+
+test('the line suggesting /handoff then /clear is marked; other mentions are not', async $ => {
+  expect(isSessionHint('階段做完了，建議先 `/handoff` 存摘要，再 `/clear`，然後 `/handoff resume`。')).toBe(true)
+  expect(isSessionHint('用 `/handoff done x` 刪掉摘要。')).toBe(false)
+  const ui = await $.ui.mount({ ...message('改好了。\n\n建議先 `/handoff` 再 `/clear`。'), surface: 'terminal' } as never)
+  const shown = await texts(ui)
+  expect(shown).toContain('⚠ ')
+  expect(shown).toContain('/clear')
   await ui.unmount()
 })
