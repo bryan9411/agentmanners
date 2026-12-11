@@ -17,7 +17,7 @@ Never read or print `.env*`, secret/credential files, or env vars.
 ## Step 1: Find the root cause
 
 1. Extract the file paths and line numbers from the error. Skip frames inside `node_modules`, the standard library, or other third-party code.
-2. Read only 30 lines above and below the reported line. If the faulty value is assigned earlier in the same function, you may read up to the function's start, at most 30 more lines.
+2. Read only 30 lines above and below the reported line. If the faulty value is assigned earlier in the same function, you may read up to the function's start, at most 30 more lines. If your fix would leave something in that function unused (e.g. it removes a variable's last use), you may read the whole function, at most 150 lines; if it is longer, clean only what you have read and list the rest in the report.
 3. If the root cause is not there, follow the stack trace upward, at most 3 more frames. For each frame, again read only 30 lines above and below.
 4. No stack trace (compile, type, or lint errors): instead read the definitions of the types or functions named in the error, at most 3, with 30 lines above and below each.
 5. If `.codegraph/` exists and what you need is not in the stack trace (e.g. the caller that passes the bad value, or a definition the error names), make one CodeGraph lookup instead of guessing which files to read.
@@ -29,7 +29,7 @@ Before editing, write one sentence in Traditional Chinese (Taiwan): `根因：<c
 
 ## Step 3: Apply the smallest fix
 
-- Change only the lines needed to fix the root cause.
+- Change only the lines needed to fix the root cause, plus what your change leaves dead in the same function (now-unused locals, hook dependencies, unreachable branches).
 - Never use `as any`, `@ts-ignore`, `@ts-expect-error`, `eslint-disable`, or similar suppressions.
 - Never delete, skip, or weaken tests or assertions to make them pass.
 - If the fix changes the behavior or signature of a function used elsewhere, check its callers first (one CodeGraph lookup if `.codegraph/` exists, otherwise text search). Keep them working, or fix them as part of this change.
