@@ -9,7 +9,7 @@
 1. **掃描**：只讀專案設定檔（`package.json`、lockfile、`tsconfig.json`、`pyproject.toml`、`go.mod`、`Makefile`、CI 設定等），從 lockfile 判斷套件管理工具。
 2. **試跑**：typecheck、lint 和一個單檔測試各跑一次，確認指令真的能用。dev、build 不跑，只確認腳本存在。跑不起來會修正一次（例如 npm 換 pnpm），還是不行就標「⚠️ 未驗證」請你確認，不會把沒驗證的指令當成確定的寫進去。
 3. **寫入**：只寫這三段，用英文寫（AI 遵守得比較準）：
-   - `## Commands`：檢查指令，格式讓 `check-gate`、`am-report` 讀得到。只列專案真的有設定的工具，不會自己編。
+   - `## Commands`：檢查指令，格式讓 `check-gate`、`am-report` 讀得到。只列專案真的有設定的工具，不會自己編。單檔 lint 指令不會加 `--quiet` 這類藏掉 warning 的參數（專案原本的全專案 lint 腳本有加就照舊）。
    - `## Gotchas`：看程式碼看不出來的事，會問你一次，例如容易誤導的舊寫法、看起來沒用其實有用的資料夾、團隊決定、糾正過 AI 兩次的事。你可以跳過。
    - `## Plan`：有 `docs/PLAN.md` 時才加，讓你說「請繼續實作」就能照任務卡做。
 4. 不寫架構和目錄結構，AI 會自己讀程式碼。
