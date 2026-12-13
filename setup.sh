@@ -20,7 +20,7 @@ ALL_TOOLS="claude antigravity codex"
 # 補充規則插在全域規則的 {{TOOL_RULES}} 那一行；不在清單裡的工具整行刪除
 TOOLS_WITH_RULES="antigravity codex"
 REQUIRED_SKILLS="init-project diff-review handoff"
-OPTIONAL_SKILLS="clarify locate quick-fix mvp-spec commit learn"
+OPTIONAL_SKILLS="clarify locate quick-fix idea mvp-spec commit learn"
 
 # 選用 mod：只支援 Claude Code。每個 mod 的檔案都是 MOD_FILES 這幾個，再加上 mod_files 列的額外檔案
 OPTIONAL_MODS="turn-cards status-bar diff-view code-frame reply-style turn-notify codegraph-guard secret-guard blast-radius check-gate am-report"
@@ -207,7 +207,7 @@ AgentManners 安裝程式 $VERSION
   --yes             不跳選單，全部取預設值（非互動模式）
   --force           沒偵測到任何 AI 工具時仍繼續安裝
   --tools=a,b       指定工具：claude、antigravity、codex
-  --skills=a,b      指定選用 Skills：clarify、locate、quick-fix、mvp-spec、commit、learn
+  --skills=a,b      指定選用 Skills：clarify、locate、quick-fix、idea、mvp-spec、commit、learn
   --mods=a,b        指定選用 mod（只支援 Claude Code）：turn-cards、status-bar、diff-view、code-frame、reply-style、turn-notify、codegraph-guard、secret-guard、blast-radius、check-gate、am-report；
                     外部 mod（從 hamzafer/claude-code-mods 安裝）：where-am-i、md-preview、browser-lanes、now-playing
   --report=<長度>    回報長度：short（5 行內，預設）、full（不限行數）
@@ -489,6 +489,7 @@ skill_desc() {
     clarify) echo "把模糊需求用選單問清楚、改寫成好的指令後執行" ;;
     locate) echo "用現象描述、畫面文字或 URL 找程式位置，不改碼" ;;
     quick-fix) echo "貼報錯極速定位根因並最小修復" ;;
+    idea) echo "討論點子、判斷可行性與台灣變現機率，產出給 /mvp-spec 的簡報" ;;
     mvp-spec) echo "新專案 MVP 藍圖、初始專案，可拆任務卡" ;;
     commit) echo "照固定格式寫具體的 commit 訊息並 commit，不加 AI 署名" ;;
     learn) echo "學任何主題：規劃課程並建立家教式學習環境，可升級舊資料夾" ;;
@@ -920,7 +921,7 @@ select_skills() {
   local all="$REQUIRED_SKILLS $OPTIONAL_SKILLS"
   if [ -n "$OPT_SKILLS" ]; then
     resolve_choices "$OPT_SKILLS" "$all" 0
-    [ -z "$INVALID_CHOICES" ] || die "--skills 有不認得的 Skill：${INVALID_CHOICES}。可用的有：clarify、locate、quick-fix、mvp-spec、commit、learn。"
+    [ -z "$INVALID_CHOICES" ] || die "--skills 有不認得的 Skill：${INVALID_CHOICES}。可用的有：clarify、locate、quick-fix、idea、mvp-spec、commit、learn。"
   elif [ "$INTERACTIVE" = 1 ]; then
     skills_menu
   else
