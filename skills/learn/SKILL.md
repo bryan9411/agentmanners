@@ -312,6 +312,7 @@ Background: {familiar fields and years; current level in this topic}
 - Read only what is needed now; read `archive/` and `ROADMAP.md` by section only.
 - Be precise; never repeat covered material or restate what I said.
 - After a sub-step is saved to PROGRESS and the conversation is long, suggest `/clear`; always suggest it at unit end.
+- PROGRESS and archive: one fact per line. Split parts into nested list items named by topic, never inline ①②③ or (1)(2)(3); indent details one level below; move long content from PROGRESS to `archive/units.md`.
 ```
 
 ### B. `.learning/skills/unit/SKILL.md`
@@ -328,7 +329,7 @@ disable-model-invocation: true
 ## 0. Status
 - Read `.learning/PROGRESS.md`: current unit, level, practice type, step checkboxes.
 - All units of the current stage are checked → do not start a new one; remind me to run `/stage end`.
-- Continue from the first unchecked step. Short notes under a step are fine so `/clear` can resume.
+- Continue from the first unchecked step. Short notes under a step are fine so `/clear` can resume; format them per RULES "Saving tokens" (one fact per line).
 
 ## 1. Steps
 Which steps a unit uses was decided at `/stage start` and written as checkboxes labeled by the step names below (Traditional Chinese name, no letters or numbers); check each step when done. 複習 always comes first:
@@ -419,7 +420,7 @@ disable-model-invocation: true
    - Steps chosen from `/unit` by name (always start with 複習) with a one-line reason, e.g. "setup unit, no design decisions → 複習 → 實作 → 出題 → 收尾"
    - Size: 60–90 minutes; split if bigger; propose merging small units on the same theme
 [project]   - Suggested commit points[/project]
-4. After I confirm or adjust, write them to「目前階段單元」in PROGRESS (steps of the current unit as checkboxes), update 接續點, commit and push `.learning/` without asking.
+4. After I confirm or adjust, write them to「目前階段單元」in PROGRESS (current unit: scope on its own line, steps as checkboxes; when 講解 is split into parts, one nested checkbox per part named by topic), update 接續點, commit and push `.learning/` without asking.
 
 ## `/stage end`
 First write these 6 steps as checkboxes in PROGRESS; after each step, check it and commit and push `.learning/` without asking. After `/clear`, `/stage end` resumes from the first unchecked step.
@@ -579,7 +580,7 @@ Upgrade an existing learning folder to `learn-version: 1`. **Keep** the roadmap,
 6. **Apply**
    1. RULES: merge per the confirmed list; custom text stays in place; fill new `{…}` from the existing RULES (intuition traps, version source, package manager).
    2. unit and stage: regenerate from the new templates, carrying over custom parts (risk questions, design doc fields, version source).
-   3. PROGRESS: collapse finished units to one line each (details appended to `archive/units.md`); for the unit in progress, collapse checked steps into a one-line summary and keep unchecked steps and resume notes; keep weaknesses, move the oldest beyond 10 to `archive/weaknesses.md`.
+   3. PROGRESS: collapse finished units to one line each (details appended to `archive/units.md`); for the unit in progress, keep each checked step as its own one-line checkbox (details moved to `archive/units.md`) and keep unchecked steps and resume notes, reformatted to one fact per line; keep weaknesses, move the oldest beyond 10 to `archive/weaknesses.md`.
    4. Units of the current stage not started yet: retag level, practice type and steps; propose merges and level changes; write after the user confirms. Do not re-split topics or reorder.
    5. ROADMAP: add `（查證：<date of the learning repo's first commit>）` to the current stage heading only; change nothing else.
    6. Run `.learning/setup.sh`; line check `wc -l .learning/RULES.md .learning/PROGRESS.md`, propose trims if over limits.
