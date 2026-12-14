@@ -156,14 +156,14 @@ drive "$H" "$WORK/same.out" xterm "" '\n' '\n' '\n' '\n' '\n' || true
 check "顯示沒有任何變更" has "$WORK/same.out" "沒有任何變更"
 check "沒有改任何檔案" test "$(snapshot "$H")" = "$before"
 
-echo "預演：改成核心規則"
+echo "預演：改成不加入找程式碼規則"
 drive "$H" "$WORK/dry.out" xterm --dry-run j j j ' ' '\n' '\n' '\n' '\n' '\n' || true
 check "列出要改的規則檔" has "$WORK/dry.out" "替換 WORKFLOW 區塊"
 check "顯示預演結束" has "$WORK/dry.out" "預演結束，沒有寫入任何檔案"
 check "沒有改任何檔案" test "$(snapshot "$H")" = "$before"
 
 echo "畫不出選單的終端機（TERM=dumb）：輸入編號"
-# 回報長度 1（5 行內）、規則範圍 2（核心）→ 配色不變 → 通知 6（關閉）→ 保留天數不變
+# 回報長度 1（5 行內）、找程式碼規則 2（不加入）→ 配色不變 → 通知 6（關閉）→ 保留天數不變
 drive "$H" "$WORK/dumb.out" dumb "" '1\n' '2\n' '\n' '6\n' '\n' || true
 for f in $RULE_FILES; do
   [ "$f" = .claude/CLAUDE.md ] || check "$f 跟 --rules=core 安裝一致" same "$H/$f" "$WORK/ref-core/$f"

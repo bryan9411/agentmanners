@@ -62,7 +62,7 @@ INTERACTIVE=0
 
 # 全域規則選項（預設值等於舊版行為）
 RULE_REPORT="short"   # 回報長度：short（5 行內）| full（不限行數）
-RULE_SCOPE="full"     # 規則範圍：full | core（拿掉 Scope、Locate）
+RULE_SCOPE="full"     # 找程式碼規則：full | core（拿掉 Locate）
 
 # 選單結果：以空白分隔
 DETECTED_TOOLS=""
@@ -197,7 +197,7 @@ AgentManners 安裝程式 $VERSION
 
 常用：
   --update          沿用上次的選擇，更新到這個版本
-  --config          設定選單：回報長度、規則範圍、mod 配色、通知門檻、報告保留天數、啟用或停用 mod
+  --config          設定選單：回報長度、找程式碼規則、mod 配色、通知門檻、報告保留天數、啟用或停用 mod
   --doctor          健康檢查：規則、Skills、mod 是否正常（只讀）
   --uninstall       移除：選單選「全部移除」或「只刪部分 Skill、mod」（全域規則不動）。
                     加 --skills、--mods 就只刪指定項目，例如 --uninstall --mods=now-playing；
@@ -213,7 +213,7 @@ AgentManners 安裝程式 $VERSION
   --mods=a,b        指定選用 mod（只支援 Claude Code）：turn-cards、status-bar、diff-view、code-frame、reply-style、turn-notify、codegraph-guard、secret-guard、blast-radius、check-gate、am-report；
                     外部 mod（從 hamzafer/claude-code-mods 安裝）：where-am-i、md-preview、browser-lanes、now-playing
   --report=<長度>    回報長度：short（5 行內，預設）、full（不限行數）
-  --rules=<範圍>     全域規則範圍：full（完整，預設）、core（只留核心：拿掉 Scope、Locate）
+  --rules=<範圍>     找程式碼規則：full（加入，預設）、core（不加入，其他規則保留）
                     --update 時加上這兩個參數可以改設定，不加就沿用上次的選擇
   --ref=<tag|分支>   從指定的 tag 或分支下載（預設 ${VERSION}），例如測試用 --ref=main
 
@@ -1039,6 +1039,7 @@ radio_draw() {
   local cur=$1 msg=$2 n=${#MENU_LABELS[@]} i=0 g=-1 pointer mark
   while [ "$i" -lt "$n" ]; do
     if [ "${RADIO_GROUP[$i]}" != "$g" ]; then
+      [ "$g" = -1 ] || printf '\r\033[2K\n' >/dev/tty
       g=${RADIO_GROUP[$i]}
       printf '\r\033[2K  %s\n' "${C_BOLD}${RADIO_TITLES[$g]}${C_RESET}" >/dev/tty
     fi
@@ -1056,7 +1057,7 @@ radio_draw() {
 radio_menu() {
   local n=${#MENU_LABELS[@]} rows cur=0 key k2 k3 i
   local hint="${C_DIM}  ↑↓ 移動　空白鍵 選擇　Enter 確認　q 取消${C_RESET}"
-  rows=$((n + ${#RADIO_TITLES[@]}))
+  rows=$((n + ${#RADIO_TITLES[@]} * 2 - 1))  # 標題各一行，組與組之間空一行
   MENU_STTY=$(stty -g </dev/tty 2>/dev/null || true)
   trap 'menu_cancel 130' INT TERM
   printf '\033[?25l\033[?7l' >/dev/tty
@@ -1125,14 +1126,20 @@ radio_value() {
   done
 }
 
-# 沒辦法畫選單時（TERM=dumb）：輸入編號，直接按 Enter 沿用括號裡的選擇
-rule_options_text() {
-  local a
-  info "  規則設定（直接按 Enter 沿用括號裡的選擇）："
-  a=$(ask "    回報長度 1) 5 行內 2) 不限行數（$([ "$RULE_REPORT" = full ] && echo 不限行數 || echo 5 行內)）：" "")
-  case "$a" in 1) RULE_REPORT=short ;; 2) RULE_REPORT=full ;; esac
-  a=$(ask "    規則範圍 1) 完整 2) 核心（$([ "$RULE_SCOPE" = core ] && echo 核心 || echo 完整)）：" "")
-  case "$a" in 1) RULE_SCOPE=full ;; 2) RULE_SCOPE=core ;; esac
+# 規則設定的選單（安裝和 --config 共用）：結果寫回 RULE_REPORT、RULE_SCOPE
+rule_menu() {
+  config_menu_reset
+  RADIO_TITLES=(
+    "1. 回報長度${C_RESET}  ${C_DIM}AI 做完事後，給你的報告要寫多長"
+    "2. 找程式碼規則${C_RESET}  ${C_DIM}要不要規定 AI 用什麼順序找程式碼（跟回報無關）"
+  )
+  radio_add 0 short "5 行內（預設）  ${C_DIM}只講重點：改了什麼、檢查結果、風險${C_RESET}" "$RULE_REPORT"
+  radio_add 0 full "不限行數        ${C_DIM}內容項目一樣，可以多寫一點說明${C_RESET}" "$RULE_REPORT"
+  radio_add 1 full "加入（預設）    ${C_DIM}專案有 CodeGraph 索引就先查，沒有就一般搜尋${C_RESET}" "$RULE_SCOPE"
+  radio_add 1 core "不加入          ${C_DIM}讓 AI 自己決定怎麼找；其他規則照樣保留${C_RESET}" "$RULE_SCOPE"
+  config_pick
+  RULE_REPORT=$(radio_value 0)
+  RULE_SCOPE=$(radio_value 1)
 }
 
 # 安裝時的規則設定：預先選好目前的值（第一次安裝就是預設值），直接按 Enter 就沿用
@@ -1141,24 +1148,8 @@ select_rule_options() {
   [ "$INTERACTIVE" = 1 ] || return 0
   [ -z "$OPT_REPORT$OPT_RULES" ] || return 0
   gap
-  if ! can_draw_menu; then
-    rule_options_text
-    return 0
-  fi
-  info "  規則設定（已選好預設值，不需要改就直接按 Enter）："
-  RADIO_TITLES=("回報長度" "規則範圍")
-  MENU_LABELS=()
-  MENU_STATE=()
-  RADIO_GROUP=()
-  RADIO_VALUES=()
-  radio_add 0 short "5 行內 ${C_DIM}只講改了什麼、檢查結果、風險${C_RESET}" "$RULE_REPORT"
-  radio_add 0 full "不限行數 ${C_DIM}項目一樣，可以寫比較詳細${C_RESET}" "$RULE_REPORT"
-  radio_add 1 full "完整 ${C_DIM}全部規則${C_RESET}" "$RULE_SCOPE"
-  radio_add 1 core "核心 ${C_DIM}拿掉「只改任務需要的地方」和「找程式碼先查 CodeGraph」${C_RESET}" "$RULE_SCOPE"
-  radio_menu
-  RULE_REPORT=$(radio_value 0)
-  RULE_SCOPE=$(radio_value 1)
-  info ""
+  config_section "規則設定" "AI 工作時要遵守的規則；已選好預設值，不改就直接按 Enter"
+  rule_menu
 }
 
 print_selection() {
@@ -1173,7 +1164,7 @@ print_selection() {
   info "  ${C_DIM}工具${C_RESET}    $tools"
   info "  ${C_DIM}Skills${C_RESET}  $skills"
   [ -z "$mods" ] || info "  ${C_DIM}mod${C_RESET}     $mods"
-  info "  ${C_DIM}規則${C_RESET}    回報 $([ "$RULE_REPORT" = full ] && echo 不限行數 || echo 5 行內) · $([ "$RULE_SCOPE" = core ] && echo 核心規則 || echo 完整規則)"
+  info "  ${C_DIM}規則${C_RESET}    回報長度：$([ "$RULE_REPORT" = full ] && echo 不限行數 || echo 5 行內) · 找程式碼規則：$([ "$RULE_SCOPE" = core ] && echo 不加入 || echo 加入)"
 }
 
 # ---------------------------------------------------------------------------
@@ -2082,7 +2073,7 @@ setup_cmd() {
 
 # 結尾提示：之後想改設定要跑哪個指令
 print_config_hint() {
-  info "${C_DIM}之後想改設定（回報長度、規則範圍、mod 配色、通知門檻等），跑：${C_RESET}"
+  info "${C_DIM}之後想改設定（回報長度、找程式碼規則、mod 配色、通知門檻等），跑：${C_RESET}"
   info "  $(setup_cmd --config)"
 }
 
@@ -3048,7 +3039,7 @@ any_mod_in() {
 # --config 的選單：先建好 RADIO_TITLES、MENU_LABELS 等（用 radio_add），再呼叫 config_pick。
 # 能畫選單就用方向鍵選；終端機畫不出來或高度不夠，就逐組列出編號讓你輸入
 config_pick() {
-  local rows=$((${#MENU_LABELS[@]} + ${#RADIO_TITLES[@]} + 2)) h
+  local rows=$((${#MENU_LABELS[@]} + ${#RADIO_TITLES[@]} * 2 + 1)) h
   h=$(tput lines 2>/dev/null || echo 0)
   case "$h" in "" | *[!0-9]*) h=0 ;; esac
   if can_draw_menu && { [ "$h" = 0 ] || [ "$rows" -lt "$h" ]; }; then
@@ -3114,14 +3105,14 @@ config_menu_reset() {
   RADIO_VALUES=()
 }
 
-# config_rules：回報長度、規則範圍；改了就在寫入階段重寫各工具全域規則的 WORKFLOW 區塊
+# config_rules：回報長度、找程式碼規則；改了就在寫入階段重寫各工具全域規則的 WORKFLOW 區塊
 config_rules() {
   local installed
   RULES_CHANGED=0
   resolve_rule_options
   OLD_RULE_REPORT=$RULE_REPORT
   OLD_RULE_SCOPE=$RULE_SCOPE
-  config_section "全域規則" "三個工具共用，改完開新對話生效"
+  config_section "規則設定" "AI 工作時要遵守的規則，三個工具共用；改完開新對話生效"
   installed=$(manifest_field version)
   if [ "$installed" != "$VERSION" ]; then
     info "    ${C_DIM}已安裝 ${installed:-（未知版本）}，這份 setup.sh 是 ${VERSION}，版本不同時不在這裡改，以免規則跟 Skills 版本不一致。${C_RESET}"
@@ -3129,15 +3120,7 @@ config_rules() {
     info ""
     return 0
   fi
-  config_menu_reset
-  RADIO_TITLES=("回報長度" "規則範圍")
-  radio_add 0 short "5 行內 ${C_DIM}只講改了什麼、檢查結果、風險${C_RESET}" "$RULE_REPORT"
-  radio_add 0 full "不限行數 ${C_DIM}項目一樣，可以寫比較詳細${C_RESET}" "$RULE_REPORT"
-  radio_add 1 full "完整 ${C_DIM}全部規則${C_RESET}" "$RULE_SCOPE"
-  radio_add 1 core "核心 ${C_DIM}拿掉「只改任務需要的地方」和「找程式碼先查 CodeGraph」${C_RESET}" "$RULE_SCOPE"
-  config_pick
-  RULE_REPORT=$(radio_value 0)
-  RULE_SCOPE=$(radio_value 1)
+  rule_menu
   [ "$RULE_REPORT$RULE_SCOPE" = "$OLD_RULE_REPORT$OLD_RULE_SCOPE" ] || RULES_CHANGED=1
 }
 
@@ -3207,7 +3190,7 @@ config_report() {
   [ "$NEW_REPORT" != "{\"keepDays\": $cur}" ] || NEW_REPORT=""
 }
 
-# 寫入階段：用新的回報長度、規則範圍重新產生全域規則，只替換各工具規則檔裡的 WORKFLOW 區塊
+# 寫入階段：用新的回報長度、找程式碼規則重新產生全域規則，只替換各工具規則檔裡的 WORKFLOW 區塊
 apply_rule_options() {
   local t
   resolve_choices "$(manifest_field tools)" "$ALL_TOOLS" 0
@@ -3228,7 +3211,7 @@ apply_rule_options() {
     { print }
     END { if (!dr) print "report=" rp; if (!ds) print "rules=" rs }' \
     "$MANIFEST_FILE" >"$TMP_DIR/manifest.new"
-  fs_write "$MANIFEST_FILE" "（回報長度 ${RULE_REPORT}、規則範圍 ${RULE_SCOPE}）" <"$TMP_DIR/manifest.new"
+  fs_write "$MANIFEST_FILE" "（回報長度 ${RULE_REPORT}、找程式碼規則 ${RULE_SCOPE}）" <"$TMP_DIR/manifest.new"
 }
 
 # 已安裝的 mod 用核取方塊開關；結果放在 MOD_TOGGLES（每項 enable:名稱 或 disable:名稱）
@@ -3277,7 +3260,7 @@ run_config() {
   CANCEL_WHAT="設定"
   step 1 2 "選擇設定（已選好目前的值，不需要改就直接按 Enter）"
   [ "$INTERACTIVE" = 1 ] ||
-    die "--config 需要在終端機互動執行；也可以手動編輯 $(pretty_path "$CONFIG_DIR") 裡的 theme.json、notify.json、report.json，回報長度與規則範圍用 --update --report=… --rules=…。"
+    die "--config 需要在終端機互動執行；也可以手動編輯 $(pretty_path "$CONFIG_DIR") 裡的 theme.json、notify.json、report.json，回報長度與找程式碼規則用 --update --report=… --rules=…。"
   [ -f "$MANIFEST_FILE" ] || die "找不到安裝紀錄（$(pretty_path "$MANIFEST_FILE")），請先安裝。"
   resolve_choices "$(rename_mods "$(manifest_field mods)")" "$ALL_MODS" 0
   mods=$CHOICES

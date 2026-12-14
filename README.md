@@ -145,7 +145,7 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 | 設定 | 選項 | 參數 |
 |---|---|---|
 | 回報長度 | 5 行內（預設）／不限行數 | `--report=short`、`--report=full` |
-| 規則範圍 | 完整（預設）／核心：拿掉「修改範圍」和「找程式碼」兩條，其他保留 | `--rules=full`、`--rules=core` |
+| 找程式碼規則 | 加入（預設）：有 CodeGraph 索引就先查，沒有就一般搜尋／不加入：讓 AI 自己決定，其他規則保留 | `--rules=full`、`--rules=core` |
 
 - 例如：`bash setup.sh --update --report=full --rules=core`。
 
@@ -223,7 +223,7 @@ Skill 也一樣：同一個 Skill 會依你選的 AI 各裝一份適合的版本
 # 更新到最新版（沿用上次的選擇；新版本新增的必裝 Skill 會一併裝上）
 curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.sh | bash -s -- --update
 
-# 設定選單：回報長度、規則範圍、配色、通知門檻、報告保留天數、啟用或停用 mod
+# 設定選單：回報長度、找程式碼規則、配色、通知門檻、報告保留天數、啟用或停用 mod
 curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.sh | bash -s -- --config
 
 # 健康檢查：規則、Skills、mod、設定檔有沒有問題（只讀，不改任何檔案）
