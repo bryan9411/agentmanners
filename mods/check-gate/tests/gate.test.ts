@@ -82,6 +82,7 @@ test('an error the edit introduced sends Claude back; once fixed it finishes', a
   const first = await stop($)
   expect(first.block).toContain('TS2322')
   expect(first.block).toContain('attempt 1 of 3')
+  expect(first.block).toContain('after 2 fix attempts, stop and ask the user')
   expect(s.logs.some(l => l.includes('檢查已通過'))).toBe(false)
   expect((await stop($)).block).toBeUndefined()
   expect(s.logs.some(l => l.includes('退回 1 次後，檢查已通過'))).toBe(true)
