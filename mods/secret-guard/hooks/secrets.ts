@@ -210,7 +210,7 @@ export const registerSecrets: Register = (on, options) => {
 // 執行前：有風險就問。回傳擋下的原因，或結果要怎麼給 AI 看
 async function checkAccess($: EngineInterface, e: { tool: string }, useGitleaks: boolean): Promise<{ deny?: string; show?: 'raw' | 'masked' }> {
   const input = e as Record<string, unknown> & { tool: string }
-  const { risks, net } = accessRisks(e)
+  const { risks, net, to = [] } = accessRisks(e)
   // 檔名看不出來的捷徑（symlink）：看它真正指到哪裡
   if (input.tool === 'Read' && risks.length === 0 && typeof input.file_path === 'string') {
     const real = await $.fs.stat(input.file_path).then(s => s.realPath, () => undefined)
@@ -268,12 +268,15 @@ async function checkAccess($: EngineInterface, e: { tool: string }, useGitleaks:
   // 只有指令裡寫著的值才能說「不是機密」；檔案要從設定的 trustedFiles 排除
   const sent = [zh('send'), typed.length > 0 ? describeZh(typed) : '', zh('auth')].filter(Boolean).join('、')
   const rows: [string, string][] = []
-  if (sent) rows.push(['送出', sent])
+  // 目的地：看得出是哪個風險的就用它的，不然列出指令連到的地方
+  const known = left.flatMap(r => (r.way === 'send' || r.way === 'auth') && r.host ? [siteZh(r.host)] : [])
+  const target = isOutbound(input.tool) ? via : [...new Set(known.length > 0 ? known : to)].slice(0, 3).join('、').slice(0, 80)
+  if (sent) rows.push(['送出', sent], ['去向', target || '看不出來，請看指令'])
   if (zh('copy')) rows.push(['複製', zh('copy')])
   if (zh('read')) rows.push(['讀取', zh('read')])
   rows.push(['方式', via])
   const ask = isSend
-    ? { title: '機密要離開這台電腦', question: `${isOutbound(input.tool) ? via : '這個指令'}會把${gap(sent)}送到外部。要繼續嗎？`, rows, tone: 'send' as const }
+    ? { title: '機密要離開這台電腦', question: `${isOutbound(input.tool) ? via : '這個指令'}會把${gap(sent)}送到外部${target && !isOutbound(input.tool) ? `（${target}）` : ''}。要繼續嗎？`, rows, tone: 'send' as const }
     : { title: '機密要複製到沒保護的檔案', question: `這個指令會把${gap(zh('copy') || zh('read'))}複製到沒保護的檔案。要繼續嗎？`, rows, tone: 'read' as const }
   if (!(await allow($, ask, isSend ? C.sendOnce : C.copyOnce, left.length === 0 ? typed : []))) return denied(`it ${what}.`)
   return left.some(r => r.way === 'read') ? { show: 'raw' } : {}

@@ -202,18 +202,22 @@ type State = {
 async function promptRecord($: EngineInterface, st: State, id: string): Promise<PromptRecord> {
   const cached = st.prompts.get(id)
   if (cached) return cached
+  // 剛送出時 Claude Code 先畫一張暫時的卡片，每則都用同一個代號；只預告下一個編號，不記下來，也不算一則
+  const isTemporary = id === 'placeholder'
 
   // 本機儲存讀寫失敗時，改用這次執行內的編號，卡片照樣顯示
   let stored: PromptRecord | undefined
   let maxKey: string | null = null
   let max = st.maxSeen
   try {
-    stored = (await $.store.get(`p:${id}`)) as PromptRecord | undefined
+    stored = isTemporary ? undefined : ((await $.store.get(`p:${id}`)) as PromptRecord | undefined)
     maxKey = `max:${await $.session.id()}`
     max = Math.max(max, Number((await $.store.get(maxKey)) ?? 0))
   } catch {
     stored = undefined
   }
+
+  if (isTemporary) return { n: max + 1, t: st.submittedAt }
 
   let record: PromptRecord
   if (stored && typeof stored.n === 'number') {

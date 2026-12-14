@@ -8,7 +8,7 @@
 import { type Cmd, LITERAL_DOLLAR, parseShell, type Pipeline, type Word } from './shell'
 
 export type Way = 'read' | 'copy' | 'auth' | 'send'
-// what：給人看的對象（檔名、變數名、指令名），不含機密內容；host：auth 的網站
+// what：給人看的對象（檔名、變數名、指令名），不含機密內容；host：auth、send 的目的地，看不出來就沒有
 export type Risk = { way: Way; what: string; host?: string }
 
 // ---------------------------------------------------------------------------
@@ -148,13 +148,13 @@ const TOKEN_COMMANDS: readonly RegExp[] = [
 ]
 
 type Taint = { what: string; isName?: true } | null // isName：只流出檔名（find 的輸出），還不是內容
-type Ctx = { cwd: string; values: Map<string, string[]>; secretVars: Set<string>; risks: Risk[]; seen: { net: boolean; taint: boolean } }
+type Ctx = { cwd: string; values: Map<string, string[]>; secretVars: Set<string>; risks: Risk[]; seen: { net: boolean; taint: boolean; to: Set<string> } }
 
 const MAX_COMMAND = 200_000
 
-// 一段 shell 指令的風險；net：有對外連線（secrets.ts 會再掃指令本身有沒有寫著金鑰）
-export function commandRisks(command: string): { risks: Risk[]; net: boolean } {
-  const ctx: Ctx = { cwd: '', values: new Map(), secretVars: new Set(), risks: [], seen: { net: false, taint: false } }
+// 一段 shell 指令的風險；net：有對外連線（secrets.ts 會再掃指令本身有沒有寫著金鑰）；to：連到哪些地方
+export function commandRisks(command: string): { risks: Risk[]; net: boolean; to?: string[] } {
+  const ctx: Ctx = { cwd: '', values: new Map(), secretVars: new Set(), risks: [], seen: { net: false, taint: false, to: new Set() } }
   const text = command.length > MAX_COMMAND ? command.slice(0, MAX_COMMAND) : command
   const out = evalList(parseShell(text), ctx)
   if (out && !out.isName) ctx.risks.push({ way: 'read', what: out.what })
@@ -163,8 +163,17 @@ export function commandRisks(command: string): { risks: Risk[]; net: boolean } {
     const key = `${r.way} ${r.what} ${r.host ?? ''}`
     return !seen.has(key) && seen.add(key) !== undefined
   })
-  return { risks, net: ctx.seen.net }
+  return { risks, net: ctx.seen.net, to: [...ctx.seen.to] }
 }
+
+// 記下對外連線與目的地；回傳目的地給 send 的風險用
+function goesTo(ctx: Ctx, to: string | null | undefined): string | undefined {
+  ctx.seen.net = true
+  if (to) ctx.seen.to.add(to)
+  return to || undefined
+}
+// user@主機:/路徑、rsync://主機/路徑 → 主機
+const remoteHost = (a: string) => /^(?:[a-z][a-z0-9+.-]*:\/\/)?(?:[^@/\s]*@)?(\[[^\]]+\]|[^/:\s]+)/i.exec(a)?.[1]
 
 // 整串指令印到畫面上的機密：任何一條管線印出來都算
 function evalList(list: readonly Pipeline[], ctx: Ctx): Taint {
@@ -334,10 +343,10 @@ function evalCmd(cmd: Cmd, tin: Taint, ctx: Ctx): Taint {
     let i = 0
     while (i < args.length && (args[i] as string).startsWith('-')) i += /^-[bcDEeFIiJLlmOopQRSWw]$/.test(args[i] as string) ? 2 : 1
     const remote = args.slice(i + 1).join(' ')
-    ctx.seen.net = true
-    if (stdin && !stdin.isName) ctx.risks.push({ way: 'send', what: stdin.what })
+    const host = goesTo(ctx, remoteHost(args[i] ?? ''))
+    if (stdin && !stdin.isName) ctx.risks.push({ way: 'send', what: stdin.what, host })
     const sent = rest.slice(i + 1).map(w => isSecretWordVar(w, ctx) ?? subs.get(w)?.what).find(Boolean)
-    if (sent) ctx.risks.push({ way: 'send', what: sent.startsWith('$') || subs.size > 0 ? sent : `$${sent}` })
+    if (sent) ctx.risks.push({ way: 'send', what: sent.startsWith('$') || subs.size > 0 ? sent : `$${sent}`, host })
     return remote === '' ? null : evalList(parseShell(remote, 1), { ...ctx, cwd: '', values: new Map() })
   }
   if (/^(?:docker|podman|docker-compose|kubectl|oc)$/.test(name) && /(?:^| )(?:exec|run)(?: |$)/.test(args.slice(0, 8).join(' '))) {
@@ -365,23 +374,24 @@ function evalCmd(cmd: Cmd, tin: Taint, ctx: Ctx): Taint {
 
   const isContentIn = stdin !== null && !stdin.isName
   if (SEND_PIPES.has(name)) {
-    ctx.seen.net = true
+    const host = goesTo(ctx, /^(?:nc|ncat|netcat|telnet|sftp|ftp)$/.test(name) ? remoteHost(args.find(a => /^[^-]/.test(a) && !/^\d+$/.test(a) && !secretIn(a, ctx)) ?? '') : name)
     // sftp、ftp 的檔名寫在輸入的指令裡（put .env）；參數裡的是登入用的金鑰
     const named = name === 'sftp' || name === 'ftp' ? (cmd.here ? fill(cmd.here.text, ctx).split(/\s+/) : []) : clean
     const file = named.map(a => secretIn(a, ctx)).find(Boolean)
     const what = isContentIn ? stdin?.what : file
-    if (what) ctx.risks.push({ way: 'send', what })
+    if (what) ctx.risks.push({ way: 'send', what, host })
     return null
   }
   if (name === 'scp' || name === 'rsync') return evalRemoteCopy(name, clean, ctx)
   if (UPLOADS.some(re => re.test(line))) {
-    ctx.seen.net = true
     const isRemote = (a: string) => /^(?:s3|gs|az|https?):\/\//.test(a)
+    // 網址看得到就用網址（s3://bucket/…），不然用指令名稱（gh gist）
+    const host = goesTo(ctx, clean.find(isRemote) ?? [name, ...args.filter(a => /^[a-z][\w:-]*$/i.test(a)).slice(0, 1)].join(' '))
     const firstPath = clean.find(a => isRemote(a) || secretIn(a, ctx))
     const file = firstPath && !isRemote(firstPath) ? secretIn(firstPath, ctx) : clean.map(a => secretIn(a.replace(/^[\w.-]*=?@/, ''), ctx)).find(a => a && !(firstPath && isRemote(firstPath)))
     const v = rest.map(w => isSecretWordVar(w, ctx)).find(Boolean)
     const what = file ?? (isContentIn ? stdin?.what : undefined) ?? (v ? `$${v}` : undefined) ?? [...subs.values()][0]?.what
-    if (what) ctx.risks.push({ way: 'send', what })
+    if (what) ctx.risks.push({ way: 'send', what, host })
     return null
   }
   if (ARCHIVERS.has(name)) return evalArchive(name, clean, stdin, viaXargs, ctx)
@@ -489,7 +499,7 @@ function evalHttp(name: string, args: string[], rest: Word[], stdin: Taint, subs
   const isFileUrl = args.some(a => /^file:\/\//.test(a) && inCwd(a, ctx))
   if (isFileUrl) return { what: short(args.find(a => /^file:\/\//.test(a)) as string) }
   if (host && LOCAL_HOST.test(host)) return null
-  ctx.seen.net = true
+  goesTo(ctx, host)
   let sent: string | undefined
   let auth: string | undefined
   for (const [i, a] of args.entries()) {
@@ -508,7 +518,7 @@ function evalHttp(name: string, args: string[], rest: Word[], stdin: Taint, subs
   }
   if (stdin && !stdin.isName) sent ??= stdin.what
   if (fileSubs[0]) sent ??= fileSubs[0].what
-  if (sent) ctx.risks.push({ way: 'send', what: sent })
+  if (sent) ctx.risks.push({ way: 'send', what: sent, host: host ?? undefined })
   else if (auth) ctx.risks.push({ way: 'auth', what: auth, host: host ?? 'an unknown site' })
   return null
 }
@@ -525,9 +535,9 @@ function evalRemoteCopy(name: string, args: string[], ctx: Ctx): Taint {
   const isRemote = (a: string) => /^(?:[a-z]+:\/\/|[^/:\s]+:)/i.test(a)
   const to = paths.at(-1) ?? ''
   const from = paths.slice(0, -1).filter(a => !isRemote(a)).map(a => secretIn(a, ctx)).find(Boolean)
-  if (isRemote(to)) ctx.seen.net = true
+  const host = isRemote(to) ? goesTo(ctx, remoteHost(to)) : undefined
   if (!from) return null
-  if (isRemote(to)) ctx.risks.push({ way: 'send', what: from })
+  if (isRemote(to)) ctx.risks.push({ way: 'send', what: from, host })
   else if (!inCwd(to, ctx) && !/(?:^|\/)\.{0,2}$/.test(to)) ctx.risks.push({ way: 'copy', what: from })
   return null
 }
@@ -600,7 +610,7 @@ function pathsIn(value: unknown, key: string, depth = 0): string[] {
 }
 
 // 這次工具呼叫的風險；net：有對外連線，secrets.ts 會再掃參數裡有沒有寫著金鑰
-export function accessRisks(e: unknown): { risks: Risk[]; net: boolean } {
+export function accessRisks(e: unknown): { risks: Risk[]; net: boolean; to?: string[] } {
   const input = e as Record<string, unknown> & { tool: string }
   if (input.tool === 'Read' && typeof input.file_path === 'string') {
     return { risks: isSecretPath(input.file_path) ? [{ way: 'read', what: short(input.file_path) }] : [], net: false }

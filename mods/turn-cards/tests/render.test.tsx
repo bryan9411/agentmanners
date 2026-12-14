@@ -68,6 +68,15 @@ test('terminal: prompts become numbered cards, numbering continues', async ($, o
   await again.unmount()
 })
 
+test('terminal: the temporary card drawn right after sending is not counted', async ($, on) => {
+  stubs(on)
+  for (const [id, n] of [['placeholder', 1], ['m1', 1], ['placeholder', 2], ['m2', 2]] as const) {
+    const ui = await $.ui.mount({ ...prompt(id, '問題'), surface: 'terminal' })
+    expect(`${id}${await texts(ui)}`).toContain(` 你 #${n} `)
+    await ui.unmount()
+  }
+})
+
 test('terminal: a long prompt collapses, ctrl+o shows it all', async ($, on) => {
   stubs(on)
   const long = Array.from({ length: 10 }, (_, i) => `第 ${i + 1} 行`).join('\n')
