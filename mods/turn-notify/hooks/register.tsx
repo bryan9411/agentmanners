@@ -1,12 +1,12 @@
 import type { EngineInterface, Register, Timer } from 'claude-code'
 import { ICONS, type IconKind } from './icons'
 
-// 讀別的 mod 的共享狀態：Blast Radius 擋下危險指令、等你按 Cancel／Proceed 時，held 不是 null；
+// 讀別的 mod 的共享狀態：Blast Radius 擋下危險指令、等你回答時，held 不是 null；
 // secret-guard 跳出詢問、等你回答時，asking 不是 null。
 // 在這裡宣告它們的形狀，不必把那兩個 mod 列成相依（沒裝時讀到的就是 undefined）
 declare module 'claude-code' {
   interface PluginState {
-    'blast-radius': { held: { id: string; command: string; summary: string; risk?: string; secondsLeft?: number | null } | null }
+    'blast-radius': { held: { id: string; command: string; summary: string } | null }
     'secret-guard': { asking: { id: string; why: string } | null }
   }
 }
@@ -208,15 +208,9 @@ export function message(s: Summary): { title: string; text: string } {
   return { title: `✅ 完成${stats}`, text: task }
 }
 
-// Blast Radius 的風險種類翻成白話
-const RISKS: Record<string, string> = { delete: '刪除檔案', 'force-push': '強制推送', migration: '資料庫遷移' }
-
 // Blast Radius 擋下的指令：標題與內文
-export function heldMessage(
-  held: { command: string; summary: string; risk?: string; secondsLeft?: number | null },
-): { title: string; text: string } {
-  const kind = (held.risk ? RISKS[held.risk] : undefined) ?? held.summary
-  return { title: '⚠️ 需要你按確認', text: `有個${kind}的指令` }
+export function heldMessage(held: { summary: string }): { title: string; text: string } {
+  return { title: '⚠️ 需要你按確認', text: `有個${held.summary}的指令` }
 }
 
 // secret-guard 在等你確認：標題與內文（原因只取第一句，避免太長）

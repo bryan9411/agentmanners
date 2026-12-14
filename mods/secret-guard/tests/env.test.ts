@@ -80,7 +80,7 @@ const ASK_READ_COMMANDS = [
   'printenv', 'env', 'env | grep TOKEN', 'export -p', 'export', 'set', 'declare -p', 'printenv GITHUB_TOKEN', 'echo $API_KEY', 'echo "key: ${OPENAI_API_KEY}"', 'printf "%s" "$DB_PASSWORD"', 'echo ${API_KEY:0:8}', 'cat /proc/self/environ',
   'source .env && echo $DB_PASSWORD', 'cat <<EOF\nkey=$API_KEY\nEOF', 'cat <<< "$API_KEY"', 'T=$(gh auth token); echo $T',
   // 會印出 token 的指令
-  'aws --profile p secretsmanager get-secret-value --secret-id x', 'gh auth token', 'aws configure export-credentials', 'aws secretsmanager get-secret-value --secret-id x', 'aws ssm get-parameter --name x --with-decryption', 'gcloud auth print-access-token', 'gcloud secrets versions access latest --secret=x',
+  'aws --profile p secretsmanager get-secret-value --secret-id x', 'gh auth token', 'terraform state pull', 'cat ~/.gemini/oauth_creds.json', 'aws configure export-credentials', 'aws secretsmanager get-secret-value --secret-id x', 'aws ssm get-parameter --name x --with-decryption', 'gcloud auth print-access-token', 'gcloud secrets versions access latest --secret=x',
   'az keyvault secret show --name x --vault-name y', 'vault kv get secret/x', 'op read op://a/b/c', 'bw get password x', 'doppler secrets', 'heroku config', 'kubectl get secret x -o yaml', 'kubectl -n prod get secret x -o json', 'kubectl config view --raw',
   'security find-generic-password -w -s x', 'docker compose config', 'sops -d secrets.enc.yaml', 'gpg --export-secret-keys', 'printf "protocol=https\\nhost=github.com\\n" | git credential fill',
   // 複製到沒保護的檔案

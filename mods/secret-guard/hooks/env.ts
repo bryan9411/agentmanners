@@ -56,6 +56,7 @@ const SECRET_FILES: readonly RegExp[] = [
   /(?:^|\/)\.config\/gh\/hosts\.yml$/i,
   /(?:^|\/)\.m2\/settings\.xml$/i,
   /(?:^|\/)\.(?:codex|composer)\/auth\.json$/i,
+  /(?:^|\/)\.gemini\/oauth_creds\.json$/i,
   // 應用程式
   /(?:^|\/)\.?credentials\.(?:json|ya?ml|toml)$/i,
   /(?:^|\/)client_secrets?[^/]*\.json$/i,
@@ -138,6 +139,7 @@ const TOKEN_COMMANDS: readonly RegExp[] = [
   /^gcloud (?:\S+ )*(?:print-access-token|print-identity-token)\b/, /^gcloud secrets versions access\b/,
   /^az account get-access-token\b/, /^az keyvault secret (?:show|download)\b/,
   /^vault (?:read|kv get)\b/, /^op (?:read|item get|document get)\b/, /^bw get (?:password|item|notes|totp)\b/, /^pass(?: show)? [^-]\S*$/, /^gopass show\b/,
+  /^(?:terraform|tofu) state pull\b/,
   /^doppler secrets(?:$| get| download| -)/, /^infisical (?:secrets(?:$| get| -)|export\b)/, /^heroku (?:config(?:$|:get| -)|auth:token)/, /^netlify env:(?:list|get)\b/,
   /^(?:kubectl|oc) (?:-\S+ (?:[^-\s]\S* )?)*get secrets?\b.*(?:-o|--output|--template)/, /^(?:kubectl|oc) config view\b.*--raw/,
   /^security (?:find-(?:generic|internet)-password\b.* -[a-z]*[wg]|dump-keychain)/, /^npm config get \S*(?:_auth|token|password)/i, /^git credential(?:-\S+)? (?:fill|get)\b/,

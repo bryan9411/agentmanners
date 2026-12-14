@@ -184,12 +184,12 @@ test('a command Blast Radius holds is notified right away, once', async ($, on) 
   await clock.settle()
   expect(sent.length).toBe(0)
 
-  held = { id: 'h1', command: 'rm -rf build\nls', summary: 'Deletes files', risk: 'delete', secondsLeft: 60 }
+  held = { id: 'h1', command: 'rm -rf build\nls', summary: '刪掉救不回來的檔案', risk: 'delete' }
   clock.advance(1_000)
   await clock.settle()
   clock.advance(5_000)
   await clock.settle()
-  expect(sent).toEqual([{ title: '⚠️ 需要你按確認', text: '有個刪除檔案的指令' }])
+  expect(sent).toEqual([{ title: '⚠️ 需要你按確認', text: '有個刪掉救不回來的檔案的指令' }])
   await $.turn.complete(complete(10_000))
 })
 
