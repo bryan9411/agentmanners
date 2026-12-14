@@ -2,6 +2,7 @@
 //   danger.ts  從指令找出可能救不回來的操作（用 shell.ts 拆解指令）
 //   loss.ts    看實際的檔案與 git 狀態，決定是不是真的救不回來；救得回來就不問
 //   card.tsx   詢問視窗的文字與外觀
+//   snippet.ts 資訊卡裡要顯示指令的哪幾行
 //   supply.ts  選用：裝新套件、下載腳本直接執行前先問（install.ts 查套件註冊站）
 // 最早移植自 hamzafer/claude-code-mods 的 blast-radius 0.2.6（MIT 授權，見 ../LICENSE），0.4.0 起判斷與詢問重寫。
 import type { EngineInterface, Register } from 'claude-code'
@@ -70,7 +71,7 @@ export const register: Register = (on, options) => {
     const sql = ['sql', 'query', 'statement'].map(k => input[k]).find((v): v is string => typeof v === 'string')
     const what = sql && destructiveSql(sql)
     if (!what) return next(e)
-    const answer = await decide($, e.tool_use_id, sql, [{ risk: 'database', isCritical: true, title: '要清掉資料庫的資料', what, names: [], why: '資料刪了就沒了，除非你有備份', en: `permanently destroy data (${what})` }])
+    const answer = await decide($, e.tool_use_id, sql, [{ risk: 'database', isCritical: true, title: '要清掉資料庫的資料', what, names: [], why: '資料刪了就沒了，除非你有備份', en: `permanently destroy data (${what})` }], 'sql')
     return answer === 'once' ? next(e) : { deny: answer }
   })
 
@@ -109,9 +110,9 @@ async function remember(host: Host, created: Created, path: string, before: { re
 }
 
 // 問使用者；回傳 once／session，或是給 AI 看的拒絕原因
-async function decide($: EngineInterface, id: string, command: string, losses: Loss[]): Promise<string> {
+async function decide($: EngineInterface, id: string, command: string, losses: Loss[], language: Ask['language'] = 'bash'): Promise<string> {
   const would = `It would ${losses.map(l => l.en).join('; ')}.`
-  const ask = askFor(command, losses)
+  const ask = askFor(command, losses, language)
   const picked = await choose($, ask, { id, command, risk: (losses[0] as Loss).risk, summary: ask.title.replace(/^要/, '') })
   await tallyAll($, 'blast-radius', { held: 1, [picked === 'once' || picked === 'session' ? 'proceed' : 'cancel']: 1 })
   if (picked === 'once' || picked === 'session') return picked

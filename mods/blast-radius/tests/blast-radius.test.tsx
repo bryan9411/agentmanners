@@ -5,6 +5,7 @@ import { describe, expect, test } from 'claude-code/testing'
 import { askFor } from '../hooks/card'
 import { destructiveSql, findDanger } from '../hooks/danger'
 import { findInstall } from '../hooks/install'
+import { snippetOf } from '../hooks/snippet'
 import { findSupply } from '../hooks/supply'
 
 type Opts = { answer?: string; noOne?: boolean; status?: string; broken?: boolean; registry?: (argv: string[]) => string | undefined; onAsk?: () => Promise<void> }
@@ -175,12 +176,68 @@ test('詢問視窗：畫出資訊卡，選項有說明', async ($, on) => {
   expect(options.map(o => o.description)).toEqual(['不執行，什麼都不會少', '照常執行，執行後救不回來', '一模一樣的指令不再問，其他照問'])
   expect(shown.length).toBe(2)
   for (const s of shown) expect(s).toMatch(/💥 要刪掉救不回來的檔案.*會失去.*1 個檔案.*notes\.md.*git 沒有追蹤/)
+  for (const s of shown) expect(s).toMatch(/指令.*"type":"Code".*rm notes\.md/)
 })
 
 test('一個指令有好幾項損失：只問一次，最嚴重的在前面', async ($, on) => {
   const { asked } = engine(on)
   await bash($, 'rm notes.md && dropdb prod')
   expect(asked.map(a => a.question)).toEqual(['這個指令執行後救不回來：刪除整個資料庫 prod，另外還有 1 項。要繼續嗎？'])
+})
+
+describe('資訊卡顯示指令的哪幾行', () => {
+  const linesOf = (command: string, names: string[], rows = 5) => snippetOf(command, names, rows).parts.map(p => [p.from, ...p.source.split('\n')])
+  const filler = (n: number) => Array.from({ length: n }, (_, i) => `echo step${i}`)
+
+  test('短指令整段顯示', () => {
+    expect(snippetOf('git status --short && rm notes.md', ['notes.md'], 5)).toEqual({ parts: [{ from: 1, source: 'git status --short && rm notes.md' }], total: 1, isSplit: false })
+  })
+
+  test('危險的行在後面：跳到那一行，不從頭顯示', () => {
+    const shown = linesOf([...filler(10), 'rm -rf wip notes.md', 'git status'].join('\n'), ['notes.md', 'wip/draft.ts'])
+    expect(shown).toEqual([[8, 'echo step7', 'echo step8', 'echo step9', 'rm -rf wip notes.md', 'git status']])
+  })
+
+  test('危險的行離很遠：每一行都列出來，中間省略', () => {
+    const shown = linesOf([...filler(3), 'rm -rf wip', ...filler(22), 'rm notes.md', ...filler(3)].join('\n'), ['notes.md', 'wip/draft.ts'])
+    expect(shown.length).toBe(2)
+    expect(shown.flat()).toContain('rm -rf wip')
+    expect(shown.flat()).toContain('rm notes.md')
+  })
+
+  test('放不下時，優先留提到會失去的檔案的那一行', () => {
+    const command = ['rm -rf dist', ...filler(5), 'rm -rf build', ...filler(5), 'rm notes.md'].join('\n')
+    expect(linesOf(command, ['notes.md'], 1)).toEqual([[13, 'rm notes.md']])
+  })
+
+  test('包在 python 裡的刪除用關鍵字找', () => {
+    const command = ["python3 - <<'PY'", 'import shutil', ...filler(10), "shutil.rmtree('wip')", 'PY'].join('\n')
+    expect(linesOf(command, ['wip/draft.ts']).flat()).toContain("shutil.rmtree('wip')")
+  })
+
+  test('很長的單行在 && 後面換行，引號裡的不動，也不附行號', () => {
+    const s = snippetOf(`cd /Users/me/Documents/project && echo "a && b; c" && npm run build --silent && rm notes.md && git status`, ['notes.md'], 5)
+    expect(s.isSplit).toBe(true)
+    expect(s.parts).toEqual([{ from: 1, source: 'cd /Users/me/Documents/project &&\necho "a && b; c" &&\nnpm run build --silent &&\nrm notes.md &&\ngit status' }])
+  })
+
+  test('不超過列數上限，怪字元和空指令也不會出錯', () => {
+    const many = Array.from({ length: 300 }, (_, i) => (i % 7 === 0 ? `rm f${i}` : `echo ${i}`)).join('\n')
+    for (const rows of [1, 2, 3, 4, 5]) {
+      const { parts } = snippetOf(many, ['f7'], rows)
+      expect(parts.reduce((n, p) => n + p.source.split('\n').length, 0) + parts.length - 1 <= rows).toBe(true)
+    }
+    expect(snippetOf('', [], 5).parts).toEqual([{ from: 1, source: '' }])
+    expect(snippetOf('rm \u001b[31mnotes.md\u0007\r\nls', ['notes.md'], 5).parts[0]?.source).toBe('rm [31mnotes.md\nls')
+  })
+})
+
+test('好幾項損失時，「另外」寫出檔名，總列數不超過終端機上限', () => {
+  const loss = (what: string, names: string[]) => ({ risk: 'delete' as const, isCritical: false, title: '要刪掉救不回來的檔案', what, names, why: 'git 沒有追蹤', en: '' })
+  const ask = askFor(['rm a.md', ...Array.from({ length: 20 }, () => 'ls'), 'rm b.md'].join('\n'), [loss('1 個檔案', ['a.md']), loss('3 個檔案', ['b.md', 'c.md', 'd.md'])])
+  expect(ask.rows.at(-1)).toEqual(['另外', '3 個檔案：b.md、c.md…'])
+  const codeRows = ask.code.parts.reduce((n, p) => n + p.source.split('\n').length, 0) + ask.code.parts.length - 1
+  expect(2 + 1 + ask.rows.length + 1 + codeRows).toBe(12)
 })
 
 test('拆解指令：看不懂的寫法不會當掉，也不會卡住', () => {

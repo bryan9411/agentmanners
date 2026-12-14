@@ -3,9 +3,10 @@
 import type { EngineInterface, RenderElement } from 'claude-code'
 
 import type { Loss } from './loss'
+import { type Snippet, snippetOf } from './snippet'
 
 export type Choice = { id: 'block' | 'once' | 'session'; label: string; description: string }
-export type Ask = { title: string; question: string; rows: readonly (readonly [string, string])[]; isCritical: boolean; choices: readonly Choice[] }
+export type Ask = { title: string; question: string; rows: readonly (readonly [string, string])[]; isCritical: boolean; code: Snippet; language: 'bash' | 'sql'; choices: readonly Choice[] }
 
 // 第一個選項一律是擋下：直接按 Enter 最安全
 const BLOCK: Choice = { id: 'block', label: '擋下', description: '不執行，什麼都不會少' }
@@ -20,22 +21,27 @@ const oneLine = (s: string, max: number) => {
   return [...t].length > max ? `${[...t].slice(0, max - 1).join('')}…` : t
 }
 
+// 終端機上限 12 列：框線 2、標題 1、「指令」標題 1，剩下 8 列給說明和程式碼
+const BODY_ROWS = 8
+const MAX_CODE_ROWS = 5
+
 /** 把會失去的東西寫成一個詢問視窗；一個指令有好幾項時，以最嚴重的為主。 */
-export function askFor(command: string, losses: readonly Loss[]): Ask {
+export function askFor(command: string, losses: readonly Loss[], language: Ask['language'] = 'bash'): Ask {
   const main = losses[0] as Loss
   const others = losses.slice(1)
   const names = main.names.length > 0 ? `${main.names.slice(0, 3).join('、')}${main.names.length > 3 ? ` …等 ${main.names.length} 個` : ''}` : ''
   const rows: [string, string][] = [['會失去', main.what]]
   if (names) rows.push([main.risk === 'force-push' ? '提交' : '內容', names])
   rows.push(['原因', main.why])
-  if (others.length > 0) rows.push(['另外', others.map(o => o.what).join('、')])
-  else rows.push(['指令', oneLine(command, 200)])
+  if (others.length > 0) rows.push(['另外', others.map(o => (o.names.length > 0 ? `${o.what}：${o.names.slice(0, 2).join('、')}${o.names.length > 2 ? '…' : ''}` : o.what)).join('；')])
   const more = others.length > 0 ? `，另外還有 ${others.length} 項` : ''
   return {
     title: main.title,
     question: `${isUndoable(main) ? main.title : '這個指令執行後救不回來'}：${oneLine(main.what, 60)}${more}。要繼續嗎？`,
     rows,
     isCritical: main.isCritical,
+    code: snippetOf(command, losses.flatMap(l => l.names), Math.min(MAX_CODE_ROWS, BODY_ROWS - rows.length)),
+    language,
     choices: losses.some(l => l.isCritical) ? [BLOCK, ONCE] : [BLOCK, isUndoable(main) ? { ...ONCE, description: '照常執行' } : ONCE, SESSION],
   }
 }
@@ -58,11 +64,18 @@ export function withDescriptions(questions: readonly unknown[], ask: Ask): unkno
   })
 }
 
-// 每個畫面都有這兩種元件，只用共同的部分
-type CardElements = Pick<ReturnType<EngineInterface['ui']['resolve']>, 'Box' | 'Text'>
+// 每個畫面都有這三種元件，只用共同的部分
+type CardElements = Pick<ReturnType<EngineInterface['ui']['resolve']>, 'Box' | 'Text' | 'Code'>
 
-// 最多 7 列（終端機上限 12 列）：框線、標題、最多 4 列說明
-export function card(ask: Ask, { Box, Text }: CardElements, dialog: RenderElement | null | undefined): RenderElement {
+// 「指令」「指令（共 13 行，只列出相關的）」
+function codeTitle({ parts, total, isSplit }: Snippet): string {
+  const shown = parts.reduce((n, p) => n + p.source.split('\n').length, 0)
+  if (shown === total) return '指令'
+  return isSplit ? '指令（太長，只列出相關的）' : `指令（共 ${total} 行，只列出相關的）`
+}
+
+// 最多 12 列（終端機上限）：框線、標題、最多 4 列說明、指令
+export function card(ask: Ask, { Box, Text, Code }: CardElements, dialog: RenderElement | null | undefined): RenderElement {
   const color = ask.isCritical ? 'red' : 'yellow'
   return (
     <Box flexDirection="column">
@@ -73,6 +86,15 @@ export function card(ask: Ask, { Box, Text }: CardElements, dialog: RenderElemen
             <Text dimColor>{`${label}${'　'.repeat(3 - label.length)}  `}</Text>
             <Text bold>{value}</Text>
           </Text>
+        ))}
+        <Text dimColor wrap="truncate-end">
+          {codeTitle(ask.code)}
+        </Text>
+        {ask.code.parts.map((part, i) => (
+          <Box key={`code-${part.from}`} flexDirection="column">
+            {i > 0 ? <Text dimColor>…</Text> : null}
+            <Code source={part.source} language={ask.language} wrap="truncate-end" {...(ask.code.total > 1 && !ask.code.isSplit ? { startLine: part.from } : {})} />
+          </Box>
         ))}
       </Box>
       {dialog}
