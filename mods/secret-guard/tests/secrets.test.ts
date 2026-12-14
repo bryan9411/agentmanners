@@ -1,5 +1,5 @@
 // 移植自 hamzafer/claude-code-mods 的 secret-guard 0.1.3 測試（MIT 授權，見 ../LICENSE）。
-// .env 會先被 env.ts 擋下，所以測遮蔽的案例改用其他檔名；.env 的行為由 env.test.ts 測。
+// 機密檔會先詢問，所以測自動遮蔽的案例用一般檔名；詢問的行為由 env.test.ts 測。
 import { describe, expect, test } from 'claude-code/testing'
 
 import { addPaths, bare, cdOf, gitCOf } from '../hooks/secrets'
@@ -17,6 +17,7 @@ type Opts = {
   isError?: boolean
   diff?: string // what git diff / git log -p prints
   ignored?: boolean // git check-ignore answer
+  noRepo?: boolean // the written file is in no git repo
   gitleaks?: { Secret: string; RuleID: string }[] | null // null: not installed
   untracked?: Record<string, string> // untracked files git doesn't ignore, by name
   badPathspec?: boolean // git ls-files exits 128 when given paths (one is outside the repo)
@@ -39,7 +40,7 @@ function engine(on: any, opts: Opts = {}) {
   on('tool.call', { tool: 'AskUserQuestion' }, (_$: any, e: any) => {
     asked.push(JSON.stringify(e))
     const q = e.questions[0].question
-    return { result: { questions: e.questions, answers: { [q]: opts.answer ?? 'Block it' } }, text: '' }
+    return { result: { questions: e.questions, answers: { [q]: opts.answer ?? '擋下' } }, text: '' }
   })
   on('tool.call', (_$: any, e: any) => {
     if (e.tool === 'AskUserQuestion') return undefined
@@ -86,6 +87,7 @@ function engine(on: any, opts: Opts = {}) {
       return { value: { exitCode: 0, stdout: names.map(f => `${f}\0`).join(''), stderr: '' } }
     }
     if (argv.includes('rev-parse')) return { value: { exitCode: opts.gitFails && !opts.timedOut ? 128 : 0, stdout: '.git\n', stderr: '' } }
+    if (argv.includes('check-ignore') && opts.noRepo) return { value: { exitCode: 128, stdout: '', stderr: 'fatal: not a git repository (or any of the parent directories): .git' } }
     if (argv.includes('check-ignore')) return { value: { exitCode: opts.ignored ? 0 : 1, stdout: '', stderr: '' } }
     if ((argv.includes('diff') || argv.includes('log')) && opts.gitFails) return { value: { exitCode: 128, stdout: '', stderr: 'not a git repository' } }
     if ((argv.includes('diff') || argv.includes('log')) && opts.truncated) return { value: { exitCode: 0, stdout: opts.diff ?? '', stderr: '', isStdoutTruncated: true } }
@@ -157,12 +159,12 @@ describe('secret-guard', () => {
     const r: any = await $.tool.call({ tool: 'Bash', command: 'cat deploy/settings.conf' } as any)
     expect(r.result.stdout).toBe('GITHUB_TOKEN=[hidden by secret-guard: GitHub token]\nPATH=/usr/bin')
     expect(JSON.stringify(r)).not.toContain(GH)
-    expect(toasts[0]).toMatch(/hid a GitHub token from Claude \(Bash output\)/)
+    expect(toasts[0]).toMatch(/已遮掉 Bash 輸出裡的 GitHub token/)
   })
 
   test('a Read of a key file is hidden, though the model text has line numbers', async ($, on) => {
     engine(on, { output: PEM })
-    const r: any = await $.tool.call({ tool: 'Read', file_path: '/repo/id_rsa' } as any)
+    const r: any = await $.tool.call({ tool: 'Read', file_path: '/repo/notes.txt' } as any)
     expect(r.result.file.content).toBe('[hidden by secret-guard: private key]')
   })
 
@@ -195,24 +197,24 @@ describe('secret-guard', () => {
 
   test('gitleaks findings are hidden too, and run from a neutral folder', async ($, on) => {
     const custom = 'q9V2mL7xK4pT8wN3'
-    const { runs } = engine(on, { output: `client_secret: ${custom}`, gitleaks: [{ Secret: custom, RuleID: 'generic-api-key' }] })
+    const { runs } = engine(on, { output: `custom_id: ${custom}`, gitleaks: [{ Secret: custom, RuleID: 'generic-api-key' }] })
     const r: any = await $.tool.call({ tool: 'Bash', command: 'cat config.yml' } as any)
-    expect(r.result.stdout).toBe('client_secret: [hidden by secret-guard: generic api key]')
+    expect(r.result.stdout).toBe('custom_id: [hidden by secret-guard: generic api key]')
     const scan = runs.find(a => a[0] === 'gitleaks' && a[1] === 'stdin')!
     expect(scan).toContain('--ignore-gitleaks-allow')
   })
 
-  test('a Write that adds a key to a tracked file asks, and Block it denies', async ($, on) => {
-    const { ran, asked } = engine(on, { answer: 'Block it' })
+  test('a Write that adds a key to a tracked file asks, and blocking denies', async ($, on) => {
+    const { ran, asked } = engine(on, { answer: '擋下' })
     const r: any = await $.tool.call({ tool: 'Write', file_path: '/repo/src/config.ts', content: `export const key = '${STRIPE}'` } as any)
-    expect(asked[0]).toMatch(/adds what looks like a Stripe key/)
+    expect(asked[0]).toMatch(/要把 Stripe 金鑰 寫進 src\/config\.ts 嗎/)
     expect(asked[0]).not.toContain(STRIPE) // the value itself is never shown
     expect(r.deny).toMatch(/^secret-guard: the user blocked writing a Stripe key/)
     expect(ran.filter(e => e.tool === 'Write')).toEqual([])
   })
 
-  test('Allow once lets the write through', async ($, on) => {
-    const { ran } = engine(on, { answer: 'Allow once' })
+  test('allowing once lets the write through', async ($, on) => {
+    const { ran } = engine(on, { answer: '允許一次' })
     await $.tool.call({ tool: 'Edit', file_path: '/repo/a.ts', old_string: 'x', new_string: `k = '${GH}'` } as any)
     expect(ran.filter(e => e.tool === 'Edit').length).toBe(1)
   })
@@ -223,7 +225,7 @@ describe('secret-guard', () => {
       states.push(e.value)
       return { value: { isSet: true as const, version: states.length } }
     })
-    const { asked } = engine(on, { answer: 'Block it' })
+    const { asked } = engine(on, { answer: '擋下' })
     await $.tool.call({ tool: 'Edit', file_path: '/repo/a.ts', old_string: 'x', new_string: `k = '${GH}'` } as any)
     expect(asked.length).toBe(1)
     expect(states.length).toBe(2)
@@ -236,7 +238,14 @@ describe('secret-guard', () => {
     await $.tool.call({ tool: 'Write', file_path: '/repo/local.secrets', content: `GITHUB_TOKEN=${GH}` } as any)
     expect(asked).toEqual([])
     expect(ran.length).toBe(1)
-    expect(toasts[0]).toMatch(/git ignores it/)
+    expect(toasts[0]).toMatch(/git 會忽略這個檔案/)
+  })
+
+  test('a key written outside any git repo is only announced', async ($, on) => {
+    const { asked, toasts } = engine(on, { noRepo: true })
+    await $.tool.call({ tool: 'Write', file_path: '/tmp/x/a.ts', content: `k = '${GH}'` } as any)
+    expect(asked).toEqual([])
+    expect(toasts[0]).toMatch(/不在 git 裡/)
   })
 
   test('an edit that keeps a label already in the file is fine', async ($, on) => {
@@ -255,9 +264,9 @@ describe('secret-guard', () => {
   })
 
   test('a commit that stages a key asks and names the file, not the key', async ($, on) => {
-    const { ran, asked, runs } = engine(on, { answer: 'Block it', diff: `+++ b/src/deploy.sh\n+export AWS_ACCESS_KEY_ID=${AWS}\n` })
+    const { ran, asked, runs } = engine(on, { answer: '擋下', diff: `+++ b/src/deploy.sh\n+export AWS_ACCESS_KEY_ID=${AWS}\n` })
     const r: any = await $.tool.call({ tool: 'Bash', command: 'git commit -m "deploy"' } as any)
-    expect(asked[0]).toMatch(/This commit adds what looks like an AWS access key.* in src\/deploy\.sh/)
+    expect(asked[0]).toMatch(/這次 commit 會帶上 AWS 存取金鑰.*（src\/deploy\.sh）/)
     expect(asked[0]).not.toContain(AWS)
     expect(r.deny).toMatch(/blocked this commit/)
     expect(ran).toEqual([])
@@ -265,9 +274,9 @@ describe('secret-guard', () => {
   })
 
   test('`git add new.ts && git commit` scans the new file the command is about to stage', async ($, on) => {
-    const { ran, asked } = engine(on, { answer: 'Block it', untracked: { 'new.ts': `export const k = '${STRIPE}'\n` } })
+    const { ran, asked } = engine(on, { answer: '擋下', untracked: { 'new.ts': `export const k = '${STRIPE}'\n` } })
     const r: any = await $.tool.call({ tool: 'Bash', command: 'git add new.ts && git commit -m "add"' } as any)
-    expect(asked[0]).toMatch(/This commit adds what looks like a Stripe key in new\.ts/)
+    expect(asked[0]).toMatch(/這次 commit 會帶上 Stripe 金鑰（new\.ts）/)
     expect(r.deny).toMatch(/blocked this commit/)
     expect(ran).toEqual([])
   })
@@ -280,9 +289,9 @@ describe('secret-guard', () => {
   })
 
   test('`git add .` still reads a big untracked file, and says the commit is too big to check', async ($, on) => {
-    const { asked } = engine(on, { answer: 'Allow once', untracked: { 'a.ts': 'fine\n', 'build/meta.json': 'x'.repeat(1_100_000) } })
+    const { asked } = engine(on, { answer: '允許一次', untracked: { 'a.ts': 'fine\n', 'build/meta.json': 'x'.repeat(1_100_000) } })
     await $.tool.call({ tool: 'Bash', command: 'git add . && git commit -m "a"' } as any)
-    expect(asked[0]).toMatch(/too big to check whole/)
+    expect(asked[0]).toMatch(/太大，檢查過的部分沒有機密/)
   })
 
   test('addPaths reads the paths each `git add` names', () => {
@@ -348,7 +357,7 @@ describe('secret-guard', () => {
   })
 
   test('an escaped quote outside quotes opens none: the commit is still checked', async ($, on) => {
-    const { asked } = engine(on, { answer: 'Block it', untracked: { 'x.env': `k = '${STRIPE}'` } })
+    const { asked } = engine(on, { answer: '擋下', untracked: { 'x.env': `k = '${STRIPE}'` } })
     const r = await $.tool.call({ tool: 'Bash', command: `echo \\" && git add x.env && git commit -m x && echo '"'` } as any)
     expect(asked[0]).toMatch(/Stripe/)
     expect((r as any).deny).toBeTruthy()
@@ -366,7 +375,7 @@ describe('secret-guard', () => {
   })
 
   test('a path git refuses (outside the repo) falls back to every untracked file, not none', async ($, on) => {
-    const { asked } = engine(on, { answer: 'Block it', badPathspec: true, untracked: { 'x.env': `k = '${STRIPE}'` } })
+    const { asked } = engine(on, { answer: '擋下', badPathspec: true, untracked: { 'x.env': `k = '${STRIPE}'` } })
     const r = await $.tool.call({ tool: 'Bash', command: 'git add ../other/y.ts x.env && git commit -m "a"' } as any)
     expect(asked[0]).toMatch(/Stripe/)
     expect((r as any).deny).toBeTruthy()
@@ -378,13 +387,43 @@ describe('secret-guard', () => {
     expect(asked).toEqual([])
   })
 
-  test('commit -a scans the working tree; push scans every unpushed commit', async ($, on) => {
+  test('commit -a scans the working tree; push scans the unpushed commits of the branch it pushes', async ($, on) => {
     const { runs } = engine(on, { diff: '+++ b/a.ts\n+fine\n' })
     await $.tool.call({ tool: 'Bash', command: 'git commit -am "x"' } as any)
     await $.tool.call({ tool: 'Bash', command: 'cd api && git push' } as any)
     expect(runs.find(a => a.includes('diff'))).toContain('HEAD')
     const log = runs.find(a => a.includes('log'))!
-    expect(log.slice(-3)).toEqual(['--branches', '--not', '--remotes'])
+    expect(log.slice(-3)).toEqual(['HEAD', '--not', '--remotes'])
+  })
+
+  test('a commit that first adds a secret file asks by name, whatever it holds; later edits do not', async ($, on) => {
+    const { asked } = engine(on, { diff: 'diff --git a/.env b/.env\n--- /dev/null\n+++ b/.env\n+PORT=1\n' })
+    await $.tool.call({ tool: 'Bash', command: 'git commit -am x' } as any)
+    expect(asked[0]).toMatch(/會帶上機密檔（\.env）/)
+  })
+
+  test('editing a secret file git already has does not ask by name', async ($, on) => {
+    const { asked } = engine(on, { diff: 'diff --git a/.env.test b/.env.test\n--- a/.env.test\n+++ b/.env.test\n+PORT=1\n' })
+    await $.tool.call({ tool: 'Bash', command: 'git commit -am x' } as any)
+    expect(asked).toEqual([])
+  })
+
+  test('a push that sends nothing is not checked; a named branch is the one checked', async ($, on) => {
+    const { runs } = engine(on, { diff: `+++ b/a.ts\n+k = '${STRIPE}'\n`, answer: '允許一次' })
+    await $.tool.call({ tool: 'Bash', command: 'git push --dry-run && git push origin --delete old' } as any)
+    expect(runs.filter(a => a.includes('log'))).toEqual([])
+    await $.tool.call({ tool: 'Bash', command: 'git push -u origin feat/a 2>&1 | tail -3' } as any)
+    expect(runs.find(a => a.includes('log'))!.slice(-3)).toEqual(['feat/a', '--not', '--remotes'])
+  })
+
+  test('every cd before the commit counts, a cd inside ( ) only there', async ($, on) => {
+    const { cwds } = engine(on, { diff: '+++ b/a.ts\n+fine\n' })
+    await $.tool.call({ tool: 'Bash', command: 'npm test && cd app && cd web && git commit -m x' } as any)
+    expect(cwds).toContain('/repo/app/web')
+    cwds.length = 0
+    await $.tool.call({ tool: 'Bash', command: '(cd other && npm test) && git commit -m y' } as any)
+    expect(cwds).toContain('/repo')
+    expect(cwds).not.toContain('/repo/other')
   })
 
   test('git -C scans the repo it names', async ($, on) => {
@@ -395,9 +434,9 @@ describe('secret-guard', () => {
   })
 
   test("a commit git can't read asks instead of going through unchecked", async ($, on) => {
-    const { ran, asked } = engine(on, { gitFails: true, answer: 'Block it' })
+    const { ran, asked } = engine(on, { gitFails: true, answer: '擋下' })
     const r: any = await $.tool.call({ tool: 'Bash', command: 'git commit -m x' } as any)
-    expect(asked[0]).toMatch(/Couldn't read what this commit adds/)
+    expect(asked[0]).toMatch(/讀不到這次 commit 的內容/)
     expect(r.deny).toMatch(/couldn't read what it adds/)
     expect(ran).toEqual([])
   })
@@ -417,9 +456,9 @@ describe('secret-guard', () => {
   })
 
   test('git init then commit checks the folder files instead of asking blind', async ($, on) => {
-    const { asked } = engine(on, { gitFails: true, answer: 'Block it', folder: { 'pay.ts': `k = '${STRIPE}'` } })
+    const { asked } = engine(on, { gitFails: true, answer: '擋下', folder: { 'pay.ts': `k = '${STRIPE}'` } })
     const r: any = await $.tool.call({ tool: 'Bash', command: 'git init && git add . && git commit -m init' } as any)
-    expect(asked[0]).toMatch(/adds what looks like a Stripe key in pay\.ts/)
+    expect(asked[0]).toMatch(/會帶上 Stripe 金鑰（pay\.ts）/)
     expect(r.deny).toMatch(/blocked this commit/)
   })
 
@@ -433,27 +472,27 @@ describe('secret-guard', () => {
   test('git init elsewhere does not skip the check when git timed out in a real repo', async ($, on) => {
     const { asked } = engine(on, { gitFails: true, timedOut: true, folder: { 'a.ts': 'export {}' } })
     await $.tool.call({ tool: 'Bash', command: 'git init tools/x && git commit -am wip' } as any)
-    expect(asked[0]).toMatch(/Couldn't read what this commit adds/)
+    expect(asked[0]).toMatch(/讀不到這次 commit 的內容/)
   })
 
   test('a diff too big to read whole asks instead of passing as clean', async ($, on) => {
-    const { asked } = engine(on, { truncated: true, diff: '+++ b/a.ts\n+fine\n', answer: 'Allow once' })
+    const { asked } = engine(on, { truncated: true, diff: '+++ b/a.ts\n+fine\n', answer: '允許一次' })
     await $.tool.call({ tool: 'Bash', command: 'git commit -m big' } as any)
-    expect(asked[0]).toMatch(/too big to check whole/)
+    expect(asked[0]).toMatch(/太大，檢查過的部分沒有機密/)
   })
 
   test('a cut diff with a key in its start says both in one ask', async ($, on) => {
-    const { asked } = engine(on, { truncated: true, diff: `+++ b/a.ts\n+k = '${STRIPE}'\n`, answer: 'Allow once' })
+    const { asked } = engine(on, { truncated: true, diff: `+++ b/a.ts\n+k = '${STRIPE}'\n`, answer: '允許一次' })
     await $.tool.call({ tool: 'Bash', command: 'git commit -m big' } as any)
     expect(asked.length).toBe(1)
-    expect(asked[0]).toMatch(/a Stripe key.*too big to check whole/)
+    expect(asked[0]).toMatch(/Stripe 金鑰.*內容太大只檢查了一部分/)
   })
 
   test('git init with more files than the scan reads asks instead of passing as clean', async ($, on) => {
     const many = Object.fromEntries(Array.from({ length: 250 }, (_, i) => [`f${i}.ts`, 'export {}']))
-    const { asked } = engine(on, { gitFails: true, folder: many, answer: 'Allow once' })
+    const { asked } = engine(on, { gitFails: true, folder: many, answer: '允許一次' })
     await $.tool.call({ tool: 'Bash', command: 'git init && git add . && git commit -m init' } as any)
-    expect(asked[0]).toMatch(/too big to check whole/)
+    expect(asked[0]).toMatch(/太大，檢查過的部分沒有機密/)
   })
 
   test('a clean commit and text that only mentions git go straight through', async ($, on) => {
@@ -468,7 +507,7 @@ describe('secret-guard', () => {
     engine(on, { output: `TOKEN=${GH}`, gitleaks: [] })
     await $.tool.call({ tool: 'Bash', command: 'cat settings.conf' } as any)
     const r: any = await $.command.run({ command: 'secret-guard', args: '' } as any)
-    expect(r.text).toMatch(/Scanner: gitleaks \+ built-in rules/)
-    expect(r.text).toMatch(/Hidden from Claude this session: \d+ × GitHub token/)
+    expect(r.text).toMatch(/偵測規則：gitleaks ＋ 內建規則/)
+    expect(r.text).toMatch(/這次對話遮掉的金鑰：GitHub token × \d+/)
   })
 })

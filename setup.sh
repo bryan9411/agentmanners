@@ -507,7 +507,7 @@ mod_desc() {
     reply-style) echo "回答的標題、清單、行內程式碼上色，注意／警告變成框" ;;
     turn-notify) echo "超過 60 秒的任務做完、有失敗、等你回答時發系統通知" ;;
     codegraph-guard) echo "有 .codegraph/ 時，先提醒用 codegraph 再搜尋（桌面版也生效）" ;;
-    secret-guard) echo "擋讀 .env 與環境變數、遮掉輸出裡的金鑰、commit 前檢查（桌面版也生效）" ;;
+    secret-guard) echo "機密檔、環境變數、金鑰要給 AI 看或送出去前先問你，其他輸出自動遮掉（桌面版也生效）" ;;
     blast-radius) echo "危險指令與裝新套件先攔下，預覽會動到什麼再放行（桌面版也生效）" ;;
     check-gate) echo "改完檔自動跑 typecheck、lint，改出新錯誤就退回去修（桌面版也生效）" ;;
     am-report) echo "/am-report 報表：Token、花費、有沒有跑檢查、守門 mod 擋了什麼" ;;
@@ -1318,7 +1318,7 @@ mod_files() {
   case " $MODS_WITH_TYPES " in *" $1 "*) files="$files types/index.d.ts" ;; esac
   case " $MODS_WITH_STATS " in *" $1 "*) files="$files hooks/stats.ts" ;; esac
   case "$1" in
-    secret-guard) files="$files hooks/env.ts hooks/secrets.ts hooks/rules.ts LICENSE" ;;
+    secret-guard) files="$files hooks/env.ts hooks/shell.ts hooks/card.tsx hooks/secrets.ts hooks/rules.ts LICENSE" ;;
     blast-radius) files="$files hooks/bands.ts hooks/install.ts LICENSE" ;;
     check-gate) files="$files hooks/commands.ts hooks/gate.ts" ;;
     am-report) files="$files hooks/checks.ts hooks/commands.ts hooks/report.ts hooks/transcripts.ts" ;;

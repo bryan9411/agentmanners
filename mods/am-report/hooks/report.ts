@@ -259,9 +259,11 @@ export function render(input: ReportInput): string {
   const guards: string[] = []
   if (has('codegraph-guard')) guards.push(`  ${padTo('codegraph-guard', 16)} 擋下全專案搜尋 ${n('codegraph-guard', 'blocked')} 次`)
   if (has('secret-guard')) {
-    const parts = [`遮掉金鑰 ${n('secret-guard', 'masked')} 次`, `擋下讀 .env ${n('secret-guard', 'env')} 次`]
+    const parts = [`遮掉金鑰 ${n('secret-guard', 'masked')} 次`]
+    const env = n('secret-guard', 'env') // 舊版 secret-guard 的紀錄；0.4.0 起改成詢問
+    if (env) parts.push(`擋下讀 .env ${env} 次`)
     const asked = n('secret-guard', 'asked')
-    if (asked) parts.push(`寫入或 commit 前詢問 ${asked} 次（你擋下 ${n('secret-guard', 'blocked')}）`)
+    if (asked) parts.push(`機密外流前詢問 ${asked} 次（你擋下 ${n('secret-guard', 'blocked')}）`)
     guards.push(`  ${padTo('secret-guard', 16)} ${parts.join(' · ')}`)
   }
   if (has('blast-radius')) {

@@ -2,7 +2,7 @@ import type { EngineInterface, Register, Timer } from 'claude-code'
 import { ICONS, type IconKind } from './icons'
 
 // 讀別的 mod 的共享狀態：Blast Radius 擋下危險指令、等你按 Cancel／Proceed 時，held 不是 null；
-// secret-guard 掃到金鑰、等你按 Block it／Allow once 時，asking 不是 null。
+// secret-guard 跳出詢問、等你回答時，asking 不是 null。
 // 在這裡宣告它們的形狀，不必把那兩個 mod 列成相依（沒裝時讀到的就是 undefined）
 declare module 'claude-code' {
   interface PluginState {

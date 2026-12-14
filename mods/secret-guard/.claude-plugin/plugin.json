@@ -1,7 +1,7 @@
 {
   "name": "secret-guard",
-  "version": "0.3.0",
-  "description": "Blocks reading or printing .env files and environment variables (.env.example stays readable), hides API keys and tokens in tool output, and asks before a write, commit or push adds one. Secret scanning ported from hamzafer/claude-code-mods (MIT).",
+  "version": "0.4.0",
+  "description": "Asks before a secret enters the chat or leaves this computer: reading secret files or environment variables, uploads, writes, commits, pushes and your own messages. Hides API keys and tokens in other tool output. Secret scanning ported from hamzafer/claude-code-mods (MIT).",
   "types": "./types/index.d.ts",
   "userConfig": {
     "redactOutput": {
@@ -14,7 +14,19 @@
       "type": "boolean",
       "title": "Use gitleaks",
       "default": true,
-      "description": "When gitleaks is installed, scan with its 150+ rules on top of the built-in ones. It runs on this machine and sends nothing."
+      "description": "When gitleaks is installed, scan with its 200+ rules on top of the built-in ones. It runs on this machine and sends nothing."
+    },
+    "checkPrompts": {
+      "type": "boolean",
+      "title": "Check your own messages",
+      "default": true,
+      "description": "Ask before sending a message of yours that contains a secret, or attaches a secret file with @."
+    },
+    "trustedFiles": {
+      "type": "string",
+      "title": "Files never to ask about",
+      "default": "",
+      "description": "Comma-separated file names or path endings that hold no real secret, for example: .env.test, certs/dev.pem"
     }
   }
 }
