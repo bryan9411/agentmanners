@@ -116,7 +116,7 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 
 **先給 5 行內的計畫，等你回 `OK`：**
 
-- 改資料庫結構、加套件（先到套件註冊站確認套件存在、是大家常用的那個、有人維護，避免裝到名稱相近的仿冒套件）、刪檔案
+- 改資料庫結構、加套件（先到套件註冊站確認套件存在、是大家常用的那個、有人維護，避免裝到名稱相近的仿冒套件）、刪檔案（AI 這次任務自己建立的除外）
 - 修改或刪除別人在用的 API 欄位、共用型別；動到登入、權限、金流計費
 - 可能拖慢效能（N+1、沒有 limit 或分頁的查詢、整張表讀進記憶體）、改資安設定、把個資寫進 log、新增排程或佇列工作
 - 要改既有測試的預期結果，或同一個錯誤修了 2 次還沒好
@@ -152,7 +152,7 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 |---|---|
 | 寫檔、commit、push 前先檢查有沒有金鑰，有就停下來問；輸出裡看到金鑰不重複印出 | [`secret-guard`](mods/secret-guard/README.md) |
 | 遞迴刪除、`git push --force`、資料庫 migration、裝指定套件、下載腳本直接執行前，先說會動到什麼，等你回 `OK` | [`blast-radius`](mods/blast-radius/README.md) |
-| 有改檔的回合，回覆前先跑 typecheck、lint，改出新錯誤先修（3 次沒過就回報） | [`check-gate`](mods/check-gate/README.md) |
+| 有改檔的回合，回覆前先跑 typecheck、lint，改出新錯誤先修（同一個錯誤 2 次沒好就停下來問，不同錯誤合計 3 次沒過就回報） | [`check-gate`](mods/check-gate/README.md) |
 
 Skill 也一樣：同一個 Skill 會依你選的 AI 各裝一份適合的版本（例如 `/learn` 給 Claude Code 用 `.claude/skills/`，給 Codex 用 `AGENTS.local.md`），不用另外選。
 
