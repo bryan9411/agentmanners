@@ -147,8 +147,8 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 
 | 補充規則 | 對應 Claude Code 的 mod |
 |---|---|
-| 寫檔、commit、push 前先檢查有沒有金鑰，有就停下來問；輸出裡看到金鑰不重複印出 | [`secret-guard`](mods/secret-guard/README.md) |
-| 遞迴刪除、`git push --force`、資料庫 migration、裝指定套件、下載腳本直接執行前，先說會動到什麼，等你回 `OK` | [`blast-radius`](mods/blast-radius/README.md) |
+| 讀機密檔、上傳、寫檔、commit、push 前先檢查有沒有機密，有就停下來問；輸出裡看到金鑰不重複印出 | [`secret-guard`](mods/secret-guard/README.md) |
+| 執行後救不回來的指令（刪 git 找不回來的檔案、丟掉未 commit 的修改、強推蓋掉遠端提交、清資料庫、刪雲端資源）執行前，先說會失去什麼，等你回 `OK`；救得回來的不問 | [`blast-radius`](mods/blast-radius/README.md) |
 | 有改檔的回合，回覆前先跑 typecheck、lint，改出新錯誤先修（3 次沒過就回報） | 無（Claude Code 靠共用規則的「完成標準」） |
 
 Skill 也一樣：同一個 Skill 會依你選的 AI 各裝一份適合的版本（例如 `/learn` 給 Claude Code 用 `.claude/skills/`，給 Codex 用 `AGENTS.local.md`），不用另外選。
@@ -176,8 +176,8 @@ Skill 也一樣：同一個 Skill 會依你選的 AI 各裝一份適合的版本
 
 | mod | 一句話 |
 |---|---|
-| [`secret-guard`](mods/secret-guard/README.md) | 擋下讀取 `.env` 和印出環境變數；工具輸出裡的金鑰先遮掉才給 AI 看；寫檔、commit、push 帶到金鑰時先問你 |
-| [`blast-radius`](mods/blast-radius/README.md) | 危險的 Bash 指令（刪除、覆寫、裝新套件、下載腳本直接執行）先攔下，列出會動到什麼，你按確認才執行；裝套件會先查註冊站，標出找不到或剛發佈的套件 |
+| [`secret-guard`](mods/secret-guard/README.md) | 機密檔、環境變數、金鑰要進入對話或送到外部前先問你（讀取、上傳、寫檔、commit、push、自己貼的訊息）；其他輸出裡的金鑰自動遮掉 |
+| [`blast-radius`](mods/blast-radius/README.md) | 執行後救不回來的操作先問你：刪掉 git 沒追蹤的檔案、丟掉未 commit 的修改、強推蓋掉遠端、清資料庫、刪雲端資源；`node_modules`、`dist`、git 找得回來的不問 |
 
 **報表類**：
 
@@ -240,11 +240,11 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 
 ## 機密資訊防護（.env）
 
-全域規則已經要求 AI 不讀 `.env*`，但這只是提醒。要確實擋下，有兩種做法：
+全域規則已經要求 AI 不讀 `.env*`，但這只是提醒。要確實防護，有兩種做法：
 
 | 做法 | 優點 | 缺點 |
 |---|---|---|
-| 安裝 `secret-guard` mod（建議） | 直接擋下；`.env.example` 照常可讀；其他檔案或輸出裡的金鑰也會遮掉 | 只支援 Claude Code |
+| 安裝 `secret-guard` mod（建議） | 外流前先問你，可以選擋下、只給遮蔽版或允許；除了 `.env` 也涵蓋 SSH、雲端、K8s 等機密檔；`.env.example` 照常可讀 | 只支援 Claude Code；刻意繞過的寫法不保證攔到 |
 | 自己在 `~/.claude/settings.json` 加設定（如下） | 不用裝 mod | 會連 `.env.example` 一起擋；只能擋常見寫法 |
 
 ```json

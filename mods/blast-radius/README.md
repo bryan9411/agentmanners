@@ -1,34 +1,57 @@
 # blast-radius
 
-危險的 Bash 指令（刪除、覆寫、裝新套件、下載腳本直接執行）先攔下，列出會動到什麼，你按確認才執行
+執行後救不回來的操作，先問你；救得回來的不問
 
 [← 回到 README](../../README.md#mod只支援-claude-code)
 
 ## 效果
 
-| 會攔下等你確認 | 不會攔 |
-|---|---|
-| 遞迴刪除（`rm -r`、`rm -rf`）專案或家目錄裡的資料夾，例如 `rm -rf dist`、`rm -rf ~/tmp/x` | 刪單一檔案（`rm a.txt`）、`mv`、`git reset` 等其他指令 |
-| 遞迴刪除時路徑用了變數或指令替換，例如 `rm -rf $DIR/x`、`` rm -rf `mktemp -d` ``（沒辦法預覽會刪到哪） | 遞迴刪除的目標全部在系統暫存資料夾底下、而且路徑寫死，例如 `rm -rf /tmp/build-123`、`cd /tmp/work && rm -rf out`（macOS 的 `/tmp`、`/private/tmp`、`/var/folders`，Linux 的 `/tmp`） |
-| 刪暫存資料夾本身或可能跳出去的寫法：`rm -rf /tmp`、`/tmp/*`、`/tmp/../x`、結尾有斜線的 `/tmp/x/` | heredoc 裡要寫進檔案的文字，例如 `cat > a.md <<'EOF'` 到 `EOF` 之間出現的 `rm -rf` |
-| `git push --force`、`-f` | 一般的 `git push` |
-| 資料庫 migration（`prisma migrate`、`rails db:migrate`、`alembic upgrade` 等） | |
-| 裝指定名稱的套件：`npm install zod`、`pnpm add`、`yarn add`、`bun add`、`pip install requests`、`uv add`、`poetry add`、`cargo add`、`gem install`、`go get` 等 | 照 lockfile 安裝：`npm install`、`npm ci`、`pip install -r requirements.txt`；裝本機路徑：`npm i ./packages/ui`、`pip install -e .` |
-| 下載腳本直接交給 shell：`curl … \| bash`、`wget -qO- … \| sh`、`bash <(curl …)` | 只下載不執行：`curl -o install.sh …`、`curl … \| jq` |
-| 交給 shell 執行的 heredoc 裡有上面這些，例如 `bash <<EOF`、`ssh 主機 <<EOF` | |
+它會先看檔案和 git 的實際狀況，不是看到 `rm -rf` 就問。同一個指令，會不會問取決於東西救不救得回來：
 
-- 裝套件時會先到套件註冊站查（npm 用專案自己的 npm 設定，私有 registry 也能查；PyPI 用公開 API），每個套件列出版本、第一次發佈日期、最近更新日期，npm 另外列出每週下載量。註冊站上找不到、發佈不到 30 天、每週下載少於 1000 的會標 ⚠，用來發現 AI 編出來的套件名稱或仿冒套件。一次最多查 5 個；cargo、gem、go 這類只列出名稱，不查。
-- 查套件會把套件名稱送到 npm、PyPI 的伺服器（跟實際安裝時一樣）；連不上時寫「could not check」，照樣讓你確認。
-- 下載腳本直接執行時會列出腳本網址，建議先打開看過內容再按確認。
-- 沒有畫面可以按確認時（例如 `claude -p` 自動化），攔下的指令直接取消；裝套件、下載腳本的查詢結果會一併告訴 AI，讓它知道是哪個套件有問題。
-- 按 `y` 放行、`n` 取消；預設停在取消上，直接按 Enter 也是取消。
-- 等你確認的時間預設 300 秒（5 分鐘），逾時就取消；指令裡的路徑用到變數時沒辦法預覽，會請你自己檢查。
-- 移植自 hamzafer/claude-code-mods（MIT 授權）；暫存資料夾放行與 heredoc 判斷是本專案加的。
+| 會先問你 | 不會問 |
+|---|---|
+| 刪掉 git 沒追蹤、被忽略（例如 `.env`）或改過還沒 commit 的檔案；刪掉不在 git 裡的檔案 | 刪已經 commit 的檔案；刪 `node_modules`、`dist`、快取、log、lockfile 這類能重新產生的 |
+| 刪家目錄、系統資料夾、目前的專案、`.git`、還有提交沒推上去的專案 | 系統暫存資料夾（`/tmp`、`$TMPDIR`、`mktemp`）；不存在或空的檔案；都推上遠端的專案 |
+| 路徑看不出來：`rm -rf "$DIR/"`（變數是空的會刪錯地方）、`cat list \| xargs rm` | 路徑算得出來：`D=/tmp/x; rm -rf $D/out`、`for f in a b; do rm $f; done` |
+| `git reset --hard`、`checkout -- 檔案`、`restore`、`clean -f`、`switch -f`，而且真的有東西會丟 | 同樣的指令，但沒有未 commit 的修改；切換分支；先 `git stash` 再 `reset` |
+| `git stash drop`、`stash clear`、`reflog expire`、`gc --prune=now` | `git branch -D`、`git tag -d`（git 會印出編號，還找得回來） |
+| `git push --force`、刪遠端分支，而且遠端有提交會消失 | 沒有提交會消失的強推；`--force-with-lease`；刪已合併的遠端分支 |
+| 資料庫：`DROP TABLE`、`TRUNCATE`、沒有 `WHERE` 的 `DELETE`／`UPDATE`、`prisma migrate reset`、`supabase db reset`、`FLUSHALL`；MCP 資料庫工具也一樣 | 查詢、一般的 migration；名稱有 `test`、`ci` 的測試資料庫；最後 `ROLLBACK` 的 |
+| 雲端與服務：`terraform destroy`、`aws … delete-*`、`s3 rm`、`kubectl delete ns`／`pvc`、`docker volume rm`、`compose down -v`、`gh repo delete`、`curl -X DELETE` 外部網站 | `terraform plan`、`--dry-run`、刪 pod 或容器、連 localhost |
+| 磁碟與系統：`mkfs`、`dd of=/dev/…`、`diskutil erase…`、`crontab -r` | |
+
+包在 `sudo`、`bash -c`、heredoc、`find -exec`、`xargs`、`ssh`、`docker exec`、`python -c` 裡的也會檢查；只是文字（`echo`、`grep`、commit 訊息）不會問。
+
+詢問時的選項：
+
+| 選項 | 效果 |
+|---|---|
+| 擋下 | 不執行；直接按 Enter、關掉視窗、自己打字回答，或沒有畫面可以問（例如 `claude -p`）也一樣 |
+| 允許一次 | 照常執行這一次 |
+| 這次對話都允許 | 一模一樣的指令在同一個資料夾不再問；最嚴重的操作（紅色）沒有這個選項 |
+
+- 詢問視窗上方有一張資訊卡，列出會失去什麼、哪些檔案、為什麼救不回來：紅色是影響整個專案、遠端、資料庫或磁碟，黃色是個別檔案。
+- AI 這次對話自己建立、之後沒人改過的檔案，刪掉時不問（內容還在對話紀錄裡）；一次刪超過 5 個，或用 `git clean` 清掉時照樣問。
+- 強推前會用 `git ls-remote` 問遠端現在的狀態，能發現別人剛推上去的提交。
+- 詢問預設會一直等你回答。如果你在 Claude Code 的 `/config` 開了詢問逾時自動繼續，逾時會當成擋下。
+- 最早移植自 hamzafer/claude-code-mods（MIT 授權），0.4.0 起判斷與詢問重寫；指令清單參考 [cc-safety-net](https://github.com/kenryu42/cc-safety-net) 和 [destructive_command_guard](https://github.com/Dicklesworthstone/destructive_command_guard)，沒有使用它們的程式碼。
 
 ## 設定
 
-在 Claude Code 輸入 `/plugin`，到 blast-radius 的設定調整「Auto-cancel after (seconds)」：等你確認的秒數，預設 300（5 分鐘）。
+在 Claude Code 輸入 `/plugin`，到 blast-radius 的設定調整：
+
+| 設定 | 預設 | 說明 |
+|---|---|---|
+| Also ask before installing packages | 關 | 裝指定名稱的套件（`npm install zod`）、下載腳本直接執行（`curl … \| bash`）前也先問，並到 npm、PyPI 查套件，標出找不到、剛發佈、很少人用的。這些操作救得回來，所以預設不問 |
 
 ## 注意事項
 
 守門類 mod：改變 AI 的行為，終端機和桌面版的 Code 分頁都生效。
+
+它防的是不小心，不是沙盒，這些情況攔不到：
+
+- 腳本檔自己做的事（`npm run clean`、`python3 cleanup.py`、`make`），或刻意混淆的指令。
+- 用 `>`、`cp`、`mv` 蓋掉既有的檔案：太常見，每次都問會很煩。
+- 清單裡沒有的雲端工具，以及從網頁後台或 MCP 工具直接刪除。
+
+改程式後的測試：`claude plugin test mods/blast-radius`（流程與視窗），以及 `bun mods/blast-radius/tests/real-git.ts`（用真的 git 專案驗收該問與不該問的清單；只檢查，不執行那些指令）。

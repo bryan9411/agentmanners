@@ -506,8 +506,8 @@ mod_desc() {
     code-frame) echo "回答裡的程式碼區塊加框，標出語言與行數" ;;
     reply-style) echo "回答的標題、清單、行內程式碼上色，注意／警告變成框" ;;
     turn-notify) echo "超過 60 秒的任務做完、有失敗、等你回答時發系統通知" ;;
-    secret-guard) echo "擋讀 .env 與環境變數、遮掉輸出裡的金鑰、commit 前檢查（桌面版也生效）" ;;
-    blast-radius) echo "危險指令與裝新套件先攔下，預覽會動到什麼再放行（桌面版也生效）" ;;
+    secret-guard) echo "機密檔、環境變數、金鑰要給 AI 看或送出去前先問你，其他輸出自動遮掉（桌面版也生效）" ;;
+    blast-radius) echo "執行後救不回來的指令先問你，救得回來的不問（桌面版也生效）" ;;
     am-report) echo "/am-report 報表：Token、花費、有沒有跑檢查、守門 mod 擋了什麼" ;;
     where-am-i) echo "[外部] 輸入框上方顯示目標、正在做什麼、下一步（每輪多呼叫一次模型）" ;;
     md-preview) echo "[外部] 旁邊面板預覽 AI 改的 Markdown，前後對照（/md）" ;;
@@ -1316,8 +1316,8 @@ mod_files() {
   case " $MODS_WITH_TYPES " in *" $1 "*) files="$files types/index.d.ts" ;; esac
   case " $MODS_WITH_STATS " in *" $1 "*) files="$files hooks/stats.ts" ;; esac
   case "$1" in
-    secret-guard) files="$files hooks/env.ts hooks/secrets.ts hooks/rules.ts LICENSE" ;;
-    blast-radius) files="$files hooks/bands.ts hooks/install.ts LICENSE" ;;
+    secret-guard) files="$files hooks/env.ts hooks/shell.ts hooks/card.tsx hooks/secrets.ts hooks/rules.ts LICENSE" ;;
+    blast-radius) files="$files hooks/shell.ts hooks/danger.ts hooks/loss.ts hooks/card.tsx hooks/supply.ts hooks/install.ts LICENSE" ;;
     am-report) files="$files hooks/checks.ts hooks/commands.ts hooks/report.ts hooks/transcripts.ts" ;;
     turn-notify) files="$files hooks/icons.ts" ;;
   esac
