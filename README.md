@@ -8,7 +8,7 @@
 
 | 沒裝時常見的狀況 | 裝了之後 |
 |---|---|
-| AI 為了改一行，把整個專案讀一遍，Token 燒很快 | 只讀相關片段；有 CodeGraph 索引時先查索引 |
+| AI 為了改一行，把整個專案讀一遍，Token 燒很快 | 只讀相關片段；不知道程式在哪、要查呼叫關係時，有 CodeGraph 索引就先查索引 |
 | 改 A 順手重構 B，diff 一大包 | 只改任務需要的地方 |
 | 小事一直問，大事（改資料庫、刪檔案）卻直接做 | 一般修改直接做；有風險的先給計畫，等你回 `OK` |
 | 說「好了」但其實沒跑測試 | 自己跑 lint、typecheck、相關測試，全過才算完成 |
@@ -40,7 +40,7 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 |---|---|---|
 | 全域規則 | 規範 AI 怎麼工作（見[AI 的工作規則](#ai-的工作規則)），每次對話自動生效 | 三種都支援 |
 | Skills（指令） | `/init-project`、`/diff-review`、`/handoff` 必裝；`/clarify`、`/locate`、`/quick-fix`、`/idea`、`/mvp-spec`、`/commit`、`/learn` 選用。只有你輸入才會執行 | 三種都支援 |
-| mod | 選用。美化終端機畫面、三個守門功能、使用報表，以及可一併安裝的外部 mod | 只有 Claude Code |
+| mod | 選用。美化終端機畫面、兩個守門功能、使用報表，以及可一併安裝的外部 mod | 只有 Claude Code |
 
 安裝時會依序出現四個選單：要裝到哪些工具、選用 Skills、選用 mod、規則設定（已選好預設值，不改就直接按 Enter）。
 
@@ -126,7 +126,7 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 | 語言 | 一律用簡短的繁體中文（台灣）回覆 |
 | 修改範圍 | 只改任務需要的地方，不順手重構；改到的函式裡已經沒用的東西（多餘的 hook 依賴、變數、不會執行的分支）要清掉，檔案層級的 import、helper 只有整個檔案都沒用到才刪，export 出去的一律不刪、列在回報裡 |
 | 修 bug | 先看完整錯誤，追到根源再改，回報時用一行說明原因；專案有測試且能重現時，先寫一個測試確認它因這個 bug 失敗，再改程式讓它通過（不改測試；修 2 次沒好就停下來問） |
-| 找程式碼 | 只讀相關片段；專案有 `.codegraph/` 時，查邏輯、呼叫關係、依賴先用 CodeGraph；找錯誤訊息這類固定文字就直接搜尋 |
+| 找程式碼 | 只讀相關片段；專案有 `.codegraph/` 時，查呼叫關係、改動影響範圍，或不知道程式在哪，用 CodeGraph；已經知道檔名、函式名，或找錯誤訊息這類固定文字，就直接搜尋、讀檔 |
 | 省 token | 每次工具呼叫都會重送整段對話：彼此無關的讀檔、檢查合併成一次；跟結果無關的支線不查，選簡單的做法並註明；超過約 20 行的腳本（瀏覽器、量測）寫成暫存檔重複執行，只印精簡摘要；任務做完、下個需求無關時，用一行提醒開新對話（`/clear`）比較省；一個階段做完而對話已經很長，或發現要重讀讀過的檔案、想不起先前的決定，會提醒先 `/handoff` 存摘要再 `/clear`（什麼時候該存見[常見問題](#常見問題)） |
 | 查證 | 工具、API、指令、路徑、版本這類事實，寫進程式碼或文件前要先查官方文件、看原始碼或實跑，不憑記憶；自己能驗證的就自己驗證，不丟給你確認（需要安裝、登入或付費才問你）；對話回答能便宜查到就查，查不到就標「未驗證」或「推論」 |
 | 完成標準 | 自己跑 lint、typecheck 和相關測試，全部通過才算完成，再用 5 行內回報，附上跑了哪些檢查和結果；對改過的檔案跑 lint 時不加 `--quiet` 這類藏掉 warning 的參數，改到的函式裡的 warning 要修，其他的列在回報裡 |
@@ -149,7 +149,7 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 |---|---|
 | 寫檔、commit、push 前先檢查有沒有金鑰，有就停下來問；輸出裡看到金鑰不重複印出 | [`secret-guard`](mods/secret-guard/README.md) |
 | 遞迴刪除、`git push --force`、資料庫 migration、裝指定套件、下載腳本直接執行前，先說會動到什麼，等你回 `OK` | [`blast-radius`](mods/blast-radius/README.md) |
-| 有改檔的回合，回覆前先跑 typecheck、lint，改出新錯誤先修（3 次沒過就回報） | [`check-gate`](mods/check-gate/README.md) |
+| 有改檔的回合，回覆前先跑 typecheck、lint，改出新錯誤先修（3 次沒過就回報） | 無（Claude Code 靠共用規則的「完成標準」） |
 
 Skill 也一樣：同一個 Skill 會依你選的 AI 各裝一份適合的版本（例如 `/learn` 給 Claude Code 用 `.claude/skills/`，給 Codex 用 `AGENTS.local.md`），不用另外選。
 
@@ -176,10 +176,8 @@ Skill 也一樣：同一個 Skill 會依你選的 AI 各裝一份適合的版本
 
 | mod | 一句話 |
 |---|---|
-| [`codegraph-guard`](mods/codegraph-guard/README.md) | 專案有 CodeGraph 索引時，AI 沒先查索引就全專案搜尋，先擋一次並提醒；再搜一次就放行 |
 | [`secret-guard`](mods/secret-guard/README.md) | 擋下讀取 `.env` 和印出環境變數；工具輸出裡的金鑰先遮掉才給 AI 看；寫檔、commit、push 帶到金鑰時先問你 |
 | [`blast-radius`](mods/blast-radius/README.md) | 危險的 Bash 指令（刪除、覆寫、裝新套件、下載腳本直接執行）先攔下，列出會動到什麼，你按確認才執行；裝套件會先查註冊站，標出找不到或剛發佈的套件 |
-| [`check-gate`](mods/check-gate/README.md) | AI 改完檔準備結束時，自動跑專案的 typecheck、lint；改出新錯誤就退回去修，最多 3 次 |
 
 **報表類**：
 

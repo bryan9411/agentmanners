@@ -15,7 +15,7 @@
 | 函式、元件、類別、檔名 | `CheckoutButton` | 直接搜，也會試 camelCase、snake_case、kebab-case 等寫法 |
 | 行為描述 | `結帳按鈕沒反應` | 轉成可能的程式用詞，例如 `checkout`、`CheckoutButton`、`onClick` |
 
-專案有 `.codegraph/` 時，函式名稱和行為描述會先用 CodeGraph 查。會略過 `node_modules`、建置產物、lockfile 和自動產生的檔案。
+專案有 `.codegraph/` 時，行為描述會先用 CodeGraph 查；已經知道函式或檔名就直接搜尋。會略過 `node_modules`、建置產物、lockfile 和自動產生的檔案。
 
 ## 什麼時候用
 

@@ -23,7 +23,7 @@ Never read or print `.env*`, secret/credential files, or env vars.
 ## Step 2: Search
 
 1. Literal strings (on-screen text, URLs, error messages): use text search (Grep/Glob or `grep -rn`), listing only `path:line` matches.
-2. Identifiers and descriptions: if a `.codegraph/` directory exists, make one CodeGraph lookup first: the `codegraph_explore` MCP tool when available, otherwise run `codegraph explore "<query>"`. Without `.codegraph/`, use text search.
+2. Identifiers: use text search. Behavior or feature descriptions: if a `.codegraph/` directory exists, make one CodeGraph lookup first: the `codegraph_explore` MCP tool when available, otherwise run `codegraph explore "<query>"`. Without `.codegraph/`, use text search.
 3. If the CodeGraph result is irrelevant, don't re-query: use text search, scoped to the files/dirs it surfaced if any.
 4. Skip `node_modules`, build output, lockfiles, and generated files.
 5. To confirm a text-search match, read at most 10 lines around it. Don't re-read code CodeGraph already showed.

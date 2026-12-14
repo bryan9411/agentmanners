@@ -23,10 +23,10 @@ REQUIRED_SKILLS="init-project diff-review handoff"
 OPTIONAL_SKILLS="clarify locate quick-fix idea mvp-spec commit learn"
 
 # 選用 mod：只支援 Claude Code。每個 mod 的檔案都是 MOD_FILES 這幾個，再加上 mod_files 列的額外檔案
-OPTIONAL_MODS="turn-cards status-bar diff-view code-frame reply-style turn-notify codegraph-guard secret-guard blast-radius check-gate am-report"
+OPTIONAL_MODS="turn-cards status-bar diff-view code-frame reply-style turn-notify secret-guard blast-radius am-report"
 MOD_FILES=".claude-plugin/plugin.json hooks/hooks.json hooks/register.tsx"
 # 有用到 $.state 的 mod，多一支型別檔（plugin.json 的 types 指向它）
-MODS_WITH_TYPES="codegraph-guard diff-view blast-radius secret-guard"
+MODS_WITH_TYPES="diff-view blast-radius secret-guard"
 # 外部 mod：不放在本專案，從 EXT_MARKET_REPO 安裝、更新（不鎖版本，跟著原作者的最新版）
 EXTERNAL_MODS="where-am-i md-preview browser-lanes now-playing"
 EXT_MARKET_NAME="claude-code-mods"
@@ -37,7 +37,7 @@ REPLACED_MODS="env-guard@agentmanners:secret-guard secret-guard@claude-code-mods
 # 畫面類 mod，多一支共用配色檔（每支內容相同，深色 Mocha／淺色 Latte）
 MODS_WITH_THEME="turn-cards status-bar diff-view code-frame reply-style"
 # 會記帳給 am-report 的 mod，多一支共用記帳檔 hooks/stats.ts（每支內容相同）
-MODS_WITH_STATS="am-report codegraph-guard secret-guard blast-radius check-gate"
+MODS_WITH_STATS="am-report secret-guard blast-radius"
 # am-report 的記帳資料與存過的報告，跟設定放在同一個資料夾；移除時會問要不要一起刪
 REPORT_DATA_DIR="$CONFIG_DIR/data"
 KEPT_REPORT_DATA=0  # 移除時選擇保留記帳資料：設定資料夾不整個刪掉
@@ -208,7 +208,7 @@ AgentManners 安裝程式 $VERSION
   --force           沒偵測到任何 AI 工具時仍繼續安裝
   --tools=a,b       指定工具：claude、antigravity、codex
   --skills=a,b      指定選用 Skills：clarify、locate、quick-fix、idea、mvp-spec、commit、learn
-  --mods=a,b        指定選用 mod（只支援 Claude Code）：turn-cards、status-bar、diff-view、code-frame、reply-style、turn-notify、codegraph-guard、secret-guard、blast-radius、check-gate、am-report；
+  --mods=a,b        指定選用 mod（只支援 Claude Code）：turn-cards、status-bar、diff-view、code-frame、reply-style、turn-notify、secret-guard、blast-radius、am-report；
                     外部 mod（從 hamzafer/claude-code-mods 安裝）：where-am-i、md-preview、browser-lanes、now-playing
   --report=<長度>    回報長度：short（5 行內，預設）、full（不限行數）
   --rules=<範圍>     全域規則範圍：full（完整，預設）、core（只留核心：拿掉 Scope、Locate）
@@ -506,10 +506,8 @@ mod_desc() {
     code-frame) echo "回答裡的程式碼區塊加框，標出語言與行數" ;;
     reply-style) echo "回答的標題、清單、行內程式碼上色，注意／警告變成框" ;;
     turn-notify) echo "超過 60 秒的任務做完、有失敗、等你回答時發系統通知" ;;
-    codegraph-guard) echo "有 .codegraph/ 時，先提醒用 codegraph 再搜尋（桌面版也生效）" ;;
     secret-guard) echo "擋讀 .env 與環境變數、遮掉輸出裡的金鑰、commit 前檢查（桌面版也生效）" ;;
     blast-radius) echo "危險指令與裝新套件先攔下，預覽會動到什麼再放行（桌面版也生效）" ;;
-    check-gate) echo "改完檔自動跑 typecheck、lint，改出新錯誤就退回去修（桌面版也生效）" ;;
     am-report) echo "/am-report 報表：Token、花費、有沒有跑檢查、守門 mod 擋了什麼" ;;
     where-am-i) echo "[外部] 輸入框上方顯示目標、正在做什麼、下一步（每輪多呼叫一次模型）" ;;
     md-preview) echo "[外部] 旁邊面板預覽 AI 改的 Markdown，前後對照（/md）" ;;
@@ -1151,7 +1149,7 @@ select_rule_options() {
   radio_add 0 short "5 行內 ${C_DIM}只講改了什麼、檢查結果、風險${C_RESET}" "$RULE_REPORT"
   radio_add 0 full "不限行數 ${C_DIM}項目一樣，可以寫比較詳細${C_RESET}" "$RULE_REPORT"
   radio_add 1 full "完整 ${C_DIM}全部規則${C_RESET}" "$RULE_SCOPE"
-  radio_add 1 core "核心 ${C_DIM}拿掉「只改任務需要的地方」和「找程式碼先查 CodeGraph」${C_RESET}" "$RULE_SCOPE"
+  radio_add 1 core "核心 ${C_DIM}拿掉「只改任務需要的地方」和「找程式碼的方式」${C_RESET}" "$RULE_SCOPE"
   radio_menu
   RULE_REPORT=$(radio_value 0)
   RULE_SCOPE=$(radio_value 1)
@@ -1320,7 +1318,6 @@ mod_files() {
   case "$1" in
     secret-guard) files="$files hooks/env.ts hooks/secrets.ts hooks/rules.ts LICENSE" ;;
     blast-radius) files="$files hooks/bands.ts hooks/install.ts LICENSE" ;;
-    check-gate) files="$files hooks/commands.ts hooks/gate.ts" ;;
     am-report) files="$files hooks/checks.ts hooks/commands.ts hooks/report.ts hooks/transcripts.ts" ;;
     turn-notify) files="$files hooks/icons.ts" ;;
   esac
@@ -3130,7 +3127,7 @@ config_rules() {
   radio_add 0 short "5 行內 ${C_DIM}只講改了什麼、檢查結果、風險${C_RESET}" "$RULE_REPORT"
   radio_add 0 full "不限行數 ${C_DIM}項目一樣，可以寫比較詳細${C_RESET}" "$RULE_REPORT"
   radio_add 1 full "完整 ${C_DIM}全部規則${C_RESET}" "$RULE_SCOPE"
-  radio_add 1 core "核心 ${C_DIM}拿掉「只改任務需要的地方」和「找程式碼先查 CodeGraph」${C_RESET}" "$RULE_SCOPE"
+  radio_add 1 core "核心 ${C_DIM}拿掉「只改任務需要的地方」和「找程式碼的方式」${C_RESET}" "$RULE_SCOPE"
   config_pick
   RULE_REPORT=$(radio_value 0)
   RULE_SCOPE=$(radio_value 1)

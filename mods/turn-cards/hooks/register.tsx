@@ -28,27 +28,19 @@ const MAX_STORED = 5000
 const EDIT_TOOLS = new Set(['Edit', 'MultiEdit', 'Write', 'NotebookEdit'])
 // 算作「搜尋」的工具；名稱含 codegraph 的 MCP 工具另外算 CodeGraph
 const SEARCH_TOOLS = new Set(['Grep', 'Glob'])
-// codegraph-guard 公開的「這一輪擋下幾次全專案搜尋」；沒裝 codegraph-guard 時讀到 undefined
-// 型別照 codegraph-guard/types/index.d.ts；不列為 dependencies，codegraph-guard 是選用的
-declare module 'claude-code' {
-  interface PluginState {
-    'codegraph-guard': { blocked: number }
-  }
-}
-const GUARD_BLOCKED = { plugin: 'codegraph-guard', key: 'blocked' } as const
 
 // 存在 $.store 的每則問題：編號、送出時間（null = 不知道）
 type PromptRecord = { n: number; t: number | null }
 // 存在 $.store 的每輪結尾：結束時間、改過的檔案、這輪的 Token（送出含快取／輸出）與估計花費
 // tok、usd 是後來加的，舊紀錄沒有，就不顯示
-// cg 是後來加的：這輪查 CodeGraph 幾次（q）、codegraph-guard 擋下幾次全專案搜尋（b）
+// cg 是後來加的：這輪查 CodeGraph 幾次（q）
 // cr 是後來加的：這輪從快取讀的輸入 Token，用來算快取省下多少
 type EndRecord = {
   at: number
   files: string[]
   tok?: { in: number; out: number }
   usd?: number
-  cg?: { q: number; b: number }
+  cg?: { q: number }
   cr?: number
 }
 
@@ -115,12 +107,7 @@ export function endSegments(record: EndRecord): Segment[] {
   }
   if (typeof record.usd === 'number') out.push({ text: `約 $${record.usd.toFixed(2)}`, color: 'peach', bold: true, drop: 0 })
   const cg = record.cg
-  if (cg && typeof cg.q === 'number' && typeof cg.b === 'number') {
-    const parts: string[] = []
-    if (cg.q > 0) parts.push(`CodeGraph ${cg.q} 次`)
-    if (cg.b > 0) parts.push(`擋下 ${cg.b} 次搜尋`)
-    if (parts.length > 0) out.push({ text: parts.join('、'), color: 'sky', drop: 4 })
-  }
+  if (cg && typeof cg.q === 'number' && cg.q > 0) out.push({ text: `CodeGraph ${cg.q} 次`, color: 'sky', drop: 4 })
   out.push({ text: `${hhmm(record.at)} 結束`, color: 'overlay', drop: 5 })
   return out
 }
@@ -354,8 +341,7 @@ export const register: Register = on => {
   on('turn.complete', async ($, e, next) => {
     if (e.agentId) return next(e)
     const end: EndRecord = { at: await $.clock.now(), files: [...st.files] }
-    const blocked = (await $.state.get(GUARD_BLOCKED).catch(() => null))?.value
-    end.cg = { q: st.progress.codegraph, b: typeof blocked === 'number' ? blocked : 0 }
+    end.cg = { q: st.progress.codegraph }
     const u = e.usage
     if (u) {
       end.tok = {

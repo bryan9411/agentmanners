@@ -10,10 +10,10 @@
 
 <!-- SECTION:locate -->
 ## Locate
-- If `.codegraph/` exists, lookups of code logic, call paths, or dependencies must start with one codegraph lookup: the codegraph_explore MCP tool (projectPath = project's absolute path), or run `codegraph explore "<query>"` if the tool is unavailable; query with concrete symbol/file names. No text search (Grep/Glob/grep/rg) before it.
-- Skip it when the file path is already known, the task only touches docs/config/CSS, or you're searching for a literal string (error message, i18n key, config value).
-- If the result is irrelevant, don't re-query: text-search scoped to the files/dirs it surfaced, and don't re-read source it already showed. For dynamic dispatch or string-wired code, text-search that string.
-- Without `.codegraph/`: search, then read only relevant ranges.
+- If `.codegraph/` exists, use one codegraph lookup for call relationships, the impact of a change, or code whose location you don't know: the codegraph_explore MCP tool (projectPath = project's absolute path), or run `codegraph explore "<query>"` if the tool is unavailable; query with concrete symbol/file names when you have them.
+- If you already know the file, function, or symbol name, or you're searching for a literal string (error message, i18n key, config value), text-search or read it directly; no codegraph lookup. Same for docs/config/CSS.
+- If the codegraph result is irrelevant, don't re-query: text-search scoped to the files/dirs it surfaced, and don't re-read source it already showed. For dynamic dispatch or string-wired code, text-search that string.
+- Otherwise: search, then read only relevant ranges.
 <!-- /SECTION:locate -->
 
 ## Context

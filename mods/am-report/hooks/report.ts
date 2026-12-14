@@ -257,7 +257,6 @@ export function render(input: ReportInput): string {
   const has = (group: string) => book.some(([, g]) => g[group])
   const n = (group: string, key: string) => book.reduce((s, [, g]) => s + (g[group]?.[key] ?? 0), 0)
   const guards: string[] = []
-  if (has('codegraph-guard')) guards.push(`  ${padTo('codegraph-guard', 16)} 擋下全專案搜尋 ${n('codegraph-guard', 'blocked')} 次`)
   if (has('secret-guard')) {
     const parts = [`遮掉金鑰 ${n('secret-guard', 'masked')} 次`, `擋下讀 .env ${n('secret-guard', 'env')} 次`]
     const asked = n('secret-guard', 'asked')
@@ -268,10 +267,6 @@ export function render(input: ReportInput): string {
     guards.push(
       `  ${padTo('blast-radius', 16)} 攔下危險指令 ${n('blast-radius', 'held')} 次（放行 ${n('blast-radius', 'proceed')} · 取消 ${n('blast-radius', 'cancel')} · 逾時 ${n('blast-radius', 'timeout')}）`,
     )
-  }
-  if (has('check-gate')) {
-    const parts = [`改完檔自動檢查通過 ${n('check-gate', 'passed')} 次`, `退回修正 ${n('check-gate', 'blocked')} 次（修好 ${n('check-gate', 'fixed')} · 放棄 ${n('check-gate', 'gaveUp')}）`]
-    guards.push(`  ${padTo('check-gate', 16)} ${parts.join(' · ')}`)
   }
   out.push('守門')
   out.push(...(guards.length ? guards : ['  這段期間沒有擋下任何東西']))
@@ -347,10 +342,10 @@ export function forgetSummary(l: Ledger, project: string | typeof ALL): ForgetSu
       for (const [p, g] of list) {
         projects.add(p)
         sum.usd += g.cost?.usd ?? 0
-        // 守門紀錄：擋下的搜尋、遮掉／擋下／詢問的金鑰、攔下的危險指令
+        // 守門紀錄：遮掉／擋下／詢問的金鑰、攔下的危險指令
         const c = (group: string, key: string) => g[group]?.[key] ?? 0
         sum.guards +=
-          c('codegraph-guard', 'blocked') + c('secret-guard', 'masked') + c('secret-guard', 'env') + c('secret-guard', 'asked') + c('blast-radius', 'held') + c('check-gate', 'blocked')
+          c('secret-guard', 'masked') + c('secret-guard', 'env') + c('secret-guard', 'asked') + c('blast-radius', 'held')
       }
     }
   }
