@@ -39,7 +39,7 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 | 項目 | 內容 | 支援的工具 |
 |---|---|---|
 | 全域規則 | 規範 AI 怎麼工作（見[AI 的工作規則](#ai-的工作規則)），每次對話自動生效 | 三種都支援 |
-| Skills（指令） | `/init-project`、`/diff-review`、`/handoff` 必裝；`/clarify`、`/locate`、`/quick-fix`、`/idea`、`/mvp-spec`、`/commit`、`/learn` 選用。只有你輸入才會執行 | 三種都支援 |
+| Skills（指令） | `/init-project`、`/diff-review`、`/handoff` 必裝；`/clarify`、`/locate`、`/quick-fix`、`/idea`、`/mvp-spec`、`/assess`、`/commit`、`/learn` 選用。只有你輸入才會執行 | 三種都支援 |
 | mod | 選用。美化終端機畫面、三個守門功能、使用報表，以及可一併安裝的外部 mod | 只有 Claude Code |
 
 安裝時會依序出現四個選單：要裝到哪些工具、選用 Skills、選用 mod、規則設定（已選好預設值，不改就直接按 Enter）。
@@ -79,6 +79,8 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 | 照規格做 | `實作 @SPEC.md Phase 1 的「Google 登入」，完成後把那一項勾起來`（AI 不會自己讀 `SPEC.md`，要用 `@` 指給它） |
 | 有任務卡 | 說「請繼續實作」，AI 會照 `docs/PLAN.md` 做下一張卡 |
 | 測試失敗 | `/quick-fix` 加上錯誤訊息 |
+| 想知道專案該先整理哪裡 | `/assess`（只看某個資料夾：`/assess src/auth`） |
+| 想用某個開源專案或套件 | `/assess` 加上網址或套件名 |
 | 改完想多檢查一次 | 開新對話跑 `/diff-review` |
 | 要 commit | `/commit`（或自己 `git commit`） |
 | 做下一件事 | **開新對話**，最省 Token |
@@ -97,10 +99,11 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 | [`/quick-fix`](skills/quick-fix/README.md) | 貼上錯誤訊息，找出根因並用最小改動修好 | `/quick-fix TypeError: ...` |
 | [`/idea`](skills/idea/README.md) | 討論點子：每次問 1 到 2 題並附選項與建議，必談效能與資安，判斷可行性與台灣變現機率，產出給 `/mvp-spec` 用的簡報 | `/idea 團購記帳網站` |
 | [`/mvp-spec`](skills/mvp-spec/README.md) | 規劃新專案：50 行內的 `SPEC.md`，空資料夾會建好初始專案，可拆成任務卡 | `/mvp-spec 團購記帳網站，Next.js + Supabase` |
+| [`/assess`](skills/assess/README.md) | 評估專案，只讀不改：體檢目前專案並列出最該先處理的 3 件事，或判斷外部專案能不能採用（維護、授權、漏洞、導入成本） | `/assess`、`/assess src/auth`、`/assess date-fns` |
 | [`/commit`](skills/commit/README.md) | 照固定格式 commit，不加 AI 署名，只 commit 不 push | `/commit` |
 | [`/learn`](skills/learn/README.md) | 學任何主題：確認程度、上網查現況後規劃課程，建立家教式學習環境 | `/learn nodejs`、`/learn 如何買股` |
 
-- 前兩個必裝，其他選用。Codex 請把 `/` 換成 `$`，例如 `$init-project`。
+- 前三個必裝，其他選用。Codex 請把 `/` 換成 `$`，例如 `$init-project`。
 - Claude Code 也有類似的內建指令（`/code-review`、`/init`、Plan mode），兩邊可以並用，差別寫在 `/diff-review`、`/init-project`、`/clarify` 的說明裡。`/simplify`（整理程式碼）、`/verify`（實際跑起 app 確認改動）沒有對應的 Skill，直接用內建的就好。
 
 ## AI 的工作規則
