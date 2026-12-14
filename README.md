@@ -147,7 +147,7 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 
 | 補充規則 | 對應 Claude Code 的 mod |
 |---|---|
-| 讀機密檔、上傳、寫檔、commit、push 前先檢查有沒有機密，有就停下來問；輸出裡看到金鑰不重複印出 | [`secret-guard`](mods/secret-guard/README.md) |
+| 把機密上傳、複製或打包到其他檔案，以及寫檔、commit、push 帶到機密前，先停下來問；輸出裡看到金鑰不重複印出 | [`secret-guard`](mods/secret-guard/README.md) |
 | 執行後救不回來的指令（刪 git 找不回來的檔案、丟掉未 commit 的修改、強推蓋掉遠端提交、清資料庫、刪雲端資源）執行前，先說會失去什麼，等你回 `OK`；救得回來的不問 | [`blast-radius`](mods/blast-radius/README.md) |
 
 Skill 也一樣：同一個 Skill 會依你選的 AI 各裝一份適合的版本（例如 `/learn` 給 Claude Code 用 `.claude/skills/`，給 Codex 用 `AGENTS.local.md`），不用另外選。

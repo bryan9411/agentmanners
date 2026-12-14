@@ -5,7 +5,7 @@
 <!-- SECTION:scope -->
 - Scope: change only what the task needs; no unrelated refactors; frontend-only tasks skip backend/DB.
 <!-- /SECTION:scope -->
-- Never read or print .env*, secret/credential files, or env vars (no `cat .env`, `env`, `printenv`); use .env.example instead.
+- Never read or print .env*, secret/credential files (SSH/GPG private keys, `.pem`/`.key`, cloud and K8s credentials, `~/.npmrc`, `~/.netrc`, `tfstate`), or env vars (no `cat .env`, `env`, `printenv`); use .env.example instead.
 {{LOCAL_RULE_LINE}}
 
 <!-- SECTION:locate -->
