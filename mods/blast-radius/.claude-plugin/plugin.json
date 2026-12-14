@@ -1,19 +1,18 @@
 {
   "name": "blast-radius",
-  "version": "0.3.2",
-  "description": "Holds risky Bash commands (deletes, force pushes, migrations, package installs, downloaded scripts piped into a shell) and shows what they would change before they run. Ported from hamzafer/claude-code-mods (MIT).",
+  "version": "0.4.0",
+  "description": "Asks before a command destroys something that can't be recovered: files git doesn't track, uncommitted changes, remote commits, databases, cloud resources, disks. Checks the real git and file state first, so recoverable deletes run without a question. Began as a port of hamzafer/claude-code-mods (MIT).",
   "author": {
     "name": "Hamza Zafar",
     "url": "https://github.com/hamzafer"
   },
   "types": "./types/index.d.ts",
   "userConfig": {
-    "timeoutSeconds": {
-      "type": "number",
-      "title": "Auto-cancel after (seconds)",
-      "description": "How long a held command waits for Cancel or Proceed before it is canceled. 0 waits forever.",
-      "default": 300,
-      "min": 0
+    "checkInstalls": {
+      "type": "boolean",
+      "title": "Also ask before installing packages",
+      "default": false,
+      "description": "Ask before installing a named package (with a registry lookup for made-up or brand-new names) or piping a downloaded script into a shell. These can be undone, so it is off by default."
     }
   }
 }

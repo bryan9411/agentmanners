@@ -110,33 +110,33 @@ export function parsePypi(name: string, stdout: string): Checked {
   }
 }
 
-const REGISTRY = { npm: 'npm', pypi: 'PyPI', other: 'the registry' }
+const REGISTRY = { npm: 'npm', pypi: 'PyPI', other: '套件註冊站' }
 
 /** 查詢結果的一行說明，可疑的地方標 ⚠。 */
 export function describe(c: Checked, eco: Ecosystem, now: number): string {
-  if (c.found === false) return `⚠ ${c.name}: not found on ${REGISTRY[eco]} (misspelled or made-up name?)`
-  if (c.found === 'unknown') return `${c.name}: could not check ${REGISTRY[eco]} (offline or private registry?)`
+  if (c.found === false) return `⚠ ${c.name}：${REGISTRY[eco]} 上找不到（打錯字或不存在的名稱？）`
+  if (c.found === 'unknown') return `${c.name}：連不上 ${REGISTRY[eco]}，沒有檢查`
   const parts = [c.version ? `${c.name} ${c.version}` : c.name]
   const created = c.created ? Date.parse(c.created) : NaN
   if (!Number.isNaN(created)) {
     const days = Math.floor((now - created) / DAY)
-    parts.push(days < NEW_DAYS ? `⚠ first published ${days} day${days === 1 ? '' : 's'} ago` : `first published ${c.created!.slice(0, 10)}`)
+    parts.push(days < NEW_DAYS ? `⚠ ${days} 天前才第一次發佈` : `${c.created!.slice(0, 10)} 首次發佈`)
   }
-  if (c.latest) parts.push(`last ${c.latest.slice(0, 10)}`)
-  if (c.weekly !== undefined) parts.push(c.weekly < FEW_DOWNLOADS ? `⚠ ${c.weekly} downloads/week` : `${c.weekly.toLocaleString('en-US')} downloads/week`)
+  if (c.latest) parts.push(`${c.latest.slice(0, 10)} 更新`)
+  if (c.weekly !== undefined) parts.push(c.weekly < FEW_DOWNLOADS ? `⚠ 每週只有 ${c.weekly} 次下載` : `每週 ${c.weekly.toLocaleString('en-US')} 次下載`)
   return parts.join(' · ')
 }
 
 /** 整體摘要：有找不到或可疑的套件時寫在前面。 */
 export function summarize(found: Install, checked: Checked[], now: number): string {
   const total = found.names.length + found.unchecked.length
-  const head = `install ${total} package${total === 1 ? '' : 's'} with ${found.manager}`
-  if (found.eco === 'other') return `${head} (not checked here: confirm each name is the one you mean)`
+  const head = `用 ${found.manager} 安裝 ${total} 個套件`
+  if (found.eco === 'other') return `${head}，請確認名稱沒有打錯`
   const missing = checked.filter(c => c.found === false).length
-  if (missing) return `${head}: ${missing} not found on ${REGISTRY[found.eco]}`
+  if (missing) return `${head}，其中 ${missing} 個在 ${REGISTRY[found.eco]} 上找不到`
   const flagged = checked.filter(c => c.found === true && describe(c, found.eco, now).includes('⚠')).length
-  if (flagged) return `${head}: ${flagged} look new or little used, check before installing`
-  return `${head} (check each name, date and download count)`
+  if (flagged) return `${head}，其中 ${flagged} 個很新或很少人用`
+  return head
 }
 
 function str(v: unknown): string | undefined {
