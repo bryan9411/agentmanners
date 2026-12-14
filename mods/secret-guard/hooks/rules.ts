@@ -144,6 +144,38 @@ export function redact(text: string, findings: readonly Finding[]): string {
   return out
 }
 
+// 資訊卡要顯示指令時用：金鑰和密碼換成 ••••。只影響畫面，所以寧可多遮：
+// 偵測規則認不出的弱密碼（-u me:1234、--password 1234）也遮。變數（$TOKEN、$(cat …)）不是內容，照樣顯示。
+const HIDDEN = '••••'
+const IS_REF = /^(?:\$\{?[A-Z_][A-Z0-9_]*\}?$|\$\()/
+const SECRET_NAME = '(?:passw(?:or)?d|passphrase|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|account[_-]?key|credentials?)[\\w-]{0,40}'
+const VALUE = String.raw`("[^"\n]{1,2000}"|'[^'\n]{1,2000}'|[^\s"'&;|,)}]{1,2000})`
+const SHOWN_SECRETS: readonly RegExp[] = [
+  /(\b[a-z][a-z0-9+.-]{1,20}:\/\/[^\s:/@]{0,64}:)([^\s/]{1,200})(?=@)/gi, // 網址裡的密碼
+  /((?:^|\s)(?:-u|--user|--proxy-user)[= ]?["']?[^\s:"']{1,100}:)([^\s"']{1,400})/gm,
+  new RegExp(String.raw`(--${SECRET_NAME}(?:[ \t]+|=))${VALUE}`, 'gi'),
+  new RegExp(String.raw`(${SECRET_NAME}(?:\\?["'])?[ \t]{0,20}[:=][ \t]{0,20}\\?)${VALUE}`, 'gi'),
+  /(\b(?:mysql\w*|mariadb\S*|sshpass|login)\b[^\n|;&]{0,300}?[ \t]-p[ \t]?)("[^"\n]+"|'[^'\n]+'|[^\s"']+)/g,
+  /(\bredis-cli\b[^\n|;&]{0,300}?[ \t]-a[ \t]+)("[^"\n]+"|'[^'\n]+'|[^\s"']+)/g,
+  /(\b(?:Bearer|Basic)[ \t]+)([^\s"']{1,2000})/gi,
+  /(\b(?:authorization|cookie|[\w-]{0,40}(?:key|auth)):[ \t]*)((?![ \t]|(?:Bearer|Basic)\b)[^"'\n]{1,2000})/gi, // HTTP 標頭，整段都遮
+]
+
+export function hideSecrets(command: string, findings: readonly Finding[]): string {
+  // 換行要留著，不然行號會跑掉（例如整段貼上的私鑰）
+  const hidden = (secret: string) => HIDDEN + '\n'.repeat(secret.split('\n').length - 1)
+  let out = command
+  for (const { secret } of [...builtin(command), ...findings].sort((a, b) => b.secret.length - a.secret.length)) out = out.split(secret).join(hidden(secret))
+  for (const re of SHOWN_SECRETS) {
+    out = out.replace(re, (all, before: string, value: string) => {
+      const quote = /^["']/.test(value) ? (value[0] as string) : ''
+      const inner = quote ? value.slice(1, -1) : value
+      return IS_REF.test(inner) || inner.startsWith(HIDDEN) ? all : `${before}${quote}${HIDDEN}${quote}`
+    })
+  }
+  return out
+}
+
 // One finding per distinct secret.
 export function unique(findings: readonly Finding[]): Finding[] {
   const seen = new Map<string, Finding>()

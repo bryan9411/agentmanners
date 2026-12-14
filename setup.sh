@@ -1316,7 +1316,7 @@ mod_files() {
   case " $MODS_WITH_TYPES " in *" $1 "*) files="$files types/index.d.ts" ;; esac
   case " $MODS_WITH_STATS " in *" $1 "*) files="$files hooks/stats.ts" ;; esac
   case "$1" in
-    secret-guard) files="$files hooks/env.ts hooks/shell.ts hooks/card.tsx hooks/secrets.ts hooks/rules.ts LICENSE" ;;
+    secret-guard) files="$files hooks/env.ts hooks/shell.ts hooks/card.tsx hooks/secrets.ts hooks/rules.ts hooks/snippet.ts LICENSE" ;;
     blast-radius) files="$files hooks/shell.ts hooks/danger.ts hooks/loss.ts hooks/card.tsx hooks/snippet.ts hooks/supply.ts hooks/install.ts LICENSE" ;;
     am-report) files="$files hooks/checks.ts hooks/commands.ts hooks/report.ts hooks/transcripts.ts" ;;
     turn-notify) files="$files hooks/icons.ts" ;;

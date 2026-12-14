@@ -240,6 +240,14 @@ for f in mods/*/hooks/stats.ts; do
 done
 ok "共用記帳檔 stats.ts 每份都相同"
 
+# 詢問視窗顯示指令的 mod 共用 snippet.ts
+for f in mods/*/hooks/snippet.ts; do
+  if ! cmp -s "$f" mods/blast-radius/hooks/snippet.ts; then
+    die "$f 和 mods/blast-radius/hooks/snippet.ts 不一樣，共用的指令顯示檔要每份都相同。"
+  fi
+done
+ok "共用的指令顯示檔 snippet.ts 每份都相同"
+
 for f in mods/*/hooks/commands.ts; do
   if ! cmp -s "$f" mods/am-report/hooks/commands.ts; then
     die "$f 和 mods/am-report/hooks/commands.ts 不一樣，共用的 Commands 讀取檔要每份都相同。"

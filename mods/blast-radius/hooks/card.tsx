@@ -2,8 +2,9 @@
 // 問題本身就說得完整；資訊卡畫不出來（別的 mod 佔用、畫面太小）也不影響回答。
 import type { EngineInterface, RenderElement } from 'claude-code'
 
+import { findDanger } from './danger'
 import type { Loss } from './loss'
-import { type Snippet, snippetOf } from './snippet'
+import { codeTitle, type Snippet, snippetOf } from './snippet'
 
 export type Choice = { id: 'block' | 'once' | 'session'; label: string; description: string }
 export type Ask = { title: string; question: string; rows: readonly (readonly [string, string])[]; isCritical: boolean; code: Snippet; language: 'bash' | 'sql'; choices: readonly Choice[] }
@@ -24,6 +25,32 @@ const oneLine = (s: string, max: number) => {
 // 終端機上限 12 列：框線 2、標題 1、「指令」標題 1，剩下 8 列給說明和程式碼
 const BODY_ROWS = 8
 const MAX_CODE_ROWS = 5
+const MAX_CHECKED = 400 // 超過這麼多行，後面的只用關鍵字比對
+
+// 包在 python、SQL、heredoc 裡的，拆解指令看不出來，用關鍵字找
+const RISKY = /\b(?:rm|rmdir|rimraf|rmtree|unlink|rmSync|shred|reset|clean|checkout|restore|stash|push|destroy|delete|drop|truncate|mkfs|dd|install|add|curl|wget)\b/i
+
+/** 挑出會動手的那幾行；names：會失去的檔案，優先留提到它們的行。 */
+export function codeOf(command: string, names: readonly string[], rows: number): Snippet {
+  const words = [...new Set(names.flatMap(n => n.split('/')))].filter(w => w.length > 1)
+  return snippetOf(
+    command,
+    (line, i) => {
+      const isNamed = words.some(w => line.includes(w))
+      if (i < MAX_CHECKED && isDanger(line)) return isNamed ? 3 : 2
+      return RISKY.test(line) ? (isNamed ? 2 : 1) : 0
+    },
+    rows,
+  )
+}
+
+function isDanger(line: string): boolean {
+  try {
+    return findDanger(line, '/', new Map()).ops.length > 0
+  } catch {
+    return false
+  }
+}
 
 /** 把會失去的東西寫成一個詢問視窗；一個指令有好幾項時，以最嚴重的為主。 */
 export function askFor(command: string, losses: readonly Loss[], language: Ask['language'] = 'bash'): Ask {
@@ -40,7 +67,7 @@ export function askFor(command: string, losses: readonly Loss[], language: Ask['
     question: `${isUndoable(main) ? main.title : '這個指令執行後救不回來'}：${oneLine(main.what, 60)}${more}。要繼續嗎？`,
     rows,
     isCritical: main.isCritical,
-    code: snippetOf(command, losses.flatMap(l => l.names), Math.min(MAX_CODE_ROWS, BODY_ROWS - rows.length)),
+    code: codeOf(command, losses.flatMap(l => l.names), Math.min(MAX_CODE_ROWS, BODY_ROWS - rows.length)),
     language,
     choices: losses.some(l => l.isCritical) ? [BLOCK, ONCE] : [BLOCK, isUndoable(main) ? { ...ONCE, description: '照常執行' } : ONCE, SESSION],
   }
@@ -66,13 +93,6 @@ export function withDescriptions(questions: readonly unknown[], ask: Ask): unkno
 
 // 每個畫面都有這三種元件，只用共同的部分
 type CardElements = Pick<ReturnType<EngineInterface['ui']['resolve']>, 'Box' | 'Text' | 'Code'>
-
-// 「指令」「指令（共 13 行，只列出相關的）」
-function codeTitle({ parts, total, isSplit }: Snippet): string {
-  const shown = parts.reduce((n, p) => n + p.source.split('\n').length, 0)
-  if (shown === total) return '指令'
-  return isSplit ? '指令（太長，只列出相關的）' : `指令（共 ${total} 行，只列出相關的）`
-}
 
 // 最多 12 列（終端機上限）：框線、標題、最多 4 列說明、指令
 export function card(ask: Ask, { Box, Text, Code }: CardElements, dialog: RenderElement | null | undefined): RenderElement {

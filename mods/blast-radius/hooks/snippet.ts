@@ -1,6 +1,6 @@
-// 資訊卡裡要顯示指令的哪幾行：詢問視窗不能滾動，所以直接挑出會動手的那幾行，前後留一點上下文。
-// 挑錯行不影響安全：會失去什麼由 loss.ts 決定，這裡只管顯示。
-import { findDanger } from './danger'
+// 資訊卡裡要顯示指令的哪幾行：詢問視窗不能滾動，所以直接挑出最重要的那幾行，前後留一點上下文。
+// 哪一行重要由各個 mod 的 card.tsx 決定；挑錯行只影響顯示，不影響該不該問。
+// blast-radius 與 secret-guard 共用，每份內容相同（scripts/release.sh 會檢查）。
 
 export type Part = { from: number; source: string } // from：從第幾行開始（1 起算）
 export type Snippet = {
@@ -11,29 +11,19 @@ export type Snippet = {
 
 const LONG_LINE = 90
 const MAX_LINE = 500
-const MAX_CHECKED = 400 // 超過這麼多行，後面的只用關鍵字比對
 
-// 包在 python、SQL、heredoc 裡的，拆解指令看不出來，用關鍵字找
-const RISKY = /\b(?:rm|rmdir|rimraf|rmtree|unlink|rmSync|shred|reset|clean|checkout|restore|stash|push|destroy|delete|drop|truncate|mkfs|dd|install|add|curl|wget)\b/i
-
-/** 最多佔 rows 列；段落之間的「…」也算一列。names：會失去的檔案，用來優先挑出提到它們的行。 */
-export function snippetOf(command: string, names: readonly string[], rows: number): Snippet {
+/** 最多佔 rows 列；段落之間的「…」也算一列。rank：這一行多重要，0 不重要、1 可能有關、2 以上一定要列。 */
+export function snippetOf(command: string, rank: (line: string, index: number) => number, rows: number): Snippet {
   // 控制字元會讓整張卡片畫不出來
   const clean = command.replace(/\r\n?/g, '\n').replace(/\t/g, '  ').replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/g, '').replace(/^\n+|\s+$/g, '')
   const isSplit = !clean.includes('\n') && clean.length > LONG_LINE
   const lines = (isSplit ? splitSteps(clean) : clean.split('\n')).map(l => l.slice(0, MAX_LINE))
 
-  const words = [...new Set(names.flatMap(n => n.split('/')))].filter(w => w.length > 1)
-  const scores = lines.map((line, i) => {
-    const isNamed = words.some(w => line.includes(w))
-    const isOp = i < MAX_CHECKED && isDanger(line)
-    if (isOp) return isNamed ? 3 : 2
-    return RISKY.test(line) ? (isNamed ? 2 : 1) : 0
-  })
+  const scores = lines.map((line, i) => (line.trim() === '' ? 0 : rank(line, i)))
   const best = Math.max(...scores)
   const wanted = scores.flatMap((s, i) => (s > 0 && s >= Math.min(best, 2) ? [i] : [])).sort((a, b) => (scores[b] as number) - (scores[a] as number) || a - b)
 
-  // 先放會動手的行，再一行一行往外補上下文
+  // 先放重要的行，再一行一行往外補上下文
   let picked = new Set<number>()
   const tryAdd = (i: number) => {
     if (i < 0 || i >= lines.length || picked.has(i)) return false
@@ -70,13 +60,11 @@ function height(picked: ReadonlySet<number>): number {
   return picked.size + gaps
 }
 
-function isDanger(line: string): boolean {
-  if (line.trim() === '') return false
-  try {
-    return findDanger(line, '/', new Map()).ops.length > 0
-  } catch {
-    return false
-  }
+// 「指令」「指令（共 13 行，只列出相關的）」
+export function codeTitle({ parts, total, isSplit }: Snippet): string {
+  const shown = parts.reduce((n, p) => n + p.source.split('\n').length, 0)
+  if (shown === total) return '指令'
+  return isSplit ? '指令（太長，只列出相關的）' : `指令（共 ${total} 行，只列出相關的）`
 }
 
 // 在 &&、||、; 後面換行；引號裡的不動

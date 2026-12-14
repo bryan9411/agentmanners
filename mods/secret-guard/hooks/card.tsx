@@ -2,12 +2,14 @@
 // 問題本身就說得完整；資訊卡畫不出來（別的 mod 佔用、畫面太小）也不影響回答。
 import type { EngineInterface, RenderElement } from 'claude-code'
 
+import { commandRisks } from './env'
 import type { Finding } from './rules'
+import { codeTitle, type Snippet, snippetOf } from './snippet'
 
 export type ChoiceId = 'block' | 'masked' | 'once' | 'session' | 'notSecret'
 export type Choice = { id: ChoiceId; label: string; description: string }
 // tone：send 紅色（會離開這台電腦），read 黃色（AI 會看到），keep 藍色（寫進檔案或 git）
-export type Ask = { title: string; question: string; rows: readonly (readonly [string, string])[]; tone: 'send' | 'read' | 'keep'; choices: readonly Choice[] }
+export type Ask = { title: string; question: string; rows: readonly (readonly [string, string])[]; tone: 'send' | 'read' | 'keep'; code?: Snippet; choices: readonly Choice[] }
 
 // 第一個選項一律是擋下：直接按 Enter 最安全
 export const CHOICES = {
@@ -58,6 +60,38 @@ export const whatZh = (what: string) => what.replace(/^environment variables$/, 
 
 const TONES = { send: 'red', read: 'yellow', keep: 'cyan' } as const
 
+// 終端機上限 12 列：框線 2、標題 1、「指令」標題 1，剩下 8 列給說明和程式碼
+const MAX_INFO_ROWS = 4
+const BODY_ROWS = 8
+const MAX_CODE_ROWS = 5
+const MAX_CHECKED = 400 // 超過這麼多行，後面的只用關鍵字比對
+const OUTSIDE = /\b(?:curl|wget|scp|rsync|sftp|ftp|ssh|nc|aws|gcloud|gsutil|az|gh|fetch|requests|https?:)/i
+const GIT_STEP = /\bgit\b.*\b(?:commit|push)\b/
+
+/** 挑出碰到機密或對外連線的那幾行。command 要先用 hideSecrets 遮過；names：機密檔名、變數名。 */
+export function codeOf(command: string, names: readonly string[], infoRows: number): Snippet {
+  const words = [...new Set(names.flatMap(n => n.split(/[/\s`$]+/)))].filter(w => w.length > 2)
+  return snippetOf(
+    command,
+    (line, i) => {
+      const { isRisky, isNet } = i < MAX_CHECKED ? check(line) : { isRisky: false, isNet: false }
+      if (line.includes('••••') || isRisky) return 3
+      if (isNet || words.some(w => line.includes(w)) || GIT_STEP.test(line)) return 2
+      return OUTSIDE.test(line) ? 1 : 0
+    },
+    Math.min(MAX_CODE_ROWS, BODY_ROWS - Math.min(infoRows, MAX_INFO_ROWS)),
+  )
+}
+
+function check(line: string): { isRisky: boolean; isNet: boolean } {
+  try {
+    const { risks, net } = commandRisks(line)
+    return { isRisky: risks.length > 0, isNet: net }
+  } catch {
+    return { isRisky: false, isNet: false }
+  }
+}
+
 // 正在問的問題 → 資訊卡。問題相同時內容也相同，用文字當鍵就夠
 const open = new Map<string, Ask>()
 export const showCard = (ask: Ask) => void open.set(ask.question, ask)
@@ -76,21 +110,33 @@ export function withDescriptions(questions: readonly unknown[], ask: Ask): unkno
   })
 }
 
-// 每個畫面都有這兩種元件，只用共同的部分
-type CardElements = Pick<ReturnType<EngineInterface['ui']['resolve']>, 'Box' | 'Text'>
+// 每個畫面都有這三種元件，只用共同的部分
+type CardElements = Pick<ReturnType<EngineInterface['ui']['resolve']>, 'Box' | 'Text' | 'Code'>
 
-// 最多 8 列（終端機上限 12 列）：框線、標題、最多 4 列說明
-export function card(ask: Ask, { Box, Text }: CardElements, dialog: RenderElement | null | undefined): RenderElement {
+// 最多 12 列（終端機上限）：框線、標題、最多 4 列說明、指令（執行指令時才有）
+export function card(ask: Ask, { Box, Text, Code }: CardElements, dialog: RenderElement | null | undefined): RenderElement {
   const color = TONES[ask.tone]
+  const { code } = ask
   return (
     <Box flexDirection="column">
       <Box flexDirection="column" borderStyle="round" borderColor={color} paddingX={1}>
         <Text color={color} bold>{`🔐 ${ask.title}`}</Text>
-        {ask.rows.slice(0, 4).map(([label, value]) => (
+        {ask.rows.slice(0, MAX_INFO_ROWS).map(([label, value]) => (
           <Text key={label} wrap="truncate-end">
             <Text dimColor>{`${label}  `}</Text>
             <Text bold>{value}</Text>
           </Text>
+        ))}
+        {code ? (
+          <Text dimColor wrap="truncate-end">
+            {codeTitle(code)}
+          </Text>
+        ) : null}
+        {code?.parts.map((part, i) => (
+          <Box key={`code-${part.from}`} flexDirection="column">
+            {i > 0 ? <Text dimColor>…</Text> : null}
+            <Code source={part.source} language="bash" wrap="truncate-end" {...(code.total > 1 && !code.isSplit ? { startLine: part.from } : {})} />
+          </Box>
         ))}
       </Box>
       {dialog}

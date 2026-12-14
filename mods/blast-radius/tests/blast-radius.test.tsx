@@ -2,10 +2,9 @@
 // 「哪些該問、哪些不該問」用真的 git 專案驗收，見 real-git.ts。
 import { describe, expect, test } from 'claude-code/testing'
 
-import { askFor } from '../hooks/card'
+import { askFor, codeOf } from '../hooks/card'
 import { destructiveSql, findDanger } from '../hooks/danger'
 import { findInstall } from '../hooks/install'
-import { snippetOf } from '../hooks/snippet'
 import { findSupply } from '../hooks/supply'
 
 type Opts = { answer?: string; noOne?: boolean; status?: string; broken?: boolean; registry?: (argv: string[]) => string | undefined; onAsk?: () => Promise<void> }
@@ -186,11 +185,11 @@ test('一個指令有好幾項損失：只問一次，最嚴重的在前面', as
 })
 
 describe('資訊卡顯示指令的哪幾行', () => {
-  const linesOf = (command: string, names: string[], rows = 5) => snippetOf(command, names, rows).parts.map(p => [p.from, ...p.source.split('\n')])
+  const linesOf = (command: string, names: string[], rows = 5) => codeOf(command, names, rows).parts.map(p => [p.from, ...p.source.split('\n')])
   const filler = (n: number) => Array.from({ length: n }, (_, i) => `echo step${i}`)
 
   test('短指令整段顯示', () => {
-    expect(snippetOf('git status --short && rm notes.md', ['notes.md'], 5)).toEqual({ parts: [{ from: 1, source: 'git status --short && rm notes.md' }], total: 1, isSplit: false })
+    expect(codeOf('git status --short && rm notes.md', ['notes.md'], 5)).toEqual({ parts: [{ from: 1, source: 'git status --short && rm notes.md' }], total: 1, isSplit: false })
   })
 
   test('危險的行在後面：跳到那一行，不從頭顯示', () => {
@@ -216,7 +215,7 @@ describe('資訊卡顯示指令的哪幾行', () => {
   })
 
   test('很長的單行在 && 後面換行，引號裡的不動，也不附行號', () => {
-    const s = snippetOf(`cd /Users/me/Documents/project && echo "a && b; c" && npm run build --silent && rm notes.md && git status`, ['notes.md'], 5)
+    const s = codeOf(`cd /Users/me/Documents/project && echo "a && b; c" && npm run build --silent && rm notes.md && git status`, ['notes.md'], 5)
     expect(s.isSplit).toBe(true)
     expect(s.parts).toEqual([{ from: 1, source: 'cd /Users/me/Documents/project &&\necho "a && b; c" &&\nnpm run build --silent &&\nrm notes.md &&\ngit status' }])
   })
@@ -224,11 +223,11 @@ describe('資訊卡顯示指令的哪幾行', () => {
   test('不超過列數上限，怪字元和空指令也不會出錯', () => {
     const many = Array.from({ length: 300 }, (_, i) => (i % 7 === 0 ? `rm f${i}` : `echo ${i}`)).join('\n')
     for (const rows of [1, 2, 3, 4, 5]) {
-      const { parts } = snippetOf(many, ['f7'], rows)
+      const { parts } = codeOf(many, ['f7'], rows)
       expect(parts.reduce((n, p) => n + p.source.split('\n').length, 0) + parts.length - 1 <= rows).toBe(true)
     }
-    expect(snippetOf('', [], 5).parts).toEqual([{ from: 1, source: '' }])
-    expect(snippetOf('rm \u001b[31mnotes.md\u0007\r\nls', ['notes.md'], 5).parts[0]?.source).toBe('rm [31mnotes.md\nls')
+    expect(codeOf('', [], 5).parts).toEqual([{ from: 1, source: '' }])
+    expect(codeOf('rm \u001b[31mnotes.md\u0007\r\nls', ['notes.md'], 5).parts[0]?.source).toBe('rm [31mnotes.md\nls')
   })
 })
 

@@ -9,9 +9,9 @@
 // 詢問和通知只寫金鑰的種類或檔名，不寫內容。
 import type { EngineInterface, Register, ToolCallResult } from 'claude-code'
 
-import { type Ask, card, cardOf, type Choice, type ChoiceId, CHOICES as C, describeZh, hideCard, showCard, whatZh, withDescriptions } from './card'
+import { type Ask, card, cardOf, type Choice, type ChoiceId, CHOICES as C, codeOf, describeZh, hideCard, showCard, whatZh, withDescriptions } from './card'
 import { accessRisks, isOutbound, isSecretPath, mentionedSecrets, type Risk, setTrusted } from './env'
-import { addedLines, builtin as builtinAll, describe, type Finding, mapStrings, MARKER, maskValues, newFiles, redact, unique } from './rules'
+import { addedLines, builtin as builtinAll, describe, type Finding, hideSecrets, mapStrings, MARKER, maskValues, newFiles, redact, unique } from './rules'
 import { tally } from './stats'
 
 // `git`, then any global options (`-c k=v`, `-C dir`, `--no-pager`), then the subcommand.
@@ -111,7 +111,7 @@ export const registerSecrets: Register = (on, options) => {
         // git couldn't say what goes in (not a repo, a timeout): ask rather than wave it through.
         stats.held++
         await count($, 'asked')
-        if (await allow($, { title: `這次 ${step} 沒辦法檢查`, question: `讀不到這次 ${step} 的內容，沒辦法檢查有沒有機密。仍要執行嗎？`, rows: [['資料夾', short(cwd)], ['原因', 'git 沒有回應']], tone: 'keep' }, step === 'push' ? C.pushOnce : C.commitOnce)) continue
+        if (await allow($, { title: `這次 ${step} 沒辦法檢查`, question: `讀不到這次 ${step} 的內容，沒辦法檢查有沒有機密。仍要執行嗎？`, rows: [['資料夾', short(cwd)], ['原因', 'git 沒有回應']], tone: 'keep', code: await shown($, e.command, [], 2, useGitleaks) }, step === 'push' ? C.pushOnce : C.commitOnce)) continue
         stats.blocked++
         await count($, 'blocked')
         return { deny: `secret-guard: the user blocked this ${step}: secret-guard couldn't read what it adds, so it wasn't checked for keys.` }
@@ -122,7 +122,7 @@ export const registerSecrets: Register = (on, options) => {
         // Over 4 MiB of changes: the rest wasn't read, so say so instead of passing it as clean.
         stats.held++
         await count($, 'asked')
-        if (await allow($, { title: `這次 ${step} 太大，只檢查了一部分`, question: `這次 ${step} 太大，檢查過的部分沒有機密，其餘沒看到。仍要執行嗎？`, rows: [['資料夾', short(cwd)]], tone: 'keep' }, step === 'push' ? C.pushOnce : C.commitOnce)) continue
+        if (await allow($, { title: `這次 ${step} 太大，只檢查了一部分`, question: `這次 ${step} 太大，檢查過的部分沒有機密，其餘沒看到。仍要執行嗎？`, rows: [['資料夾', short(cwd)]], tone: 'keep', code: await shown($, e.command, [], 2, useGitleaks) }, step === 'push' ? C.pushOnce : C.commitOnce)) continue
         stats.blocked++
         await count($, 'blocked')
         return { deny: `secret-guard: the user blocked this ${step}: it was too big for secret-guard to check whole.` }
@@ -135,7 +135,7 @@ export const registerSecrets: Register = (on, options) => {
       const files = [...new Set(found.map(f => f.file))].slice(0, 3).join('、')
       const kinds = describeZh(found.map(f => f.finding))
       const cut: [string, string][] = diff.endsWith(TRUNCATED) ? [['注意', '內容太大，只檢查了一部分']] : []
-      if (await allow($, { title: `${step} 帶到機密`, question: `這次 ${step} 會帶上${gap(kinds).trimEnd()}（${files}）${cut.length > 0 ? '，而且內容太大只檢查了一部分' : ''}。要繼續嗎？`, rows: [['內容', kinds], ['檔案', files], ['去向', step === 'push' ? '遠端的 git 儲存庫' : 'git 歷史'], ...cut], tone: step === 'push' ? 'send' : 'keep' }, step === 'push' ? C.pushOnce : C.commitOnce, found.map(f => f.finding))) continue
+      if (await allow($, { title: `${step} 帶到機密`, question: `這次 ${step} 會帶上${gap(kinds).trimEnd()}（${files}）${cut.length > 0 ? '，而且內容太大只檢查了一部分' : ''}。要繼續嗎？`, rows: [['內容', kinds], ['檔案', files], ['去向', step === 'push' ? '遠端的 git 儲存庫' : 'git 歷史'], ...cut], tone: step === 'push' ? 'send' : 'keep', code: await shown($, e.command, [], 3 + cut.length, useGitleaks) }, step === 'push' ? C.pushOnce : C.commitOnce, found.map(f => f.finding))) continue
       stats.blocked++
       await count($, 'blocked')
       return {
@@ -231,6 +231,7 @@ async function checkAccess($: EngineInterface, e: { tool: string }, useGitleaks:
   const zh = (way: Risk['way']) => [...new Set(left.filter(r => r.way === way).map(r => whatZh(r.what)))].slice(0, 3).join('、')
   const via = isOutbound(input.tool) ? `${input.tool} 工具` : input.tool === 'Read' ? '讀取檔案' : '執行指令'
   const isSend = left.some(r => r.way === 'send') || typed.length > 0
+  const code = async (infoRows: number) => (typeof input.command === 'string' ? { code: await shown($, input.command, left.map(r => r.what), infoRows, useGitleaks) } : {})
   const denied = async (why: string) => {
     stats.blocked++
     await count($, 'blocked')
@@ -243,7 +244,7 @@ async function checkAccess($: EngineInterface, e: { tool: string }, useGitleaks:
     if (!isBackground && maskedOk.has(what)) return { show: 'masked' }
     stats.held++
     await count($, 'asked')
-    const pick = await choose($, { title: 'AI 要讀取機密', question: `AI 要讀取${gap(zh('read')).trimEnd()}，內容會送到模型服務商。要怎麼處理？`, rows: [['內容', zh('read')], ['方式', via], ['去向', 'AI 對話（模型服務商）']], tone: 'read', choices: isBackground ? [C.block, C.readOnce] : [C.block, C.masked, C.readOnce] })
+    const pick = await choose($, { title: 'AI 要讀取機密', question: `AI 要讀取${gap(zh('read')).trimEnd()}，內容會送到模型服務商。要怎麼處理？`, rows: [['內容', zh('read')], ['方式', via], ['去向', 'AI 對話（模型服務商）']], tone: 'read', ...(await code(3)), choices: isBackground ? [C.block, C.readOnce] : [C.block, C.masked, C.readOnce] })
     if (pick === 'once') return { show: 'raw' }
     if (pick !== 'masked') return denied(`reading ${what}.`)
     maskedOk.add(what)
@@ -254,7 +255,7 @@ async function checkAccess($: EngineInterface, e: { tool: string }, useGitleaks:
   await count($, 'asked')
   if (!isSend && left.every(r => r.way === 'auth')) {
     const hosts = [...new Set(left.map(r => r.host))].join(', ')
-    const pick = await choose($, { title: '用機密登入外部網站', question: `要用${gap(zh('auth'))}登入 ${siteZh(hosts)} 嗎？`, rows: [['內容', zh('auth')], ['方式', via], ['去向', siteZh(hosts)]], tone: 'send', choices: [C.block, C.authOnce, C.session] })
+    const pick = await choose($, { title: '用機密登入外部網站', question: `要用${gap(zh('auth'))}登入 ${siteZh(hosts)} 嗎？`, rows: [['內容', zh('auth')], ['方式', via], ['去向', siteZh(hosts)]], tone: 'send', ...(await code(3)), choices: [C.block, C.authOnce, C.session] })
     if (pick === 'session') for (const r of left) authOk.add(authKey(r))
     return pick === 'once' || pick === 'session' ? {} : denied(`signing in to ${hosts} with ${names('auth')}.`)
   }
@@ -278,8 +279,13 @@ async function checkAccess($: EngineInterface, e: { tool: string }, useGitleaks:
   const ask = isSend
     ? { title: '機密要離開這台電腦', question: `${isOutbound(input.tool) ? via : '這個指令'}會把${gap(sent)}送到外部${target && !isOutbound(input.tool) ? `（${target}）` : ''}。要繼續嗎？`, rows, tone: 'send' as const }
     : { title: '機密要複製到沒保護的檔案', question: `這個指令會把${gap(zh('copy') || zh('read'))}複製到沒保護的檔案。要繼續嗎？`, rows, tone: 'read' as const }
-  if (!(await allow($, ask, isSend ? C.sendOnce : C.copyOnce, left.length === 0 ? typed : []))) return denied(`it ${what}.`)
+  if (!(await allow($, { ...ask, ...(await code(rows.length)) }, isSend ? C.sendOnce : C.copyOnce, left.length === 0 ? typed : []))) return denied(`it ${what}.`)
   return left.some(r => r.way === 'read') ? { show: 'raw' } : {}
+}
+
+// 資訊卡上的指令：先遮掉金鑰和密碼，再挑出相關的幾行
+async function shown($: EngineInterface, command: string, names: readonly string[], infoRows: number, useGitleaks: boolean) {
+  return codeOf(hideSecrets(command, await scan($, command, useGitleaks)), names, infoRows)
 }
 
 // 中文接英文或數字時加空格：「帶有 GitHub token」「帶有私鑰」
