@@ -2,9 +2,7 @@
 # Workflow
 - Reply in concise Traditional Chinese (Taiwan).
 - If project rules conflict with this workflow, project rules win.
-<!-- SECTION:scope -->
 - Scope: change only what the task needs; no unrelated refactors; frontend-only tasks skip backend/DB.
-<!-- /SECTION:scope -->
 - Never read or print .env*, secret/credential files, or env vars (no `cat .env`, `env`, `printenv`); use .env.example instead.
 {{LOCAL_RULE_LINE}}
 

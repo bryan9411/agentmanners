@@ -73,6 +73,7 @@ check "Codex 補充規則換成 AGENTS.md" has "$X" "lint from AGENTS.md Command
 check "只裝 Claude Code 跟三個一起裝的 CLAUDE.md 相同" cmp -s "$C" "$WORK/claude/.claude/CLAUDE.md"
 check "只裝 Codex 跟三個一起裝的 AGENTS.md 相同" cmp -s "$X" "$WORK/codex/.codex/AGENTS.md"
 check "核心規則：Codex 拿掉 Locate" lacks "$WORK/core/.codex/AGENTS.md" "## Locate"
+check "核心規則：Codex 保留 Scope" in_block "$WORK/core/.codex/AGENTS.md" "- Scope:"
 check "核心規則：Codex 補充規則還在" in_block "$WORK/core/.codex/AGENTS.md" "## Guardrails"
 check "核心規則：Claude Code 沒有補充規則" lacks "$WORK/core/.claude/CLAUDE.md" "## Guardrails"
 
