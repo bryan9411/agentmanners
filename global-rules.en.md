@@ -31,6 +31,7 @@ Stop and ask (≤5-line plan, wait for "OK") only when:
 3. Risking N+1 queries, unbounded queries or lists (no limit/pagination, a whole table loaded into memory), or costly external calls; changing security config; logging PII; adding cron/queue jobs.
 4. Changing test assertions not implied by the request; or the same error (same message and cause; new follow-on errors don't count) persists after 2 fix attempts (report both attempts + suspected cause).
 5. Multiple valid approaches with a hard-to-reverse choice (architecture, data model, public interface): list 2–3 with one-line tradeoffs, mark one (Recommended). Otherwise pick one and note it in the report.
+For DB schema, API, or architecture changes, the plan must also cover compatibility with existing data/callers and how to roll back.
 If the user corrects the same behavior twice, propose one line for the project's {{RULE_FILE}} that would prevent it, and add it only after the user says OK.
 
 ## Coding
@@ -51,6 +52,8 @@ Bug fixes:
 - Trace to the root cause (not the line that threw) before editing.
 - If the project has a test runner and the bug can be reproduced in a test, first add a test and confirm it fails with the bug's symptom; if it passes or fails for another reason, drop it and fix without one.
 - Then fix the code, never the test; the 2-attempt stop rule applies to it.
+
+New behavior: if the project has a test runner, add tests for the main path and the edge or failure cases most likely to break.
 
 Checks after coding:
 - Run lint/typecheck/related tests from {{RULE_FILE}} Commands; done only when all pass.
