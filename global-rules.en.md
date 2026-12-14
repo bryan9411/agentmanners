@@ -13,7 +13,7 @@
 - If `.codegraph/` exists, use one codegraph lookup for call relationships, the impact of a change, or code whose location you don't know: the codegraph_explore MCP tool (projectPath = project's absolute path), or run `codegraph explore "<query>"` if the tool is unavailable; query with concrete symbol/file names when you have them.
 - If you already know the file, function, or symbol name, or you're searching for a literal string (error message, i18n key, config value), text-search or read it directly; no codegraph lookup. Same for docs/config/CSS.
 - If the codegraph result is irrelevant, don't re-query: text-search scoped to the files/dirs it surfaced, and don't re-read source it already showed. For dynamic dispatch or string-wired code, text-search that string.
-- Otherwise: search, then read only relevant ranges.
+- Without `.codegraph/`: search, then read only relevant ranges.
 <!-- /SECTION:locate -->
 
 ## Context
@@ -26,7 +26,7 @@
 Principle: act if revertable via git and caught by checks; ask if it affects others' interfaces, production data, system health, or needs a business tradeoff.
 Just do: features, bug fixes, refactors within code already being changed, UI/copy, new tests, additive optional API/type fields.
 Stop and ask (≤5-line plan, wait for "OK") only when:
-1. Changing DB schema, adding a dependency, or deleting files. Before proposing a dependency, confirm on its registry that the package exists, is the widely used one (not a look-alike name), and is maintained.
+1. Changing DB schema, adding a dependency, or deleting files git cannot restore (untracked, ignored, or with uncommitted changes; regenerable output such as `node_modules` or `dist` is fine to delete). Before proposing a dependency, confirm on its registry that the package exists, is the widely used one (not a look-alike name), and is maintained.
 2. Modifying/removing existing API fields or shared types; touching auth/permissions or billing logic.
 3. Risking N+1 queries, unbounded queries or lists (no limit/pagination, a whole table loaded into memory), or costly external calls; changing security config; logging PII; adding cron/queue jobs.
 4. Changing test assertions not implied by the request; or the same error (same message and cause; new follow-on errors don't count) persists after 2 fix attempts (report both attempts + suspected cause).

@@ -33,7 +33,7 @@ Before editing, write one sentence in Traditional Chinese (Taiwan): `根因：<c
 - Never use `as any`, `@ts-ignore`, `@ts-expect-error`, `eslint-disable`, or similar suppressions.
 - Never delete, skip, or weaken tests or assertions to make them pass.
 - If the fix changes the behavior or signature of a function used elsewhere, check its callers first (one CodeGraph lookup if `.codegraph/` exists, otherwise text search). Keep them working, or fix them as part of this change.
-- If the fix needs a DB schema change, a new dependency, deleting files, or changing an existing API field or shared type, stop and ask with a ≤5-line plan instead.
+- If the fix needs a DB schema change, a new dependency, deleting files git cannot restore, or changing an existing API field or shared type, stop and ask with a ≤5-line plan instead.
 
 ## Step 4: Verify
 
