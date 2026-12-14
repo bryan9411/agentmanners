@@ -10,6 +10,8 @@ REPO_RAW_BASE="https://raw.githubusercontent.com/bryan9411/agentmanners"
 SETUP_FILE=${BASH_SOURCE[0]:-}
 [ -z "$SETUP_FILE" ] || [ ! -f "$SETUP_FILE" ] || case "$SETUP_FILE" in /*) ;; *) SETUP_FILE="$PWD/$SETUP_FILE" ;; esac
 REPO_TARBALL_BASE="https://codeload.github.com/bryan9411/agentmanners/tar.gz"
+# 下載逾時：10 秒連不上，或連上後 30 秒沒有收到資料就放棄。不限總時間，網路慢但還在下載就不會中斷
+CURL_TIMEOUT="--connect-timeout 10 --speed-limit 1 --speed-time 30"
 CONFIG_DIR="$HOME/.config/agentmanners"
 MANIFEST_FILE="$CONFIG_DIR/manifest"
 MARK_START="<!-- WORKFLOW_START -->"
@@ -1200,7 +1202,7 @@ fetch_archive() {
   [ -z "${WORKFLOW_LOCAL_DIR:-}" ] || return 0
   has_cmd curl && has_cmd tar || return 0
   # 先完整下載再解開，避免下載中斷時留下半截檔案；解壓失敗就清掉重來（逐檔下載）
-  curl -fsSL "$REPO_TARBALL_BASE/$VERSION" -o "$TMP_DIR/repo.tgz" 2>/dev/null || return 0
+  curl -fsSL $CURL_TIMEOUT "$REPO_TARBALL_BASE/$VERSION" -o "$TMP_DIR/repo.tgz" 2>/dev/null || return 0
   mkdir -p "$TMP_DIR/src"
   tar -xzf "$TMP_DIR/repo.tgz" -C "$TMP_DIR/src" --strip-components=1 2>/dev/null ||
     { rm -rf "$TMP_DIR/src"; mkdir -p "$TMP_DIR/src"; }
@@ -1220,7 +1222,8 @@ fetch_file() {
     mkdir -p "$DIR_OF"
     has_cmd curl || die "找不到 curl，請先安裝 curl 後重試。"
     src="$REPO_RAW_BASE/$VERSION/$rel"
-    curl -fsSL "$src" -o "$dest" 2>/dev/null || true
+    # 中途失敗會留下半截檔案，刪掉才不會被當成下載成功
+    curl -fsSL $CURL_TIMEOUT "$src" -o "$dest" 2>/dev/null || rm -f "$dest"
   fi
   if [ -z "$dest" ] || [ ! -s "$dest" ]; then
     err "下載失敗：$rel"

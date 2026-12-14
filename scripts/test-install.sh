@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 安裝的自動測試：在假的家目錄依不同的 AI 組合安裝，檢查每個 AI 拿到自己的規則（Claude Code 不加補充規則，
-# Antigravity、Codex 加 rules/<工具>.en.md）、自己版本的 Skill，mod 只裝給 Claude Code；再測更新與移除。
-# 不碰你真正的家目錄；需要 bash。用法：bash scripts/test-install.sh
+# Antigravity、Codex 加 rules/<工具>.en.md）、自己版本的 Skill，mod 只裝給 Claude Code；再測更新、移除，以及下載卡住時會逾時停下。
+# 不碰你真正的家目錄；需要 bash、python3、curl。用法：bash scripts/test-install.sh
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -127,10 +127,75 @@ for f in "$C" "$G" "$X"; do
 done
 check "Codex 區塊外的內容保留" has "$X" "我自己的規則"
 
+echo "下載卡住：會自己逾時停下，不會裝到半截檔案"
+# 本機假伺服器：整包 tarball 完全不回應，單一檔案只送一半就停住
+cat >"$WORK/stall.py" <<'PY'
+import http.server, os, sys, time
+
+class Stall(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        if "tar.gz" not in self.path:
+            self.send_response(200)
+            self.send_header("Content-Length", "100000")
+            self.end_headers()
+            self.wfile.write(b"half a file\n")
+            self.wfile.flush()
+        time.sleep(60)
+
+    def log_message(self, *args):
+        pass
+
+server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Stall)
+server.daemon_threads = True
+with open(sys.argv[1] + ".tmp", "w") as f:
+    f.write(str(server.server_port))
+os.rename(sys.argv[1] + ".tmp", sys.argv[1])
+server.serve_forever()
+PY
+python3 "$WORK/stall.py" "$WORK/port" 2>/dev/null & server=$!
+trap 'kill "$server" 2>/dev/null || true; rm -rf "$WORK"' EXIT
+for _ in $(seq 50); do
+  [ ! -s "$WORK/port" ] || break
+  sleep 0.1
+done
+# 假的 curl：網址改連假伺服器、逾時秒數縮短成 2 秒，其他參數原樣交給真的 curl
+mkdir -p "$WORK/stall-bin"
+cat >"$WORK/stall-bin/curl" <<'SH'
+#!/usr/bin/env bash
+args=() prev=""
+for a in "$@"; do
+  case "$a" in https://*) a="http://127.0.0.1:$STALL_PORT/${a#https://}" ;; esac
+  [ "$prev" != --speed-time ] || a=2
+  args+=("$a")
+  prev=$a
+done
+exec "$REAL_CURL" "${args[@]}"
+SH
+chmod +x "$WORK/stall-bin/curl"
+S="$WORK/stall"
+mkdir -p "$S/.claude"
+env -u WORKFLOW_LOCAL_DIR HOME="$S" PATH="$WORK/stall-bin:$PATH" NO_PROXY=127.0.0.1 \
+  STALL_PORT="$(cat "$WORK/port")" REAL_CURL="$(command -v curl)" \
+  bash "$ROOT/setup.sh" --yes --force --tools=claude --skills= >"$S.log" 2>&1 & p=$!
+for _ in $(seq 30); do
+  kill -0 "$p" 2>/dev/null || break
+  sleep 0.5
+done
+if kill -0 "$p" 2>/dev/null; then
+  fail "15 秒內自己停下"
+  kill "$p" 2>/dev/null || true
+else
+  pass "15 秒內自己停下"
+fi
+kill "$server" 2>/dev/null || true # 先關伺服器，還卡著的 curl 才會結束
+wait "$p" "$server" 2>/dev/null || true
+check "顯示下載失敗" has "$S.log" "下載失敗"
+check "沒有寫入規則檔" test ! -e "$S/.claude/CLAUDE.md"
+
 echo
 if [ "$FAILED" = 0 ]; then
   echo "✓ 安裝測試全部通過"
 else
-  echo "✗ 安裝測試有失敗（記錄在 $WORK，結束時刪除）"
+  echo "✗ 安裝測試有失敗（記錄在 ${WORK}，結束時刪除）"
   exit 1
 fi
