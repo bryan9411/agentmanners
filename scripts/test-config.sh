@@ -133,7 +133,7 @@ echo "安裝到假的家目錄"
 # 三個家目錄互不相干，一起裝比較快；任何一個失敗就停（set -e）
 install "$H" &
 p1=$!
-install "$WORK/ref-full" --report=full &
+install "$WORK/ref-full" &
 p2=$!
 install "$WORK/ref-core" --rules=core &
 p3=$!
@@ -143,9 +143,11 @@ wait "$p3"
 check "安裝成功" true
 check "安裝完成時印出開啟 --config 的指令" has "$H.log" "bash $ROOT/setup.sh --config"
 
-echo "選單模式：改回報長度、配色、通知門檻、保留天數"
+echo "選單模式：改規則範圍、配色、通知門檻、保留天數"
+# 舊版安裝紀錄的回報長度設定：要能照常讀取，改設定時清掉
+awk '{ print } /^rules=/ { print "report=short" }' "$CFG/manifest" >"$WORK/m" && cp "$WORK/m" "$CFG/manifest"
 printf '我自己的規則\n' | cat - "$H/.claude/CLAUDE.md" >"$WORK/x" && mv "$WORK/x" "$H/.claude/CLAUDE.md"
-# 規則（不限行數）→ 配色（深色）→ 通知門檻（2 分鐘）→ 保留天數（30 天）→ mod 開關（不變）
+# 規則（核心）→ 配色（深色）→ 通知門檻（2 分鐘）→ 保留天數（30 天）→ mod 開關（不變）
 if drive "$H" "$WORK/menu.out" xterm "" j ' ' '\n' j ' ' '\n' j j ' ' '\n' j ' ' '\n' '\n'; then
   pass "選單操作完成"
 else
@@ -153,10 +155,11 @@ else
 fi
 check "規則檔區塊外的內容保留" test "$(head -n 1 "$H/.claude/CLAUDE.md")" = "我自己的規則"
 tail -n +2 "$H/.claude/CLAUDE.md" >"$WORK/claude.md"
-check "Claude Code 規則跟 --report=full 安裝一致" same "$WORK/claude.md" "$WORK/ref-full/.claude/CLAUDE.md"
-check "Antigravity 規則跟 --report=full 安裝一致" same "$H/.gemini/GEMINI.md" "$WORK/ref-full/.gemini/GEMINI.md"
-check "Codex 規則跟 --report=full 安裝一致" same "$H/.codex/AGENTS.md" "$WORK/ref-full/.codex/AGENTS.md"
-check "安裝紀錄改成 report=full" has "$CFG/manifest" "report=full"
+check "Claude Code 規則跟 --rules=core 安裝一致" same "$WORK/claude.md" "$WORK/ref-core/.claude/CLAUDE.md"
+check "Antigravity 規則跟 --rules=core 安裝一致" same "$H/.gemini/GEMINI.md" "$WORK/ref-core/.gemini/GEMINI.md"
+check "Codex 規則跟 --rules=core 安裝一致" same "$H/.codex/AGENTS.md" "$WORK/ref-core/.codex/AGENTS.md"
+check "安裝紀錄改成 rules=core" grep -qx "rules=core" "$CFG/manifest"
+check "清掉舊版的 report= 設定" lacks "$CFG/manifest" "report="
 check "notify.json 寫成 120 秒" test "$(cat "$CFG/notify.json" 2>/dev/null)" = '{"enabled": true, "seconds": 120}'
 check "theme.json 寫成深色" test "$(cat "$CFG/theme.json" 2>/dev/null)" = '{"theme": "mocha"}'
 check "report.json 寫成 30 天" test "$(cat "$CFG/report.json" 2>/dev/null)" = '{"keepDays": 30}'
@@ -167,22 +170,21 @@ drive "$H" "$WORK/same.out" xterm "" '\n' '\n' '\n' '\n' '\n' || true
 check "顯示沒有任何變更" has "$WORK/same.out" "沒有任何變更"
 check "沒有改任何檔案" test "$(snapshot "$H")" = "$before"
 
-echo "預演：改成核心規則"
-drive "$H" "$WORK/dry.out" xterm --dry-run j j j ' ' '\n' '\n' '\n' '\n' '\n' || true
+echo "預演：改回完整規則"
+drive "$H" "$WORK/dry.out" xterm --dry-run ' ' '\n' '\n' '\n' '\n' '\n' || true
 check "列出要改的規則檔" has "$WORK/dry.out" "替換 WORKFLOW 區塊"
 check "顯示預演結束" has "$WORK/dry.out" "預演結束，沒有寫入任何檔案"
 check "沒有改任何檔案" test "$(snapshot "$H")" = "$before"
 
 echo "畫不出選單的終端機（TERM=dumb）：輸入編號"
-# 回報長度 1（5 行內）、規則範圍 2（核心）→ 配色不變 → 通知 6（關閉）→ 保留天數不變
-drive "$H" "$WORK/dumb.out" dumb "" '1\n' '2\n' '\n' '6\n' '\n' || true
+# 規則範圍 1（完整）→ 配色不變 → 通知 6（關閉）→ 保留天數不變
+drive "$H" "$WORK/dumb.out" dumb "" '1\n' '\n' '6\n' '\n' || true
 for f in $RULE_FILES; do
-  [ "$f" = .claude/CLAUDE.md ] || check "$f 跟 --rules=core 安裝一致" same "$H/$f" "$WORK/ref-core/$f"
+  [ "$f" = .claude/CLAUDE.md ] || check "$f 跟完整規則安裝一致" same "$H/$f" "$WORK/ref-full/$f"
 done
 tail -n +2 "$H/.claude/CLAUDE.md" >"$WORK/claude.md"
-check ".claude/CLAUDE.md 跟 --rules=core 安裝一致" same "$WORK/claude.md" "$WORK/ref-core/.claude/CLAUDE.md"
-check "安裝紀錄改成 report=short" grep -qx "report=short" "$CFG/manifest"
-check "安裝紀錄改成 rules=core" grep -qx "rules=core" "$CFG/manifest"
+check ".claude/CLAUDE.md 跟完整規則安裝一致" same "$WORK/claude.md" "$WORK/ref-full/.claude/CLAUDE.md"
+check "安裝紀錄改成 rules=full" grep -qx "rules=full" "$CFG/manifest"
 check "notify.json 寫成關閉通知" test "$(cat "$CFG/notify.json" 2>/dev/null)" = '{"enabled": false, "seconds": 120}'
 
 echo "安裝版本跟 setup.sh 不同"
@@ -190,7 +192,7 @@ awk '/^version=/ { print "version=v0.0.1"; next } { print }' "$CFG/manifest" >"$
 before=$(snapshot "$H")
 drive "$H" "$WORK/ver.out" xterm "" '\n' '\n' '\n' '\n' || true
 check "提示改用 --update" has "$WORK/ver.out" "版本不同時不在這裡改"
-check "不顯示規則選單" lacks "$WORK/ver.out" "回報長度"
+check "不顯示規則選單" lacks "$WORK/ver.out" "規則範圍"
 check "沒有改任何檔案" test "$(snapshot "$H")" = "$before"
 
 echo "mod 細項設定（claude plugin configure）"

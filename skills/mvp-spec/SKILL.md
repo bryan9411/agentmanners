@@ -129,7 +129,7 @@ Phase <n> · Deps: <cards or —> · Uses: <files to read; omit if none> · ⚠ 
 
 ## Finish
 
-Report in Traditional Chinese (Taiwan), at most 5 lines:
+Report briefly in Traditional Chinese (Taiwan), covering only:
 - `SPEC.md` written and its line count.
 - Starter mode: 初始專案 created, with lint/typecheck/test results. Otherwise: 初始專案 skipped because the folder is not empty.
 - 任務卡: `docs/PLAN.md` and N cards written, or skipped.

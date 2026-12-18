@@ -20,7 +20,7 @@ ALL_TOOLS="claude antigravity codex"
 # 補充規則插在全域規則的 {{TOOL_RULES}} 那一行；不在清單裡的工具整行刪除
 TOOLS_WITH_RULES="antigravity codex"
 REQUIRED_SKILLS="init-project diff-review handoff"
-OPTIONAL_SKILLS="clarify locate quick-fix idea mvp-spec commit learn"
+OPTIONAL_SKILLS="clarify quick-fix idea mvp-spec commit learn"
 
 # 選用 mod：只支援 Claude Code。每個 mod 的檔案都是 MOD_FILES 這幾個，再加上 mod_files 列的額外檔案
 OPTIONAL_MODS="turn-cards status-bar diff-view code-frame reply-style turn-notify secret-guard blast-radius context-guard am-report"
@@ -56,12 +56,10 @@ FORCE=0
 OPT_TOOLS=""          # --tools=a,b
 OPT_SKILLS=""         # --skills=a,b
 OPT_MODS=""           # --mods=a,b
-OPT_REPORT=""         # --report=short|full
 OPT_RULES=""          # --rules=full|core
 INTERACTIVE=0
 
 # 全域規則選項（預設值等於舊版行為）
-RULE_REPORT="short"   # 回報長度：short（5 行內）| full（不限行數）
 RULE_SCOPE="full"     # 規則範圍：full | core（拿掉 Scope、Locate）
 
 # 選單結果：以空白分隔
@@ -197,7 +195,7 @@ AgentManners 安裝程式 $VERSION
 
 常用：
   --update          沿用上次的選擇，更新到這個版本
-  --config          設定選單：回報長度、規則範圍、mod 配色、通知門檻、報告保留天數、各 mod 的細項、啟用或停用 mod
+  --config          設定選單：規則範圍、mod 配色、通知門檻、報告保留天數、各 mod 的細項、啟用或停用 mod
   --doctor          健康檢查：規則、Skills、mod 是否正常（只讀）
   --uninstall       移除：選單選「全部移除」或「只刪部分 Skill、mod」（全域規則不動）。
                     加 --skills、--mods 就只刪指定項目，例如 --uninstall --mods=turn-notify；
@@ -209,16 +207,15 @@ AgentManners 安裝程式 $VERSION
   --yes             不跳選單，全部取預設值（非互動模式）
   --force           沒偵測到任何 AI 工具時仍繼續安裝
   --tools=a,b       指定工具：claude、antigravity、codex
-  --skills=a,b      指定選用 Skills：clarify、locate、quick-fix、idea、mvp-spec、commit、learn
+  --skills=a,b      指定選用 Skills：clarify、quick-fix、idea、mvp-spec、commit、learn
   --mods=a,b        指定選用 mod（只支援 Claude Code）：turn-cards、status-bar、diff-view、code-frame、reply-style、turn-notify、secret-guard、blast-radius、context-guard、am-report；
                     外部 mod（從 hamzafer/claude-code-mods 安裝）：md-preview、browser-lanes
-  --report=<長度>    回報長度：short（5 行內，預設）、full（不限行數）
   --rules=<範圍>     全域規則範圍：full（完整，預設）、core（只留核心：拿掉 Scope、Locate）
-                    --update 時加上這兩個參數可以改設定，不加就沿用上次的選擇
+                    --update 時加上這個參數可以改設定，不加就沿用上次的選擇
   --ref=<tag|分支>   從指定的 tag 或分支下載（預設 ${VERSION}），例如測試用 --ref=main
 
 範例：
-  bash setup.sh --yes --tools=claude,codex --skills=locate --mods=turn-cards
+  bash setup.sh --yes --tools=claude,codex --skills=quick-fix --mods=turn-cards
 EOF
 }
 
@@ -489,7 +486,6 @@ tool_has_rules() {
 skill_desc() {
   case "$1" in
     clarify) echo "把模糊需求用選單問清楚、改寫成好的指令後執行" ;;
-    locate) echo "用現象描述、畫面文字或 URL 找程式位置，不改碼" ;;
     quick-fix) echo "貼報錯極速定位根因並最小修復" ;;
     idea) echo "討論點子、判斷可行性與台灣變現機率，產出給 /mvp-spec 的簡報" ;;
     mvp-spec) echo "新專案 MVP 藍圖、初始專案，可拆任務卡" ;;
@@ -920,7 +916,7 @@ select_skills() {
   local all="$REQUIRED_SKILLS $OPTIONAL_SKILLS"
   if [ -n "$OPT_SKILLS" ]; then
     resolve_choices "$OPT_SKILLS" "$all" 0
-    [ -z "$INVALID_CHOICES" ] || die "--skills 有不認得的 Skill：${INVALID_CHOICES}。可用的有：clarify、locate、quick-fix、idea、mvp-spec、commit、learn。"
+    [ -z "$INVALID_CHOICES" ] || die "--skills 有不認得的 Skill：${INVALID_CHOICES}。可用的有：clarify、quick-fix、idea、mvp-spec、commit、learn。"
   elif [ "$INTERACTIVE" = 1 ]; then
     skills_menu
   else
@@ -1020,12 +1016,9 @@ select_mods() {
 resolve_rule_options() {
   local v
   if [ -f "$MANIFEST_FILE" ]; then
-    v=$(manifest_field report)
-    case "$v" in short | full) RULE_REPORT=$v ;; esac
     v=$(manifest_field rules)
     case "$v" in full | core) RULE_SCOPE=$v ;; esac
   fi
-  [ -z "$OPT_REPORT" ] || RULE_REPORT=$OPT_REPORT
   [ -z "$OPT_RULES" ] || RULE_SCOPE=$OPT_RULES
 }
 
@@ -1133,8 +1126,6 @@ radio_value() {
 rule_options_text() {
   local a
   info "  規則設定（直接按 Enter 沿用括號裡的選擇）："
-  a=$(ask "    回報長度 1) 5 行內 2) 不限行數（$([ "$RULE_REPORT" = full ] && echo 不限行數 || echo 5 行內)）：" "")
-  case "$a" in 1) RULE_REPORT=short ;; 2) RULE_REPORT=full ;; esac
   a=$(ask "    規則範圍 1) 完整 2) 核心（$([ "$RULE_SCOPE" = core ] && echo 核心 || echo 完整)）：" "")
   case "$a" in 1) RULE_SCOPE=full ;; 2) RULE_SCOPE=core ;; esac
 }
@@ -1143,26 +1134,23 @@ rule_options_text() {
 select_rule_options() {
   resolve_rule_options
   [ "$INTERACTIVE" = 1 ] || return 0
-  [ -z "$OPT_REPORT$OPT_RULES" ] || return 0
+  [ -z "$OPT_RULES" ] || return 0
   gap
   if ! can_draw_menu; then
     rule_options_text
     return 0
   fi
   info "  規則設定（已選好預設值，不需要改就直接按 Enter）："
-  RADIO_TITLES=("回報長度" "規則範圍")
+  RADIO_TITLES=("規則範圍")
   RADIO_HINTS=()
   MENU_LABELS=()
   MENU_STATE=()
   RADIO_GROUP=()
   RADIO_VALUES=()
-  radio_add 0 short "5 行內 ${C_DIM}只講改了什麼、檢查結果、風險${C_RESET}" "$RULE_REPORT"
-  radio_add 0 full "不限行數 ${C_DIM}項目一樣，可以寫比較詳細${C_RESET}" "$RULE_REPORT"
-  radio_add 1 full "完整 ${C_DIM}全部規則${C_RESET}" "$RULE_SCOPE"
-  radio_add 1 core "核心 ${C_DIM}拿掉「只改任務需要的地方」和「找程式碼的方式」${C_RESET}" "$RULE_SCOPE"
+  radio_add 0 full "完整 ${C_DIM}全部規則${C_RESET}" "$RULE_SCOPE"
+  radio_add 0 core "核心 ${C_DIM}拿掉「只改任務需要的地方」和「找程式碼的方式」${C_RESET}" "$RULE_SCOPE"
   radio_menu
-  RULE_REPORT=$(radio_value 0)
-  RULE_SCOPE=$(radio_value 1)
+  RULE_SCOPE=$(radio_value 0)
   info ""
 }
 
@@ -1178,7 +1166,7 @@ print_selection() {
   info "  ${C_DIM}工具${C_RESET}    $tools"
   info "  ${C_DIM}Skills${C_RESET}  $skills"
   [ -z "$mods" ] || info "  ${C_DIM}mod${C_RESET}     $mods"
-  info "  ${C_DIM}規則${C_RESET}    回報 $([ "$RULE_REPORT" = full ] && echo 不限行數 || echo 5 行內) · $([ "$RULE_SCOPE" = core ] && echo 核心規則 || echo 完整規則)"
+  info "  ${C_DIM}規則${C_RESET}    $([ "$RULE_SCOPE" = core ] && echo 核心規則 || echo 完整規則)"
 }
 
 # ---------------------------------------------------------------------------
@@ -1240,17 +1228,12 @@ fetch_file() {
 RT_TOOL="" RT_RULE_NAME="" RT_SKILLS_DIR="" RT_LOCAL_FILE="" RT_LOCAL_LINE=""
 
 # render_template <來源> <工具> <輸出>
-# {{RULE_FILE}}、{{LOCAL_FILE}}、{{SKILLS_DIR}}、{{REPORT_LIMIT}} 就地替換；
+# {{RULE_FILE}}、{{LOCAL_FILE}}、{{SKILLS_DIR}} 就地替換；
 # <!-- SECTION:x --> 段落在 --rules=core 時拿掉；{{LOCAL_RULE_LINE}} 所在行整行換成規則行，值為空則刪除該行
 # <!-- TOOL:a,b --> 到 <!-- /TOOL --> 的段落只留給列出的工具（整行標記，不可巢狀）
 # {{TOOL_RULES}} 所在行整行換成 <補充規則檔>（已渲染好的檔案）的內容；沒給就刪除該行
 render_template() {
   local src=$1 tool=$2 out=$3 trules=${4:-} rule_name local_file local_line skills_dir
-  local report_limit
-  case "$RULE_REPORT" in
-    full) report_limit="concisely" ;;
-    *) report_limit="in ≤5 lines" ;;
-  esac
   # 同一個工具會連續渲染好幾份，工具相關的值只算一次
   if [ "$tool" != "$RT_TOOL" ]; then
     RT_RULE_NAME=$(tool_rule_name "$tool")
@@ -1264,7 +1247,7 @@ render_template() {
   [ -d "$DIR_OF" ] || mkdir -p "$DIR_OF"
   # 用 index/substr 取代 gsub，避免替換值中的 & 或 \ 被當成特殊字元
   if ! awk -v rule="$rule_name" -v lfile="$local_file" -v lline="$local_line" -v sdir="$skills_dir" \
-    -v rlimit="$report_limit" -v scope="$RULE_SCOPE" -v tool="$tool" -v trules="$trules" '
+    -v scope="$RULE_SCOPE" -v tool="$tool" -v trules="$trules" '
     function repl(s, from, to,    i, res) {
       res = ""
       while ((i = index(s, from)) > 0) {
@@ -1301,7 +1284,6 @@ render_template() {
       line = repl($0, "{{RULE_FILE}}", rule)
       line = repl(line, "{{LOCAL_FILE}}", lfile)
       line = repl(line, "{{SKILLS_DIR}}", sdir)
-      line = repl(line, "{{REPORT_LIMIT}}", rlimit)
       print line
     }
   ' "$src" >"$out"; then
@@ -1532,7 +1514,7 @@ manifest_begin() {
 
   {
     printf 'version=%s\ntools=%s\nskills=%s\nmods=%s\nknown=%s\n' "$VERSION" "$tools" "$skills" "$mods" "$(known_items "$tools")"
-    printf 'report=%s\nrules=%s\n' "$RULE_REPORT" "$RULE_SCOPE"
+    printf 'rules=%s\n' "$RULE_SCOPE"
     if [ -f "$MANIFEST_FILE" ]; then
       awk 'index($0, "|") > 0 && !seen[$0]++' "$MANIFEST_FILE"
     fi
@@ -1614,16 +1596,15 @@ load_manifest() {
 
 # 更新完成後才改 version 與 known，中途失敗時 manifest 仍是舊版號
 manifest_set_version() {
-  awk -v v="$VERSION" -v k="$(known_items "$(manifest_field tools)")" -v rp="$RULE_REPORT" -v rs="$RULE_SCOPE" '
+  awk -v v="$VERSION" -v k="$(known_items "$(manifest_field tools)")" -v rs="$RULE_SCOPE" '
     !dv && index($0, "version=") == 1 { print "version=" v; dv = 1; next }
     !dk && index($0, "known=") == 1 { print "known=" k; dk = 1; next }
-    index($0, "lang=") == 1 { next }  # 舊版的語言設定，已移除
-    !dr && index($0, "report=") == 1 { print "report=" rp; dr = 1; next }
+    index($0, "lang=") == 1 || index($0, "report=") == 1 { next }  # 舊版的語言、回報長度設定，已移除
     !ds && index($0, "rules=") == 1 { print "rules=" rs; ds = 1; next }
     { print }
     END {
       if (!dv) print "version=" v; if (!dk) print "known=" k
-      if (!dr) print "report=" rp; if (!ds) print "rules=" rs
+      if (!ds) print "rules=" rs
     }' \
     "$MANIFEST_FILE" >"$TMP_DIR/manifest.new"
   fs_write "$MANIFEST_FILE" "（版本 $OLD_VERSION → ${VERSION}）" <"$TMP_DIR/manifest.new"
@@ -2086,7 +2067,7 @@ setup_cmd() {
 
 # 結尾提示：之後想改設定要跑哪個指令
 print_config_hint() {
-  info "${C_DIM}之後想改設定（回報長度、規則範圍、mod 配色、通知門檻等），跑：${C_RESET}"
+  info "${C_DIM}之後想改設定（規則範圍、mod 配色、通知門檻等），跑：${C_RESET}"
   info "  $(setup_cmd --config)"
 }
 
@@ -2776,7 +2757,7 @@ run_delete() {
   elif [ "$INTERACTIVE" = 1 ] && can_draw_menu; then
     delete_menu "$skills" "$mods"
   else
-    die "非互動模式請用 --skills、--mods 指定要刪除的項目，例如：--uninstall --skills=locate --mods=turn-notify"
+    die "非互動模式請用 --skills、--mods 指定要刪除的項目，例如：--uninstall --skills=commit --mods=turn-notify"
   fi
   if [ -z "$DEL_SKILLS" ] && [ -z "$DEL_MODS" ]; then
     info "  沒有勾選任何項目，沒有刪除任何東西。"
@@ -3120,31 +3101,27 @@ config_menu_reset() {
   RADIO_VALUES=()
 }
 
-# config_rules：回報長度、規則範圍；改了就在寫入階段重寫各工具全域規則的 WORKFLOW 區塊
+# config_rules：規則範圍；改了就在寫入階段重寫各工具全域規則的 WORKFLOW 區塊
 config_rules() {
   local installed
   RULES_CHANGED=0
   resolve_rule_options
-  OLD_RULE_REPORT=$RULE_REPORT
   OLD_RULE_SCOPE=$RULE_SCOPE
   config_section "全域規則" "三個工具共用，改完開新對話生效"
   installed=$(manifest_field version)
   if [ "$installed" != "$VERSION" ]; then
     info "    ${C_DIM}已安裝 ${installed:-（未知版本）}，這份 setup.sh 是 ${VERSION}，版本不同時不在這裡改，以免規則跟 Skills 版本不一致。${C_RESET}"
-    info "    ${C_DIM}請改用：bash setup.sh --update --report=short|full --rules=full|core${C_RESET}"
+    info "    ${C_DIM}請改用：bash setup.sh --update --rules=full|core${C_RESET}"
     info ""
     return 0
   fi
   config_menu_reset
-  RADIO_TITLES=("回報長度" "規則範圍")
-  radio_add 0 short "5 行內 ${C_DIM}只講改了什麼、檢查結果、風險${C_RESET}" "$RULE_REPORT"
-  radio_add 0 full "不限行數 ${C_DIM}項目一樣，可以寫比較詳細${C_RESET}" "$RULE_REPORT"
-  radio_add 1 full "完整 ${C_DIM}全部規則${C_RESET}" "$RULE_SCOPE"
-  radio_add 1 core "核心 ${C_DIM}拿掉「只改任務需要的地方」和「找程式碼的方式」${C_RESET}" "$RULE_SCOPE"
+  RADIO_TITLES=("規則範圍")
+  radio_add 0 full "完整 ${C_DIM}全部規則${C_RESET}" "$RULE_SCOPE"
+  radio_add 0 core "核心 ${C_DIM}拿掉「只改任務需要的地方」和「找程式碼的方式」${C_RESET}" "$RULE_SCOPE"
   config_pick
-  RULE_REPORT=$(radio_value 0)
-  RULE_SCOPE=$(radio_value 1)
-  [ "$RULE_REPORT$RULE_SCOPE" = "$OLD_RULE_REPORT$OLD_RULE_SCOPE" ] || RULES_CHANGED=1
+  RULE_SCOPE=$(radio_value 0)
+  [ "$RULE_SCOPE" = "$OLD_RULE_SCOPE" ] || RULES_CHANGED=1
 }
 
 config_theme() {
@@ -3213,7 +3190,7 @@ config_report() {
   [ "$NEW_REPORT" != "{\"keepDays\": $cur}" ] || NEW_REPORT=""
 }
 
-# 寫入階段：用新的回報長度、規則範圍重新產生全域規則，只替換各工具規則檔裡的 WORKFLOW 區塊
+# 寫入階段：用新的規則範圍重新產生全域規則，只替換各工具規則檔裡的 WORKFLOW 區塊
 apply_rule_options() {
   local t
   resolve_choices "$(manifest_field tools)" "$ALL_TOOLS" 0
@@ -3228,13 +3205,13 @@ apply_rule_options() {
     write_rule_block "$t"
   done
   log_group "安裝紀錄"
-  awk -v rp="$RULE_REPORT" -v rs="$RULE_SCOPE" '
-    !dr && index($0, "report=") == 1 { print "report=" rp; dr = 1; next }
+  awk -v rs="$RULE_SCOPE" '
+    index($0, "report=") == 1 { next }  # 舊版的回報長度設定，已移除
     !ds && index($0, "rules=") == 1 { print "rules=" rs; ds = 1; next }
     { print }
-    END { if (!dr) print "report=" rp; if (!ds) print "rules=" rs }' \
+    END { if (!ds) print "rules=" rs }' \
     "$MANIFEST_FILE" >"$TMP_DIR/manifest.new"
-  fs_write "$MANIFEST_FILE" "（回報長度 ${RULE_REPORT}、規則範圍 ${RULE_SCOPE}）" <"$TMP_DIR/manifest.new"
+  fs_write "$MANIFEST_FILE" "（規則範圍 ${RULE_SCOPE}）" <"$TMP_DIR/manifest.new"
 }
 
 # mod 自己的設定：Claude Code 存在 settings.json 的 pluginConfigs，用 claude plugin configure 讀寫。
@@ -3404,7 +3381,7 @@ run_config() {
   CANCEL_WHAT="設定"
   step 1 2 "選擇設定（已選好目前的值，不需要改就直接按 Enter）"
   [ "$INTERACTIVE" = 1 ] ||
-    die "--config 需要在終端機互動執行；也可以手動編輯 $(pretty_path "$CONFIG_DIR") 裡的 theme.json、notify.json、report.json，mod 細項用 claude plugin configure，回報長度與規則範圍用 --update --report=… --rules=…。"
+    die "--config 需要在終端機互動執行；也可以手動編輯 $(pretty_path "$CONFIG_DIR") 裡的 theme.json、notify.json、report.json，mod 細項用 claude plugin configure，規則範圍用 --update --rules=…。"
   [ -f "$MANIFEST_FILE" ] || die "找不到安裝紀錄（$(pretty_path "$MANIFEST_FILE")），請先安裝。"
   resolve_choices "$(rename_mods "$(manifest_field mods)")" "$ALL_MODS" 0
   mods=$CHOICES
@@ -3485,10 +3462,6 @@ parse_args() {
       --tools=*) OPT_TOOLS=${1#--tools=} ;;
       --skills=*) OPT_SKILLS=${1#--skills=} ;;
       --mods=*) OPT_MODS=${1#--mods=} ;;
-      --report=*)
-        OPT_REPORT=${1#--report=}
-        case "$OPT_REPORT" in short | full) ;; *) die "--report 只能是 short 或 full，收到：「${OPT_REPORT}」。" ;; esac
-        ;;
       --rules=*)
         OPT_RULES=${1#--rules=}
         case "$OPT_RULES" in full | core) ;; *) die "--rules 只能是 full 或 core，收到：「${OPT_RULES}」。" ;; esac

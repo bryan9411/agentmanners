@@ -68,7 +68,7 @@ Keep every section; write `無` if one is empty. Never put keys, passwords, or r
 ```markdown
 # <專案名稱>：點子簡報
 
-> 給 /mvp-spec：以下都是已定案的決定，不要重問，只問「待決定」裡的項目；沒有待決定項目就直接起草。效能與資安的決定要反映在 SPEC 的資料模型、API 或任務裡。
+> 給 /mvp-spec：以下都是已定案的決定，不要重問。先問「待決定」裡的項目；不足 3 題時，再補問簡報沒寫到、會影響範圍或資料模型的問題。效能與資安的決定要反映在 SPEC 的資料模型、API 或任務裡。
 
 ## 一句話介紹與技術棧
 - 介紹：<誰> 可以 <做什麼>
@@ -109,7 +109,7 @@ Put `（假設）` after every decision the user did not make.
 
 ## Finish
 
-Report in Traditional Chinese (Taiwan), at most 4 lines: the file path, the two ratings, what is marked `（假設）`, and the next step: open a new conversation in the project folder and run
+Report briefly in Traditional Chinese (Taiwan), covering only: the file path, the two ratings, what is marked `（假設）`, and the next step: open a new conversation in the project folder and run
 <!-- TOOL:claude,antigravity -->
 `/mvp-spec @docs/ideas/<slug>.md`.
 <!-- /TOOL -->

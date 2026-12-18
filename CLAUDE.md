@@ -9,4 +9,4 @@
 ## Gotchas
 - Rules = `global-rules.en.md` (shared by all AIs) + `rules/<tool>.en.md` (only for tools in `TOOLS_WITH_RULES`, inserted at `{{TOOL_RULES}}`). Claude Code has no supplement because guard mods enforce those behaviors; put a rule there only if Claude Code's mods cover it. Per-AI differences inside a skill use `<!-- TOOL:a,b -->` … `<!-- /TOOL -->`.
 - `skills/*/README.md` and `mods/*/README.md` are Traditional Chinese (Taiwan) docs for users only; setup.sh never installs them, so no AI tool reads them. When you change a skill's `SKILL.md` or a mod's behavior or settings, update the `README.md` in the same folder and its one-line row in the main `README.md`.
-- A new skill or mod needs its own `README.md` (sections: 用途, 什麼時候用, 範例, 注意事項; mods: 效果, 設定, 注意事項) linked from the main `README.md`; `scripts/check-docs.sh` fails otherwise.
+- A new skill or mod needs its own `README.md`, linked from the main `README.md`. `scripts/check-docs.sh` checks only that it exists, is linked, and has valid links and anchors. Suggested sections: 用途, 什麼時候用, 範例, 注意事項; mods: 效果, 設定 (omit if it has no settings), 注意事項.

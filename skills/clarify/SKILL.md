@@ -44,7 +44,7 @@ Write the request in Traditional Chinese (Taiwan), at most 6 lines:
 做法：<the method; for bugs, find the root cause first>
 完成標準：<the done check from Step 2>
 對象：<only for writing tasks>
-缺資訊時：先問我，不要猜
+缺資訊時：查得到的先查；會改變結果或難以復原的才問我；其餘選合理做法，並在回報註明
 ```
 
 - Mark anything you filled in without the user's answer as `（假設）`.

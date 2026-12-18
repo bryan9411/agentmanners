@@ -17,11 +17,12 @@ Never read or print `.env*`, secret/credential files, or env vars.
 ## Step 1: Find the root cause
 
 1. Extract the file paths and line numbers from the error. Skip frames inside `node_modules`, the standard library, or other third-party code.
-2. Read only 30 lines above and below the reported line. If the faulty value is assigned earlier in the same function, you may read up to the function's start, at most 30 more lines. If your fix would leave something in that function unused (e.g. it removes a variable's last use), you may read the whole function, at most 150 lines; if it is longer, clean only what you have read and list the rest in the report.
-3. If the root cause is not there, follow the stack trace upward, at most 3 more frames. For each frame, again read only 30 lines above and below.
-4. No stack trace (compile, type, or lint errors): instead read the definitions of the types or functions named in the error, at most 3, with 30 lines above and below each.
+2. Start with about 30 lines around the reported line. Widen only where the evidence points: where the bad value is assigned, what produces it, or a definition the error names. If your fix would leave something in that function unused (e.g. it removes a variable's last use), you may read the whole function, at most 150 lines; if it is longer, clean only what you have read and list the rest in the report.
+3. If the bad value comes from elsewhere, follow the stack trace upward to where it comes from, however many frames that takes. Jump to the frame that produces or passes the bad value, and read only the relevant range in each.
+4. No stack trace (compile, type, or lint errors): start with the definitions of the types or functions named in the error, and widen the same way.
 5. If `.codegraph/` exists and what you need is not in the stack trace (e.g. the caller that passes the bad value, or a definition the error names), make one CodeGraph lookup instead of guessing which files to read.
-6. If the cause is still unclear after that, stop and report what you read and your best guess. Do not edit.
+6. Before editing, check that the root cause explains the actual error message; if it does not, keep looking.
+7. If the evidence runs out and the cause is still unclear, stop and report what you read and your best guess. Do not edit.
 
 ## Step 2: State the root cause
 
@@ -33,7 +34,7 @@ Before editing, write one sentence in Traditional Chinese (Taiwan): `根因：<c
 - Never use `as any`, `@ts-ignore`, `@ts-expect-error`, `eslint-disable`, or similar suppressions.
 - Never delete, skip, or weaken tests or assertions to make them pass.
 - If the fix changes the behavior or signature of a function used elsewhere, check its callers first (one CodeGraph lookup if `.codegraph/` exists, otherwise text search). Keep them working, or fix them as part of this change.
-- If the fix needs a DB schema change, a new dependency, or changing an existing API field or shared type, stop and ask with a ≤5-line plan instead.
+- If the fix needs a DB schema change, a new dependency, or changing an existing API field or shared type, stop and ask with a short plan instead.
 
 ## Step 4: Verify
 
@@ -48,7 +49,7 @@ Report both attempts (what you changed and the result) and the suspected root ca
 
 ## Report
 
-In Traditional Chinese (Taiwan), at most 5 lines:
+Briefly, in Traditional Chinese (Taiwan), covering only:
 
 - `根因：` one sentence.
 - Changed files as `path:line`.

@@ -12,7 +12,7 @@
 | 改 A 順手重構 B，diff 一大包 | 只改任務需要的地方 |
 | 小事一直問，大事（改資料庫、刪掉救不回來的檔案）卻直接做 | 一般修改直接做；有風險的先給計畫，等你回 `OK` |
 | 說「好了」但其實沒跑測試 | 自己跑 lint、typecheck、相關測試，全過才算完成 |
-| 回報落落長，還是英文 | 繁體中文、5 行內講完 |
+| 回報落落長，還是英文 | 繁體中文，只講重點：改了什麼、檢查結果、風險 |
 
 ## 快速開始
 
@@ -39,7 +39,7 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 | 項目 | 內容 | 支援的工具 |
 |---|---|---|
 | 全域規則 | 規範 AI 怎麼工作（見[AI 的工作規則](#ai-的工作規則)），每次對話自動生效 | 三種都支援 |
-| Skills（指令） | `/init-project`、`/diff-review`、`/handoff` 必裝；`/clarify`、`/locate`、`/quick-fix`、`/idea`、`/mvp-spec`、`/commit`、`/learn` 選用。只有你輸入才會執行 | 三種都支援 |
+| Skills（指令） | `/init-project`、`/diff-review`、`/handoff` 必裝；`/clarify`、`/quick-fix`、`/idea`、`/mvp-spec`、`/commit`、`/learn` 選用。只有你輸入才會執行 | 三種都支援 |
 | mod | 選用。美化終端機畫面、兩個守門功能、使用報表，以及可一併安裝的外部 mod | 只有 Claude Code |
 
 安裝時會依序出現四個選單：要裝到哪些工具、選用 Skills、選用 mod、規則設定（已選好預設值，不改就直接按 Enter）。
@@ -75,7 +75,6 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 | 情況 | 做法 |
 |---|---|
 | 知道要改哪個檔案 | 用 `@檔名` 指給 AI 看 |
-| 不知道程式在哪裡 | `/locate 結帳按鈕沒反應` |
 | 照規格做 | `實作 @SPEC.md Phase 1 的「Google 登入」，完成後把那一項勾起來`（AI 不會自己讀 `SPEC.md`，要用 `@` 指給它） |
 | 有任務卡 | 說「請繼續實作」，AI 會照 `docs/PLAN.md` 做下一張卡 |
 | 測試失敗 | `/quick-fix` 加上錯誤訊息 |
@@ -93,7 +92,6 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 | [`/diff-review`](skills/diff-review/README.md) | commit 前檢查改動：資安、邊界情況、前後端對不對得上、效能（N+1、沒分頁、缺索引）與外部呼叫逾時 | `/diff-review` |
 | [`/handoff`](skills/handoff/README.md) | 上下文太長時存 session 摘要，`/clear` 後用 `resume` 接著做；記下決定與限制、檢查結果、未驗證項目與 git 狀態，`list` 看有哪些主題，每個專案最多留 5 份 | `/handoff`、`/handoff list`、`/handoff resume` |
 | [`/clarify`](skills/clarify/README.md) | 需求模糊時，只問缺的部分（最多 3 題），改寫成清楚的指令，回 `OK` 才執行 | `/clarify 幫我修登入閃退` |
-| [`/locate`](skills/locate/README.md) | 在不熟的專案找程式碼，列出最多 5 個「檔案:行號」 | `/locate 結帳按鈕沒反應` |
 | [`/quick-fix`](skills/quick-fix/README.md) | 貼上錯誤訊息，找出根因並用最小改動修好 | `/quick-fix TypeError: ...` |
 | [`/idea`](skills/idea/README.md) | 討論點子：每次問 1 到 2 題並附選項與建議，必談效能與資安，判斷可行性與台灣變現機率，產出給 `/mvp-spec` 用的簡報 | `/idea 團購記帳網站` |
 | [`/mvp-spec`](skills/mvp-spec/README.md) | 規劃新專案：50 行內的 `SPEC.md`，空資料夾會建好初始專案，可拆成任務卡 | `/mvp-spec 團購記帳網站，Next.js + Supabase` |
@@ -111,7 +109,7 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 - 有好幾種做法，但選錯不難回頭：直接選一個，回報時說明
 - 原本就壞掉、跟這次無關的測試：只回報，不修
 
-**先給 5 行內的計畫，等你回 `OK`：**
+**先給簡短的計畫，等你回 `OK`：**
 
 - 改資料庫結構、加套件（先到套件註冊站確認套件存在、是大家常用的那個、有人維護，避免裝到名稱相近的仿冒套件）
 - 修改或刪除別人在用的 API 欄位、共用型別；動到登入、權限、金流計費
@@ -119,7 +117,7 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 - 要改既有測試的預期結果，或同一個錯誤修了 2 次還沒好
 - 有好幾種做法，而且選錯難以回頭（架構、資料結構、對外介面）：列出 2 到 3 種讓你選
 
-改資料庫結構、API 或架構時，計畫可以到 10 行，並寫明跟現有資料、呼叫端相不相容，以及怎麼回復。
+改資料庫結構、API 或架構時，計畫還要寫明跟現有資料、呼叫端相不相容，以及怎麼回復。
 
 **其他：**
 
@@ -132,7 +130,7 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 | 找程式碼 | 只讀相關片段；專案有 `.codegraph/` 時，查呼叫關係、改動影響範圍，或不知道程式在哪，用 CodeGraph；已經知道檔名、函式名，或找錯誤訊息這類固定文字，就直接搜尋、讀檔 |
 | 省 token | 每次工具呼叫都會重送整段對話：彼此無關的讀檔、檢查合併成一次；跟結果無關的支線不查，選簡單的做法並註明；超過約 20 行的腳本（瀏覽器、量測）寫成暫存檔重複執行，只印精簡摘要；任務做完、下個需求無關時，用一行提醒開新對話（`/clear`）比較省；一個階段做完而對話已經很長，或發現要重讀讀過的檔案、想不起先前的決定，會提醒先 `/handoff` 存摘要再 `/clear`（什麼時候該存見[常見問題](#常見問題)） |
 | 查證 | 工具、API、指令、路徑、版本這類事實，寫進程式碼或文件前要先查官方文件、看原始碼或實跑，不憑記憶；自己能驗證的就自己驗證，不丟給你確認（需要安裝、登入或付費才問你）；對話回答能便宜查到就查，查不到就標「未驗證」或「推論」 |
-| 完成標準 | 自己跑 lint、typecheck 和相關測試，全部通過才算完成，再用 5 行內回報：改了哪些檔、跑了哪些檢查和結果一定會寫，根因、風險、跳過的檢查有才寫；對改過的檔案跑 lint 時不加 `--quiet` 這類藏掉 warning 的參數，改到的函式裡的 warning 要修，其他的列在回報裡 |
+| 完成標準 | 自己跑 lint、typecheck 和相關測試，全部通過才算完成，再簡短回報：改了哪些檔、跑了哪些檢查和結果一定會寫，根因、風險、跳過的檢查有才寫；對改過的檔案跑 lint 時不加 `--quiet` 這類藏掉 warning 的參數，改到的函式裡的 warning 要修，其他的列在回報裡 |
 | 同一件事糾正兩次 | 提議一行規則加進專案規則檔，你回 `OK` 才加 |
 | 機密 | 不讀、不印出 `.env`、金鑰檔和環境變數 |
 | 資安預設 | 處理輸入或提供資料的程式：在伺服器端驗證輸入、用參數化查詢、每個受保護的路由都檢查權限；不會為了讓程式能跑就關掉 TLS 驗證、CSRF 防護，或把 CORS 設成 `*` |
@@ -141,10 +139,9 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 
 | 設定 | 選項 | 參數 |
 |---|---|---|
-| 回報長度 | 5 行內（預設）／不限行數 | `--report=short`、`--report=full` |
 | 規則範圍 | 完整（預設）／核心：拿掉「修改範圍」和「找程式碼」兩條，其他保留 | `--rules=full`、`--rules=core` |
 
-- 例如：`bash setup.sh --update --report=full --rules=core`。
+- 例如：`bash setup.sh --update --rules=core`。
 
 **各 AI 的差別**：三個 AI 共用同一份基礎規則；Antigravity、Codex 沒有 mod 可以守門，另外加一段補充規則，Claude Code 則交給守門類 mod 擋。
 
@@ -217,7 +214,7 @@ Skill 也一樣：同一個 Skill 會依你選的 AI 各裝一份適合的版本
 # 更新到最新版（沿用上次的選擇；新版本新增的必裝 Skill 會一併裝上）
 curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.sh | bash -s -- --update
 
-# 設定選單：回報長度、規則範圍、配色、通知門檻、報告保留天數、守門 mod 的細項、啟用或停用 mod
+# 設定選單：規則範圍、配色、通知門檻、報告保留天數、守門 mod 的細項、啟用或停用 mod
 curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.sh | bash -s -- --config
 
 # 健康檢查：規則、Skills、mod、設定檔有沒有問題（只讀，不改任何檔案）
@@ -229,7 +226,7 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 
 想加裝選用的 Skill 或 mod：再跑一次一般安裝，在選單勾選；已裝的不會重複安裝。
 
-只刪部分不想用選單，可以直接指定：`--uninstall --skills=locate,commit --mods=turn-notify`（非互動又沒指定時會全部移除）。舊的 `--delete` 還能用，效果等於只刪部分。Skill 會從所有裝過的工具一起刪掉；刪掉的項目之後 `--update` 也不會加回來，想裝回來就再跑一次一般安裝並勾選。
+只刪部分不想用選單，可以直接指定：`--uninstall --skills=quick-fix,commit --mods=turn-notify`（非互動又沒指定時會全部移除）。舊的 `--delete` 還能用，效果等於只刪部分。Skill 會從所有裝過的工具一起刪掉；刪掉的項目之後 `--update` 也不會加回來，想裝回來就再跑一次一般安裝並勾選。
 
 | 項目 | 更新時 | 移除時 |
 |---|---|---|

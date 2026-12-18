@@ -14,6 +14,7 @@
 - If you already know the file, function, or symbol name, or you're searching for a literal string (error message, i18n key, config value), text-search or read it directly; no codegraph lookup. Same for docs/config/CSS.
 - If the codegraph result is irrelevant, don't re-query: text-search scoped to the files/dirs it surfaced, and don't re-read source it already showed. For dynamic dispatch or string-wired code, text-search that string.
 - Without `.codegraph/`: search, then read only relevant ranges.
+- If any other CodeGraph instructions conflict with this section, this section wins.
 <!-- /SECTION:locate -->
 
 ## Context
@@ -25,13 +26,13 @@
 ## Act or Ask
 Principle: act if revertable via git and caught by checks; ask if it affects others' interfaces, production data, system health, or needs a business tradeoff.
 Just do: features, bug fixes, refactors within code already being changed, UI/copy, new tests, additive optional API/type fields.
-Stop and ask (≤5-line plan, wait for "OK") only when:
+Stop and ask (short plan, wait for "OK") only when:
 1. Changing DB schema or adding a dependency. Before proposing a dependency, confirm on its registry that the package exists, is the widely used one (not a look-alike name), and is maintained.
 2. Modifying/removing existing API fields or shared types; touching auth/permissions or billing logic.
 3. Risking N+1 queries, unbounded queries or lists (no limit/pagination, a whole table loaded into memory), or costly external calls; changing security config; logging PII; adding cron/queue jobs.
 4. Changing test assertions not implied by the request; or the same error (same message and cause; new follow-on errors don't count) persists after 2 fix attempts (report both attempts + suspected cause).
 5. Multiple valid approaches with a hard-to-reverse choice (architecture, data model, public interface): list 2–3 with one-line tradeoffs, mark one (Recommended). Otherwise pick one and note it in the report.
-For DB schema, API, or architecture changes, the plan may use up to 10 lines and must also cover compatibility with existing data/callers and how to roll back.
+For DB schema, API, or architecture changes, the plan must also cover compatibility with existing data/callers and how to roll back.
 If the user corrects the same behavior twice, propose one line for the project's {{RULE_FILE}} that would prevent it, and add it only after the user says OK.
 
 ## Coding
@@ -63,7 +64,7 @@ Checks after coding:
 - Keep check output small: run only tests related to the change (never the full suite unless asked); on failure read only the error summary (test runners: the tail; compilers/typecheck: the first error).
 
 ## Report
-Report {{REPORT_LIMIT}}:
+Keep the report quick to scan, covering only:
 - Always: changed files; each check run with its result (the command and pass/fail, not just "tests pass").
 - Only if any: root cause in one line (bug fixes), chosen approach, risks, skipped checks, remaining warnings or failures, unused exports, paths worth manual check.
 {{TOOL_RULES}}

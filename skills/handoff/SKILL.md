@@ -33,7 +33,7 @@ Never read or print `.env*`, secret/credential files, or env vars, and never wri
 1. Run the one shell call above.
 2. Pick the depth (see "Depth") and write `<dir>/<topic>.md` with the template below. If the file exists, overwrite it (same topic = same task, newer state).
 3. Keep at most 5 summaries per project: if the folder now has more than 5 `.md` files, delete the oldest by modification time until 5 remain, and name the deleted files in the reply.
-4. Reply in at most 3 lines: the saved path, simple or full, and the next command: `/clear`, then `/handoff resume <topic>`.
+4. Reply briefly, covering only: the saved path, simple or full, any summaries deleted in step 3, and the next command: `/clear`, then `/handoff resume <topic>`.
 
 ### Depth
 
@@ -95,7 +95,7 @@ Full depth adds, where useful, these sections after Next: `## Plan` (the remaini
 3. Read only that file. Then, without further lookups, compare:
    - Git: branch or last commit differs, or uncommitted files differ from the summary → warn in one line what changed.
    - Age: saved more than 7 days ago → warn that it may be out of date.
-4. Reply in this order, at most ~15 lines; leave out parts that are empty, and if the summary is longer, keep the most important items and give the summary's path:
+4. Reply briefly in this order; leave out parts that are empty, and give the summary's path if you left out details:
    1. Goal, one line.
    2. Warnings (git, age).
    3. Checks: every `fail` and every "Not verified" item, as written.

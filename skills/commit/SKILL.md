@@ -55,4 +55,4 @@ fix: 訂單金額含折扣時顯示錯誤
 
 1. Commit with the message via a heredoc so line breaks are kept: `git commit -F - <<'EOF' … EOF`.
 2. If a pre-commit hook fails, report the error summary and stop. Do not bypass hooks (`--no-verify`) unless the user asks.
-3. Report in at most 3 lines: the commit hash and title, the files included, and anything left out on purpose.
+3. Report briefly, covering only: the commit hash and title, the files included, and anything left out on purpose.

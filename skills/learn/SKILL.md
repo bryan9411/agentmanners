@@ -70,7 +70,7 @@ Fill the "LEARN-PLAN outline" below, then append the "File templates" as appendi
 - Replace every `{…}` with real content. No braces left.
 - No database or Docker yet: keep those setup steps (they are conditional). Cannot "deploy" (library, CLI): use the topic's way to show it (package registry, downloadable binary).
 <!-- TOOL:claude -->
-- Local rules file: `{{LOCAL_FILE}}`. If it is `CLAUDE.local.md`, it contains `@.learning/RULES.md` and setup copies `.learning/skills/*` to `.claude/skills/`. Otherwise it contains: `Read .learning/RULES.md at session start. When I type /unit or /stage, read .learning/skills/<name>/SKILL.md and follow it.` and nothing is copied.
+- Local rules file: `{{LOCAL_FILE}}`. It contains `@.learning/RULES.md`, and setup copies `.learning/skills/*` to `.claude/skills/`.
 <!-- /TOOL -->
 <!-- TOOL:antigravity,codex -->
 - Local rules file: `{{LOCAL_FILE}}`; course mode uses `{{RULE_FILE}}` instead (the folder is not a repo, so the tool loads it natively), and that name replaces `{{LOCAL_FILE}}` everywhere below. It contains: `Read .learning/RULES.md at session start. When I type /unit or /stage, read .learning/skills/<name>/SKILL.md and follow it.` Setup copies `.learning/skills/*` to `.agents/skills/`.

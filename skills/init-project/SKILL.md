@@ -21,7 +21,9 @@ Never read or print `.env*`, secret/credential files, or env vars.
   - Missing: offer two ways and let the user pick:
     1. Install `/mvp-spec`: re-run the AgentManners install command (`curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.sh | bash`), tick `mvp-spec` in the optional Skills menu, open a new conversation, run `/mvp-spec`, then `/init-project`.
     2. Create the project yourself: use the stack's official scaffold command (e.g. `npm create vite@latest`), make sure lint, typecheck, and test commands exist, then run `/init-project` again.
-- In Codex, write these commands with `$` instead of `/` (e.g. `$mvp-spec`).
+<!-- TOOL:codex -->
+- Write these commands with `$` instead of `/` (e.g. `$mvp-spec`).
+<!-- /TOOL -->
 
 ## Step 1: Scan
 
@@ -74,4 +76,4 @@ Read the existing file, find what Commands/Gotchas/Plan content is missing, and 
 
 ## Finish
 
-Report in Traditional Chinese (Taiwan), 5 lines max: files written, commands verified vs. `⚠️ 未驗證`, lines added to the exclude file, and (option 2 only) any architecture/directory-layout section left in `{{RULE_FILE}}` that the team may want to remove.
+Report briefly in Traditional Chinese (Taiwan), covering only: files written, commands verified vs. `⚠️ 未驗證`, lines added to the exclude file, and (option 2 only) any architecture/directory-layout section left in `{{RULE_FILE}}` that the team may want to remove.
