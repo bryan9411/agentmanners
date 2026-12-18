@@ -2,6 +2,7 @@
 name: handoff
 description: Save a summary of the current session so work can continue after /clear, list saved topics, resume from one, or delete finished ones. Use only when the user explicitly invokes /handoff.
 disable-model-invocation: true
+argument-hint: "[resume|list|done|full] [topic]"
 metadata:
   installed-by: agentmanners
 ---

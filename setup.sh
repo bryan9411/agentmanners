@@ -23,7 +23,7 @@ REQUIRED_SKILLS="init-project diff-review handoff"
 OPTIONAL_SKILLS="clarify quick-fix idea mvp-spec commit learn"
 
 # 選用 mod：只支援 Claude Code。每個 mod 的檔案都是 MOD_FILES 這幾個，再加上 mod_files 列的額外檔案
-OPTIONAL_MODS="turn-cards status-bar diff-view code-frame reply-style turn-notify secret-guard blast-radius context-guard am-report"
+OPTIONAL_MODS="turn-cards status-bar diff-view code-frame reply-style turn-notify secret-guard blast-radius context-guard am-report skill-args"
 MOD_FILES=".claude-plugin/plugin.json hooks/hooks.json hooks/register.tsx"
 # 有用到 $.state 的 mod，多一支型別檔（plugin.json 的 types 指向它）
 MODS_WITH_TYPES="diff-view blast-radius secret-guard"
@@ -208,7 +208,7 @@ AgentManners 安裝程式 $VERSION
   --force           沒偵測到任何 AI 工具時仍繼續安裝
   --tools=a,b       指定工具：claude、antigravity、codex
   --skills=a,b      指定選用 Skills：clarify、quick-fix、idea、mvp-spec、commit、learn
-  --mods=a,b        指定選用 mod（只支援 Claude Code）：turn-cards、status-bar、diff-view、code-frame、reply-style、turn-notify、secret-guard、blast-radius、context-guard、am-report；
+  --mods=a,b        指定選用 mod（只支援 Claude Code）：turn-cards、status-bar、diff-view、code-frame、reply-style、turn-notify、secret-guard、blast-radius、context-guard、am-report、skill-args；
                     外部 mod（從 hamzafer/claude-code-mods 安裝）：md-preview、browser-lanes
   --rules=<範圍>     全域規則範圍：full（完整，預設）、core（不含「修改範圍」和「找程式碼」兩條）
                     --update 時加上這個參數可以改設定，不加就沿用上次的選擇
@@ -508,6 +508,7 @@ mod_desc() {
     blast-radius) echo "執行後救不回來的指令先問你，救得回來的不問（桌面版也生效）" ;;
     context-guard) echo "大檔不整份讀、長輸出只留重點，省 Token（桌面版也生效）" ;;
     am-report) echo "/am-report 報表：Token、花費、有沒有跑檢查、守門 mod 擋了什麼" ;;
+    skill-args) echo "打完 /handoff、/stage、/am-report 加空格，列出子指令給你選" ;;
     md-preview) echo "[外部] 旁邊面板預覽 AI 改的 Markdown，前後對照（/md）" ;;
     browser-lanes) echo "[外部] 管理 Playwright 瀏覽器，避免多個 agent 搶同一個" ;;
     *) echo "" ;;

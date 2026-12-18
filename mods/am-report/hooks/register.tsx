@@ -242,7 +242,7 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     const r = await next(e)
     await $.command
-      .register({ name: 'am-report', description: 'AgentManners 報表：Token、花費、有沒有跑檢查、守門 mod 擋了什麼（today、30d、here、save…）' })
+      .register({ name: 'am-report', description: 'AgentManners 報表：Token、花費、有沒有跑檢查、守門 mod 擋了什麼（today、30d、here、save…）', argumentHint: '[today|30d|month|…] [here] [save]' })
       .catch(() => {}) // 名稱被占用也照常啟動
     // 建立記帳檔：其他 mod 看到這個資料夾才開始記帳
     const dir = await ledgerDir($)

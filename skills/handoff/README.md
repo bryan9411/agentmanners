@@ -34,6 +34,7 @@
 
 ## 注意事項
 
+- 在 Claude Code 打完 `/handoff` 加空格，後面會出現灰色的用法提示；有裝 [`skill-args`](../../mods/skill-args/README.md) mod 時，還會列出子指令給你選。
 - 摘要存在 `~/.claude/handoffs/<專案路徑>/<主題>.md`，不放進專案，所以不用改 `.gitignore`。專案路徑會轉成資料夾名，例如 `/Users/a/my.app` 變成 `-Users-a-my-app`。Codex、Antigravity 也存在同一個地方。
 - 主題沒指定時，由 AI 依任務取一個簡短的英文名稱（例如 `login-redesign`）。同一個主題再存一次會直接覆蓋。
 - 每個專案最多留 5 份，超過時刪掉最久沒更新的那份，各專案分開算。`resume` 和 `done` 只會看到目前這個專案的摘要。

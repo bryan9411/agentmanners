@@ -407,6 +407,7 @@ Which steps a unit uses was decided at `/stage start` and written as checkboxes 
 name: stage
 description: Start or end a learning stage (check what changed, list units and levels, wrap up and archive). Use only when I type /stage.
 disable-model-invocation: true
+argument-hint: "[start <N>|end]"
 ---
 
 # /stage

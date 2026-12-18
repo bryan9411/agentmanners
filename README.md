@@ -170,6 +170,7 @@ Skill 也一樣：同一個 Skill 會依你選的 AI 各裝一份適合的版本
 | [`code-frame`](mods/code-frame/README.md) | 回答裡的程式碼區塊加框，標出語言和行數 |
 | [`reply-style`](mods/reply-style/README.md) | 回答排版美化：標題、清單、行內程式碼上色，「注意／警告」變成彩色框，建議 `/handoff` 再 `/clear` 的那一行改黃色 |
 | [`turn-notify`](mods/turn-notify/README.md) | 長任務做完、有失敗、或停下來問你時，發一則系統通知 |
+| [`skill-args`](mods/skill-args/README.md) | 打完 `/handoff`、`/stage`、`/am-report` 加空格，像內建的 `/mcp` 一樣列出子指令給你選；不花 Token |
 
 **守門類**：改變 AI 的行為，終端機和桌面版的 Code 分頁都生效。
 

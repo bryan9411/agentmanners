@@ -1,0 +1,5 @@
+{
+  "name": "skill-args",
+  "version": "0.1.0",
+  "description": "Type /handoff, /stage or /am-report and a space to pick a subcommand from a list, like the built-in /mcp. Local only, no tokens."
+}

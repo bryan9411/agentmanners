@@ -1,5 +1,5 @@
 {
   "name": "am-report",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "/am-report shows AgentManners usage: tokens, cost, whether checks ran, and what the guard mods blocked. Computed locally, shown to you only."
 }
