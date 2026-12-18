@@ -1346,7 +1346,7 @@ mod_files() {
   case "$1" in
     secret-guard) files="$files hooks/env.ts hooks/shell.ts hooks/card.tsx hooks/secrets.ts hooks/rules.ts hooks/snippet.ts LICENSE" ;;
     blast-radius) files="$files hooks/shell.ts hooks/danger.ts hooks/loss.ts hooks/card.tsx hooks/snippet.ts hooks/supply.ts hooks/install.ts LICENSE" ;;
-    context-guard) files="$files hooks/shell.ts hooks/read.ts hooks/trim.ts" ;;
+    context-guard) files="$files hooks/shell.ts hooks/read.ts hooks/trim.ts hooks/ai-runs.ts" ;;
     am-report) files="$files hooks/checks.ts hooks/commands.ts hooks/report.ts hooks/transcripts.ts" ;;
     turn-notify) files="$files hooks/icons.ts" ;;
   esac

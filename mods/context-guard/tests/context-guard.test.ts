@@ -4,11 +4,12 @@ import { describe, expect, test } from 'claude-code/testing'
 import { dumpedFiles, isExempt, isFileView, outline } from '../hooks/read'
 import { bytes, cleanLines, diffDigest, grepDigest, isErrorLine, jsonShape, pick, tidy } from '../hooks/trim'
 
-type Opts = { stdout?: string; stderr?: string; isError?: boolean; extra?: Record<string, unknown>; scratch?: string | null; mcpText?: string }
+type Opts = { stdout?: string; stderr?: string; isError?: boolean; extra?: Record<string, unknown>; scratch?: string | null; mcpText?: string; answer?: string; noOne?: boolean }
 
 function engine(on: any, files: Record<string, string> = {}, opts: Opts = {}) {
   const ran: string[] = []
   const written = new Map<string, string>()
+  const asked: { question: string; options: string[] }[] = []
   on('tool.run', (_$: any, e: any, next: any) => {
     if (!e.tool.startsWith('mcp__')) return next(e)
     ran.push(e.tool)
@@ -17,6 +18,12 @@ function engine(on: any, files: Record<string, string> = {}, opts: Opts = {}) {
   })
   on('tool.call', (_$: any, e: any, next: any) => {
     if (e.tool.startsWith('mcp__')) return next(e)
+    if (e.tool === 'AskUserQuestion') {
+      const q = e.questions[0]
+      asked.push({ question: q.question, options: q.options.map((o: any) => o.label) })
+      if (opts.noOne) throw new Error('no one to ask')
+      return { result: { questions: e.questions, answers: { [q.question]: opts.answer ?? '' } }, text: '' }
+    }
     ran.push(e.command ?? e.file_path ?? e.tool)
     if (opts.isError) return { isError: true, result: 'Exit code 1', text: `Exit code 1\n${opts.stdout ?? ''}` }
     if (e.tool === 'Bash') return { result: { stdout: opts.stdout ?? '', stderr: opts.stderr ?? '', interrupted: false, ...opts.extra }, text: 'x' }
@@ -44,7 +51,7 @@ function engine(on: any, files: Record<string, string> = {}, opts: Opts = {}) {
     written.set(e.path, e.text)
     return { value: undefined }
   })
-  return { ran, written }
+  return { ran, written, asked }
 }
 
 const big = (n: number, line = 'const value = compute(input) // ordinary line of code') => Array.from({ length: n }, (_, i) => `${line} ${i}`).join('\n')
@@ -303,5 +310,152 @@ describe('純函式', () => {
     const out = outline(text, 60)
     expect(out.length).toBe(61)
     expect(out[60]).toBe('  … 10 more')
+  })
+})
+
+describe('AI 測試守門', () => {
+  const script = "cmd=['claude','-p',q,'--output-format','json']\nfor q in Q: run(cmd)"
+  const ONCE = '只允許這次'
+  const SESSION = '這次對話都允許'
+  const loop = 'for i in 1 2 3; do claude -p "q" > $i.json; done'
+
+  test('單次啟動：第一次直接放行，之後每次都問；提交新訊息不會重新計算', async ($, on) => {
+    const { ran, asked } = engine(on, {}, { stdout: 'ok', answer: ONCE })
+    expect((await bash($, 'claude -p "1"')).deny).toBeUndefined()
+    expect(asked).toEqual([])
+    await prompt($, 'OK')
+    expect((await bash($, 'claude -p "2"')).deny).toBeUndefined()
+    expect((await bash($, 'claude -p "3"')).deny).toBeUndefined()
+    expect(asked.length).toBe(2)
+    expect(asked[0]?.options).toEqual(['不要執行', ONCE, SESSION])
+    expect(ran.length).toBe(3)
+  })
+
+  test('沒按同意就不執行，重送也一樣會問', async ($, on) => {
+    const { ran, asked } = engine(on, {}, { stdout: 'ok', answer: '不要執行' })
+    expect((await bash($, loop)).deny).toMatch(/declined/)
+    expect((await bash($, loop)).deny).toMatch(/declined/)
+    expect(asked.length).toBe(2)
+    expect(ran).toEqual([])
+  })
+
+  test('自己打字回答，不算同意', async ($, on) => {
+    const { ran } = engine(on, {}, { stdout: 'ok', answer: '先等等' })
+    expect((await bash($, loop)).deny).toMatch(/declined/)
+    expect(ran).toEqual([])
+  })
+
+  test('沒有人可以回答：不執行', async ($, on) => {
+    const { ran } = engine(on, {}, { stdout: 'ok', noOne: true })
+    expect((await bash($, loop)).deny).toMatch(/nobody could confirm/)
+    expect(ran).toEqual([])
+  })
+
+  test('這次對話都允許：之後不再問', async ($, on) => {
+    const { ran, asked } = engine(on, {}, { stdout: 'ok', answer: SESSION })
+    await bash($, loop)
+    await bash($, loop)
+    await bash($, 'claude -p "x"')
+    expect(asked.length).toBe(1)
+    expect(ran.length).toBe(3)
+  })
+
+  for (const [name, command] of [
+    ['腳本檔', 'python3 /repo/run.py docs/01.md'],
+    ['先 cd 再跑相對路徑', 'cd /repo/sub && python3 batch.py'],
+    ['cd 之後用 ./ 執行', 'cd sub; ./batch.py'],
+    ['同一個指令裡寫好再執行', `cat > x.py <<'E'\n${script}\nE\npython3 x.py`],
+    ['迴圈', loop],
+    ['一行啟動兩次', 'claude -p a; claude -p b'],
+    ['xargs', 'ls docs | xargs -I{} claude -p {}'],
+    ['環境變數與 timeout 的迴圈', 'while read q; do FOO=1 timeout 60 claude --verbose -p "$q"; done < q.txt'],
+    ['codex', 'for i in 1 2; do codex exec "q"; done'],
+  ] as const) {
+    test(`可能啟動多次，第一次就問：${name}`, async ($, on) => {
+      const { ran, asked } = engine(on, { '/repo/run.py': script, '/repo/sub/batch.py': script }, { stdout: 'ok', answer: '不要執行' })
+      expect((await bash($, command)).deny).toMatch(/declined/)
+      expect(asked[0]?.question).toMatch(/可能啟動多次/)
+      expect(ran).toEqual([])
+    })
+  }
+
+  const one = 'claude -p "q"'
+  const files: Record<string, string> = {
+    '/repo/run.sh': one,
+    '/repo/eval.ts': "spawnSync('claude', ['-p', q])",
+    '/repo/eval.py': script,
+    '/repo/sub/run.sh': one,
+    '/repo/package.json': JSON.stringify({ scripts: { one: 'bash run.sh', preall: 'bash run.sh', all: 'npm run one', many: 'python3 eval.py', loop: 'npm run loop', lint: 'eslint eval.ts' } }),
+    '/repo/sub/package.json': JSON.stringify({ scripts: { many: 'for i in 1 2; do claude -p a; done' } }),
+    '/repo/Makefile': 'PY := python3\n.PHONY: one all many\none:\n\t@bash run.sh\nall: one\n\tbash run.sh\nmany:\n\t$(PY) eval.py\nloop:\n\tfor i in 1 2; do \\\n\t  claude -p $$i; \\\n\tdone\nlint:\n\techo ok\n',
+  }
+
+  for (const [name, command] of [
+    ['同一個腳本跑兩次', 'bash run.sh 1; bash run.sh 2'],
+    ['同一個腳本用 && 跑兩次', 'bash /repo/run.sh && bash /repo/run.sh'],
+    ['路徑含變數', 'S=/repo; python3 $S/eval.py'],
+    ['路徑含變數，跑兩次', 'S=/repo/sub\nbash "$S/run.sh" 1\nbash ${S}/run.sh 2'],
+    ['export 的變數、變數接變數', 'export A=/repo; B=$A/sub; bash $B/run.sh; bash $B/run.sh'],
+    ['cd 到變數', 'S=/repo/sub; cd $S && bash run.sh && bash run.sh'],
+    ['迴圈變數是腳本', 'for f in run.sh eval.sh; do bash $f; done'],
+    ['指令名稱是變數', 'C=claude; $C -p a; $C -p b'],
+    ['npx', 'npx -y tsx eval.ts; npx tsx eval.ts'],
+    ['npx claude', 'npx claude -p a; npx claude -p b'],
+    ['uv run 腳本', 'uv run eval.py'],
+    ['uv run 加選項', 'uv run --with requests python eval.py'],
+    ['npm run', 'npm run many'],
+    ['npm run 有 pre、又呼叫別的 script', 'npm run all'],
+    ['同一個 npm script 跑兩次', 'npm run one && npm run one'],
+    ['npm --prefix', 'npm --prefix sub run many'],
+    ['cd 之後 pnpm', 'cd sub && pnpm many'],
+    ['bun run', 'bun run many'],
+    ['make', 'make many'],
+    ['make 有前置目標', 'make all'],
+    ['make 裡的迴圈', 'make loop'],
+    ['迴圈裡跑 make', 'for i in 1 2; do make one; done'],
+  ] as const) {
+    test(`漏洞：第一次就問：${name}`, async ($, on) => {
+      const { ran, asked } = engine(on, files, { stdout: 'ok', answer: '不要執行' })
+      expect((await bash($, command)).deny).toMatch(/declined/)
+      expect(asked[0]?.question).toMatch(/可能啟動多次/)
+      expect(ran).toEqual([])
+    })
+  }
+
+  for (const command of ['bash run.sh', 'S=/repo; bash $S/run.sh', 'npx tsx eval.ts', 'npm run one', 'make', 'cd /repo/sub && bash run.sh']) {
+    test(`只啟動一次：第一次放行，第二次才問：${command}`, async ($, on) => {
+      const { asked } = engine(on, files, { stdout: 'ok', answer: '不要執行' })
+      expect((await bash($, command)).deny).toBeUndefined()
+      expect(asked).toEqual([])
+      expect((await bash($, command)).deny).toMatch(/declined/)
+      expect(asked[0]?.question).not.toMatch(/可能啟動多次/)
+    })
+  }
+
+  test('包裝指令沒有啟動 AI：不問', async ($, on) => {
+    const { asked } = engine(on, files, { stdout: 'ok' })
+    const commands = ['npx eslint eval.ts', 'uv run ruff check eval.py', 'npm run lint', 'npm install', 'npm run missing', 'npm run loop', 'make lint', 'make -n many', 'bash $UNKNOWN/run.sh', 'pnpm install', 'bun test']
+    for (const c of commands) expect((await bash($, c)).deny).toBeUndefined()
+    expect(asked).toEqual([])
+  })
+
+  test('沒有啟動 AI 的指令不問', async ($, on) => {
+    const { ran, asked } = engine(on, { '/repo/run.py': script, '/repo/ok.py': 'print(1)' }, { stdout: 'ok' })
+    const commands = [
+      'grep -rn "claude -p" .',
+      'claude --version',
+      'claude plugin test mods/context-guard',
+      'for m in a b; do claude plugin test $m; done',
+      'claude --help | grep -- "-p"',
+      'git commit -m "docs: claude -p usage"',
+      'cat run.py',
+      'python3 ok.py',
+      'python3 missing.py',
+      `cat > x.py <<'E'\n${script}\nE`,
+      'mkdir -p claude',
+    ]
+    for (const c of commands) expect((await bash($, c)).deny).toBeUndefined()
+    expect(ran).toEqual(commands)
+    expect(asked).toEqual([])
   })
 })

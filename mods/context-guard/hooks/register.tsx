@@ -1,16 +1,21 @@
 // context-guard：大東西不要整包進 AI 的上下文。終端機與桌面版的 Code 分頁都會生效：
 //   read.ts   讀檔守門：整份讀大檔（Read、cat、jq .）先擋下，給檔案大小與大綱（用 shell.ts 拆解指令）
 //   trim.ts   輸出縮減：Bash 與指定 MCP 工具的長輸出，先整理、再挑重點，全文存檔
+//   ai-runs.ts AI 測試守門：要啟動其他 AI 對話（claude -p）時，單次的第一次放行，其他都先問使用者
 //   stats.ts  記帳給 am-report（共用檔）
 // 不加任何工具或系統提示，開著不增加固定的 token 成本。
 import type { EngineInterface, Register } from 'claude-code'
 
+import { aiRuns, CHOICES, denyAiRuns, hasLoop, launchesInScript, makeRecipe, npmScript, questionFor } from './ai-runs'
 import { denyText, dumpedFiles, isExempt, isFileView, isNamedByUser, isSearchOnly, outline } from './read'
 import { parseShell } from './shell'
 import { tallyAll } from './stats'
 import { bytes, cleanLines, diffDigest, grepDigest, hintWords, isErrorLine, jsonShape, kb, pick, tidy } from './trim'
 
 const MAX_SCAN = 2 * 1024 * 1024 // 做大綱最多讀這麼多
+const MAX_SCRIPT = 256 * 1024 // 找 AI 啟動指令時，腳本最多讀這麼多
+const MAX_LOOKUPS = 20 // 一個指令最多查幾個腳本、幾個 npm／make 工作
+const MAX_TASK_DEPTH = 3 // npm run a 裡又呼叫 npm run b，最多往下查幾層
 const DIFF_TRIGGER = 32 * 1024 // git diff／show 要拿來審查，門檻放寬
 const DIFF_BUDGET = 12 * 1024
 const STDERR_WHOLE = 2 * 1024 // stderr 在這以內整段保留
@@ -33,6 +38,7 @@ type BashResult = {
 type Memory = {
   prompt: string // 使用者最後一句話
   deniedOnce: Set<string> // 這一輪擋過的檔案：再要一次就放行
+  aiRuns: 'first' | 'ask' | 'allowed' // 啟動其他 AI：還沒啟動過、每次都問、使用者允許整段對話
   trimmed: Set<string> // 縮過的指令（資料夾 + 指令）：同一個指令再跑就給全文
   seq: number
 }
@@ -48,7 +54,7 @@ export const register: Register = (on, options) => {
     .split(',')
     .map(s => s.trim().toLowerCase())
     .filter(Boolean)
-  const mem: Memory = { prompt: '', deniedOnce: new Set(), trimmed: new Set(), seq: 0 }
+  const mem: Memory = { prompt: '', deniedOnce: new Set(), aiRuns: 'first', trimmed: new Set(), seq: 0 }
 
   on('prompt.submit', async ($, e, next) => {
     mem.prompt = e.text ?? ''
@@ -70,6 +76,10 @@ export const register: Register = (on, options) => {
         const why = await guard($, mem, f, 'Bash', readLimit)
         if (why !== undefined) return { deny: why }
       }
+    }
+    if (mem.aiRuns !== 'allowed') {
+      const why = await guardAi($, mem, e.command)
+      if (why !== undefined) return { deny: why }
     }
     const r = await next(e)
     if (!isTrim || r.deny !== undefined || r.isError) return r
@@ -115,6 +125,65 @@ export const register: Register = (on, options) => {
 }
 
 const DIFF_COMMAND = /^\s*git\s+(?:-C\s+\S+\s+)?(?:diff|show)\b|^\s*git\s+(?:-C\s+\S+\s+)?log\b.*\s(?:-p|--patch)\b/
+
+// AI 測試守門：要擋就回傳給 AI 的說明，放行回傳 undefined
+async function guardAi($: EngineInterface, mem: Memory, command: string): Promise<string | undefined> {
+  const kind = await aiKind($, command)
+  if (kind === 'none') return undefined
+  if (kind === 'single' && mem.aiRuns === 'first') {
+    mem.aiRuns = 'ask'
+    return undefined
+  }
+  // 關掉視窗或沒有人可以問（claude -p）會丟例外；自己打字回答不算同意
+  const answer = await $.ui.ask(questionFor(command, kind === 'batch'), { options: Object.values(CHOICES), header: '額度保護' }).catch(() => null)
+  if (answer !== CHOICES.once && answer !== CHOICES.session) return denyAiRuns(answer !== null)
+  mem.aiRuns = answer === CHOICES.session ? 'allowed' : 'ask'
+  return undefined
+}
+
+// 指令會不會啟動其他 AI 對話、會不會啟動多次
+async function aiKind($: EngineInterface, command: string): Promise<'none' | 'single' | 'batch'> {
+  const count = await countAi($, command, [await $.session.cwd()], 0)
+  return count > 1 ? 'batch' : count === 1 ? 'single' : 'none'
+}
+
+// 大約啟動幾次，2 代表可能多次；腳本檔、package.json、Makefile 要讀內容才知道，讀不到就當作不會
+async function countAi($: EngineInterface, command: string, from: string[], depth: number): Promise<number> {
+  const { launches, isBatch, scripts, tasks, dirs } = aiRuns(command)
+  if (isBatch) return 2
+  const folders = [...from, ...dirs.map(d => absolute(d, from[0] ?? ''))]
+  const read = async (path: string) => {
+    const text = await $.fs.read(path, { offset: 0, length: MAX_SCRIPT }).catch(() => '')
+    return typeof text === 'string' ? text : ''
+  }
+  let count = launches
+  for (const s of scripts.slice(0, MAX_LOOKUPS)) {
+    for (const path of new Set(folders.map(f => absolute(s, f)))) {
+      const text = await read(path)
+      if (!launchesInScript(text)) continue
+      count += hasLoop(text) || hasLoop(command) ? 2 : 1
+      break
+    }
+    if (count > 1) return 2
+  }
+  if (depth >= MAX_TASK_DEPTH) return count
+  for (const t of tasks.slice(0, MAX_LOOKUPS)) {
+    for (const f of new Set(folders.map(x => (t.dir === undefined ? x : absolute(t.dir, x))))) {
+      let body = ''
+      for (const file of t.tool === 'npm' ? ['package.json'] : ['GNUmakefile', 'makefile', 'Makefile']) {
+        const text = await read(`${f}/${file}`)
+        body = t.tool === 'npm' ? npmScript(text, t.name) : makeRecipe(text, t.name)
+        if (body !== '') break
+      }
+      const inner = body === '' ? 0 : await countAi($, body, [f], depth + 1)
+      if (inner === 0) continue
+      count += hasLoop(command) ? 2 : inner
+      break
+    }
+    if (count > 1) return 2
+  }
+  return count
+}
 
 // 讀檔守門：要擋就回傳給 AI 的說明，放行回傳 undefined
 async function guard($: EngineInterface, mem: Memory, raw: string, via: 'Read' | 'Bash', readLimit: number): Promise<string | undefined> {
