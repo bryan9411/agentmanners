@@ -127,6 +127,26 @@ for f in "$C" "$G" "$X"; do
 done
 check "Codex 區塊外的內容保留" has "$X" "我自己的規則"
 
+echo "下載失敗：404（版本裡沒有這個檔案）和連不上網路的說明不同"
+# 假的 curl：不連網路，下載一律失敗；-w 要的 HTTP 狀態碼用 FAKE_HTTP 決定
+mkdir -p "$WORK/fakecurl"
+printf '%s\n' '#!/bin/sh' 'case "$*" in *http_code*) printf "%s" "$FAKE_HTTP" ;; esac' 'exit 22' >"$WORK/fakecurl/curl"
+chmod +x "$WORK/fakecurl/curl"
+# download_fails <家目錄> <HTTP 狀態碼>：安裝要失敗，而且沒有寫入規則檔
+download_fails() {
+  mkdir -p "$1/.claude"
+  ! (
+    unset WORKFLOW_LOCAL_DIR
+    export FAKE_HTTP=$2 PATH="$WORK/fakecurl:$PATH"
+    setup "$1" --yes --force --tools=claude
+  ) && [ ! -e "$1/.claude/CLAUDE.md" ]
+}
+check "404：安裝中止且沒有寫入" download_fails "$WORK/dl404" 404
+check "404：說明可能是快取的舊版" has "$WORK/dl404.log" "快取的舊版 setup.sh"
+check "404：不叫人檢查網路" lacks "$WORK/dl404.log" "請確認網路連線"
+check "連不上：安裝中止且沒有寫入" download_fails "$WORK/dl000" 000
+check "連不上：請使用者確認網路" has "$WORK/dl000.log" "請確認網路連線"
+
 echo
 if [ "$FAILED" = 0 ]; then
   echo "✓ 安裝測試全部通過"

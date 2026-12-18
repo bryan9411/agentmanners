@@ -1237,7 +1237,7 @@ fetch_archive() {
 # fetch_file <repo 內相對路徑>：確認 $SRC_DIR/<相對路徑> 可用。
 # 下載時存到 $TMP_DIR/src（tarball 已有就直接用）；本機模式直接讀 WORKFLOW_LOCAL_DIR，不另外複製
 fetch_file() {
-  local rel=$1 dest="$SRC_DIR/$1" src
+  local rel=$1 dest="$SRC_DIR/$1" src http=""
   if [ -n "${WORKFLOW_LOCAL_DIR:-}" ]; then
     src=$dest
     [ -f "$dest" ] && [ -r "$dest" ] && [ -s "$dest" ] && return 0
@@ -1248,11 +1248,14 @@ fetch_file() {
     mkdir -p "$DIR_OF"
     has_cmd curl || die "找不到 curl，請先安裝 curl 後重試。"
     src="$REPO_RAW_BASE/$VERSION/$rel"
-    curl -fsSL "$src" -o "$dest" 2>/dev/null || true
+    http=$(curl -fsSL -w '%{http_code}' "$src" -o "$dest" 2>/dev/null) || true
   fi
   if [ -z "$dest" ] || [ ! -s "$dest" ]; then
     err "下載失敗：$rel"
     printf '   來源：%s\n' "$src" >&2
+    # 404 是連得到但這個版本沒有該檔案：多半是 CDN 給了發佈前的舊 setup.sh，清單和 VERSION 對不上
+    [ "$http" != 404 ] ||
+      die "尚未修改任何檔案。${VERSION} 裡沒有這個檔案，可能是拿到快取的舊版 setup.sh，請過 5 分鐘再重新執行；有用 --ref 的話，請確認版本正確。"
     die "尚未修改任何檔案。請確認網路連線（或 WORKFLOW_LOCAL_DIR 路徑）後重新執行。"
   fi
 }
