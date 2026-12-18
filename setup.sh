@@ -210,7 +210,7 @@ AgentManners 安裝程式 $VERSION
   --skills=a,b      指定選用 Skills：clarify、quick-fix、idea、mvp-spec、commit、learn
   --mods=a,b        指定選用 mod（只支援 Claude Code）：turn-cards、status-bar、diff-view、code-frame、reply-style、turn-notify、secret-guard、blast-radius、context-guard、am-report；
                     外部 mod（從 hamzafer/claude-code-mods 安裝）：md-preview、browser-lanes
-  --rules=<範圍>     全域規則範圍：full（完整，預設）、core（只留核心：拿掉 Scope、Locate）
+  --rules=<範圍>     全域規則範圍：full（完整，預設）、core（不含「修改範圍」和「找程式碼」兩條）
                     --update 時加上這個參數可以改設定，不加就沿用上次的選擇
   --ref=<tag|分支>   從指定的 tag 或分支下載（預設 ${VERSION}），例如測試用 --ref=main
 
@@ -1122,10 +1122,44 @@ radio_value() {
   done
 }
 
+# 規則範圍兩個選項的說明，安裝、--config 和文字模式共用；選單一項只有一行，太長會被終端機切掉
+RULE_HINT_FULL="核心規則＋修改範圍、找程式碼兩條"
+RULE_HINT_CORE="只有核心規則"
+
+# rule_scope_details：選單上方的說明，列出核心規則和「完整」多的兩條（內容對應 global-rules.en.md，改規則時一起改）
+rule_scope_details() {
+  info "    ${C_BOLD}核心規則${C_RESET}（兩種都有）"
+  info "      先問再做  ${C_DIM}改資料庫結構、加套件、刪改既有 API、動到權限或金流，先等你同意${C_RESET}"
+  info "      寫程式    ${C_DIM}先找現有元件重用；驗證輸入、檢查權限，不為了能跑就關掉資安防護${C_RESET}"
+  info "      修 bug    ${C_DIM}追到根源再改，不改測試來過關；同一個錯修 2 次沒好就停下來問${C_RESET}"
+  info "      驗證      ${C_DIM}lint、typecheck、相關測試都通過才算完成；查證過才寫，不憑記憶${C_RESET}"
+  info "      回報      ${C_DIM}用簡短繁體中文，列出改了哪些檔、跑了哪些檢查和結果${C_RESET}"
+  info "      機密      ${C_DIM}不讀、不印出 .env、金鑰檔和環境變數${C_RESET}"
+  info "      省 token  ${C_DIM}合併讀檔和檢查，適時提醒你開新對話${C_RESET}"
+  info ""
+  info "    ${C_BOLD}「完整」再多兩條${C_RESET}"
+  info "      修改範圍  ${C_DIM}只改任務需要的地方，不順手重構。只改前端就能完成的任務，${C_RESET}"
+  info "                ${C_DIM}不會順手動後端、資料庫；有需要時照樣會改${C_RESET}"
+  info "      找程式碼  ${C_DIM}已知檔名、函式名或錯誤訊息：直接搜尋，只讀相關段落${C_RESET}"
+  info "                ${C_DIM}不知道在哪、要查呼叫關係或改動影響：有 CodeGraph 索引就先用它查${C_RESET}"
+  info ""
+}
+
+# radio_add_rule_scope：規則範圍這一組的標題和選項
+radio_add_rule_scope() {
+  RADIO_TITLES=("規則範圍")
+  RADIO_HINTS=("寫進全域規則檔，AI 在每個專案都會遵守")
+  radio_add 0 full "完整 ${C_DIM}${RULE_HINT_FULL}${C_RESET}" "$RULE_SCOPE"
+  radio_add 0 core "核心 ${C_DIM}${RULE_HINT_CORE}${C_RESET}" "$RULE_SCOPE"
+}
+
 # 沒辦法畫選單時（TERM=dumb）：輸入編號，直接按 Enter 沿用括號裡的選擇
 rule_options_text() {
   local a
   info "  規則設定（直接按 Enter 沿用括號裡的選擇）："
+  rule_scope_details
+  info "    完整：${RULE_HINT_FULL}"
+  info "    核心：${RULE_HINT_CORE}"
   a=$(ask "    規則範圍 1) 完整 2) 核心（$([ "$RULE_SCOPE" = core ] && echo 核心 || echo 完整)）：" "")
   case "$a" in 1) RULE_SCOPE=full ;; 2) RULE_SCOPE=core ;; esac
 }
@@ -1141,14 +1175,12 @@ select_rule_options() {
     return 0
   fi
   info "  規則設定（已選好預設值，不需要改就直接按 Enter）："
-  RADIO_TITLES=("規則範圍")
-  RADIO_HINTS=()
   MENU_LABELS=()
   MENU_STATE=()
   RADIO_GROUP=()
   RADIO_VALUES=()
-  radio_add 0 full "完整 ${C_DIM}全部規則${C_RESET}" "$RULE_SCOPE"
-  radio_add 0 core "核心 ${C_DIM}拿掉「只改任務需要的地方」和「找程式碼的方式」${C_RESET}" "$RULE_SCOPE"
+  rule_scope_details
+  radio_add_rule_scope
   radio_menu
   RULE_SCOPE=$(radio_value 0)
   info ""
@@ -3116,9 +3148,8 @@ config_rules() {
     return 0
   fi
   config_menu_reset
-  RADIO_TITLES=("規則範圍")
-  radio_add 0 full "完整 ${C_DIM}全部規則${C_RESET}" "$RULE_SCOPE"
-  radio_add 0 core "核心 ${C_DIM}拿掉「只改任務需要的地方」和「找程式碼的方式」${C_RESET}" "$RULE_SCOPE"
+  rule_scope_details
+  radio_add_rule_scope
   config_pick
   RULE_SCOPE=$(radio_value 0)
   [ "$RULE_SCOPE" = "$OLD_RULE_SCOPE" ] || RULES_CHANGED=1
