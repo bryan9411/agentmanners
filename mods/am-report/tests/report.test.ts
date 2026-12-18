@@ -306,6 +306,7 @@ function twoProjects() {
   addCounts(l.days, '2026-11-30', APP, 'cost', { usd: 5, turns: 4 })
   addCounts(l.days, '2026-12-08', APP, 'secret-guard', { masked: 5, env: 3 })
   addCounts(l.days, '2026-12-08', SITE, 'blast-radius', { held: 4, proceed: 3, cancel: 1 })
+  addCounts(l.days, '2026-12-08', APP, 'context-guard', { readBlocked: 6, readAllowed: 1, trimmed: 2, savedKb: 40 })
   const rows = [row(), row({ id: 's2', cwd: SITE, project: SITE, title: '調整表格寬度', checked: false, guessed: true, tokIn: 1000, tokOut: 10 })]
   return { l, rows }
 }
@@ -323,6 +324,8 @@ test('all projects: totals, cost against the period before, checks, a per-projec
   expect(text).toMatch(/各專案（依花費）\n {2}app +1 個對話 · ↑ 3\.2M ↓ 410K · \$3\.00 · 檢查 1\/1\n {2}site（已刪除） +1 個對話 · ↑ 1K ↓ 10 · \$1\.00 · 檢查 0\/1/)
   expect(text).toContain('遮掉金鑰 5 次 · 擋下讀 .env 3 次')
   expect(text).toContain('攔下危險指令 4 次（放行 3 · 取消 1 · 逾時 0）')
+  expect(text).toContain('擋下整份讀大檔 6 次（再要一次放行 1） · 縮減長輸出 2 次（約省 40 KB）')
+  expect(text).not.toContain('重跑給全文')
   expect(text).not.toContain('對話\n') // 多天的報表沒有逐筆清單
 })
 

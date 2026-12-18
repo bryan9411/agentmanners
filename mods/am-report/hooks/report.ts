@@ -270,6 +270,13 @@ export function render(input: ReportInput): string {
       `  ${padTo('blast-radius', 16)} 攔下危險指令 ${n('blast-radius', 'held')} 次（放行 ${n('blast-radius', 'proceed')} · 取消 ${n('blast-radius', 'cancel')} · 逾時 ${n('blast-radius', 'timeout')}）`,
     )
   }
+  if (has('context-guard')) {
+    const parts = [`擋下整份讀大檔 ${n('context-guard', 'readBlocked')} 次（再要一次放行 ${n('context-guard', 'readAllowed')}）`]
+    parts.push(`縮減長輸出 ${n('context-guard', 'trimmed')} 次（約省 ${n('context-guard', 'savedKb')} KB）`)
+    const rerun = n('context-guard', 'rerun')
+    if (rerun) parts.push(`重跑給全文 ${rerun} 次`)
+    guards.push(`  ${padTo('context-guard', 16)} ${parts.join(' · ')}`)
+  }
   out.push('守門')
   out.push(...(guards.length ? guards : ['  這段期間沒有擋下任何東西']))
 
@@ -344,10 +351,10 @@ export function forgetSummary(l: Ledger, project: string | typeof ALL): ForgetSu
       for (const [p, g] of list) {
         projects.add(p)
         sum.usd += g.cost?.usd ?? 0
-        // 守門紀錄：遮掉／擋下／詢問的金鑰、攔下的危險指令
+        // 守門紀錄：遮掉／擋下／詢問的金鑰、攔下的危險指令、擋下的整份讀檔與縮過的輸出
         const c = (group: string, key: string) => g[group]?.[key] ?? 0
         sum.guards +=
-          c('secret-guard', 'masked') + c('secret-guard', 'env') + c('secret-guard', 'asked') + c('blast-radius', 'held')
+          c('secret-guard', 'masked') + c('secret-guard', 'env') + c('secret-guard', 'asked') + c('blast-radius', 'held') + c('context-guard', 'readBlocked') + c('context-guard', 'trimmed')
       }
     }
   }

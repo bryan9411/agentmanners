@@ -23,7 +23,7 @@ REQUIRED_SKILLS="init-project diff-review handoff"
 OPTIONAL_SKILLS="clarify locate quick-fix idea mvp-spec commit learn"
 
 # 選用 mod：只支援 Claude Code。每個 mod 的檔案都是 MOD_FILES 這幾個，再加上 mod_files 列的額外檔案
-OPTIONAL_MODS="turn-cards status-bar diff-view code-frame reply-style turn-notify secret-guard blast-radius am-report"
+OPTIONAL_MODS="turn-cards status-bar diff-view code-frame reply-style turn-notify secret-guard blast-radius context-guard am-report"
 MOD_FILES=".claude-plugin/plugin.json hooks/hooks.json hooks/register.tsx"
 # 有用到 $.state 的 mod，多一支型別檔（plugin.json 的 types 指向它）
 MODS_WITH_TYPES="diff-view blast-radius secret-guard"
@@ -37,7 +37,7 @@ REPLACED_MODS="env-guard@agentmanners:secret-guard secret-guard@claude-code-mods
 # 畫面類 mod，多一支共用配色檔（每支內容相同，深色 Mocha／淺色 Latte）
 MODS_WITH_THEME="turn-cards status-bar diff-view code-frame reply-style"
 # 會記帳給 am-report 的 mod，多一支共用記帳檔 hooks/stats.ts（每支內容相同）
-MODS_WITH_STATS="am-report secret-guard blast-radius"
+MODS_WITH_STATS="am-report secret-guard blast-radius context-guard"
 # am-report 的記帳資料與存過的報告，跟設定放在同一個資料夾；移除時會問要不要一起刪
 REPORT_DATA_DIR="$CONFIG_DIR/data"
 KEPT_REPORT_DATA=0  # 移除時選擇保留記帳資料：設定資料夾不整個刪掉
@@ -208,7 +208,7 @@ AgentManners 安裝程式 $VERSION
   --force           沒偵測到任何 AI 工具時仍繼續安裝
   --tools=a,b       指定工具：claude、antigravity、codex
   --skills=a,b      指定選用 Skills：clarify、locate、quick-fix、idea、mvp-spec、commit、learn
-  --mods=a,b        指定選用 mod（只支援 Claude Code）：turn-cards、status-bar、diff-view、code-frame、reply-style、turn-notify、secret-guard、blast-radius、am-report；
+  --mods=a,b        指定選用 mod（只支援 Claude Code）：turn-cards、status-bar、diff-view、code-frame、reply-style、turn-notify、secret-guard、blast-radius、context-guard、am-report；
                     外部 mod（從 hamzafer/claude-code-mods 安裝）：where-am-i、md-preview、browser-lanes、now-playing
   --report=<長度>    回報長度：short（5 行內，預設）、full（不限行數）
   --rules=<範圍>     全域規則範圍：full（完整，預設）、core（只留核心：拿掉 Scope、Locate）
@@ -508,6 +508,7 @@ mod_desc() {
     turn-notify) echo "超過 60 秒的任務做完、有失敗、等你回答時發系統通知" ;;
     secret-guard) echo "機密檔、環境變數、金鑰要給 AI 看或送出去前先問你，其他輸出自動遮掉（桌面版也生效）" ;;
     blast-radius) echo "執行後救不回來的指令先問你，救得回來的不問（桌面版也生效）" ;;
+    context-guard) echo "大檔不整份讀、長輸出只留重點，省 Token（桌面版也生效）" ;;
     am-report) echo "/am-report 報表：Token、花費、有沒有跑檢查、守門 mod 擋了什麼" ;;
     where-am-i) echo "[外部] 輸入框上方顯示目標、正在做什麼、下一步（每輪多呼叫一次模型）" ;;
     md-preview) echo "[外部] 旁邊面板預覽 AI 改的 Markdown，前後對照（/md）" ;;
@@ -1318,6 +1319,7 @@ mod_files() {
   case "$1" in
     secret-guard) files="$files hooks/env.ts hooks/shell.ts hooks/card.tsx hooks/secrets.ts hooks/rules.ts hooks/snippet.ts LICENSE" ;;
     blast-radius) files="$files hooks/shell.ts hooks/danger.ts hooks/loss.ts hooks/card.tsx hooks/snippet.ts hooks/supply.ts hooks/install.ts LICENSE" ;;
+    context-guard) files="$files hooks/shell.ts hooks/read.ts hooks/trim.ts" ;;
     am-report) files="$files hooks/checks.ts hooks/commands.ts hooks/report.ts hooks/transcripts.ts" ;;
     turn-notify) files="$files hooks/icons.ts" ;;
   esac

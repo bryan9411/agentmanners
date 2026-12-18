@@ -180,6 +180,7 @@ Skill 也一樣：同一個 Skill 會依你選的 AI 各裝一份適合的版本
 |---|---|
 | [`secret-guard`](mods/secret-guard/README.md) | 機密檔、環境變數、金鑰要進入對話或送到外部前先問你（讀取、上傳、寫檔、commit、push、自己貼的訊息）；其他輸出裡的金鑰自動遮掉 |
 | [`blast-radius`](mods/blast-radius/README.md) | 執行後救不回來的操作先問你：刪掉 git 沒追蹤的檔案、丟掉未 commit 的修改、強推蓋掉遠端、清資料庫、刪雲端資源；`node_modules`、`dist`、git 找得回來的不問 |
+| [`context-guard`](mods/context-guard/README.md) | 省 Token：AI 整份讀大檔前先給大小和大綱，讓它只讀需要的段落；長 log 只留第一個錯誤、結尾和開頭，全文存檔可以補看；失敗的指令、刻意讀檔不縮 |
 
 **報表類**：
 

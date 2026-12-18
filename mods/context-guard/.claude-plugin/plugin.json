@@ -1,0 +1,37 @@
+{
+  "name": "context-guard",
+  "version": "0.1.0",
+  "description": "Keeps large things out of Claude's context: a whole-file read of a big file is stopped with its size and an outline, and long Bash or selected MCP output is tidied, then cut to the parts most likely needed (first error, tail, head), with the full text saved to a file. Adds no tools and no prompt text.",
+  "userConfig": {
+    "readGuard": {
+      "type": "boolean",
+      "title": "Stop whole-file reads of large files",
+      "default": true,
+      "description": "A Read without a line range, or a cat/less/jq . of one file, over the size limit is stopped once, with the file's size and outline. Instruction files and files you name in your message always pass. Repeating the same read lets it run."
+    },
+    "readLimitKb": {
+      "type": "number",
+      "title": "Read size limit (KB)",
+      "default": 16,
+      "description": "Files larger than this are stopped when read whole."
+    },
+    "trimOutput": {
+      "type": "boolean",
+      "title": "Trim long command output",
+      "default": true,
+      "description": "Bash output over the limit is tidied, then cut to the first error, the tail, the head and lines matching the task; the full text is saved to a file Claude can search. Failed commands and repeated commands are left whole."
+    },
+    "trimKb": {
+      "type": "number",
+      "title": "Output limit (KB)",
+      "default": 8,
+      "description": "Output larger than this is trimmed (git diff and git show: at least 32 KB)."
+    },
+    "mcpServers": {
+      "type": "string",
+      "title": "MCP servers to trim",
+      "default": "playwright,chrome-devtools,github",
+      "description": "Comma-separated parts of MCP server names whose long results are trimmed too. Codegraph is never trimmed."
+    }
+  }
+}
