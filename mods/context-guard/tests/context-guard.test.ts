@@ -283,8 +283,10 @@ describe('純函式', () => {
   })
 
   test('isFileView：讀檔指令 vs 產生輸出的指令', () => {
-    for (const c of ['cat a b', "sed -n '1,5p' x", 'cd d && awk 1 x', 'for f in *; do nl $f; done', 'git show HEAD~1:a.ts']) expect(isFileView(c)).toBe(true)
+    for (const c of ['cat a b', "sed -n '1,5p' x", 'cd d && awk 1 x', 'for f in *; do nl $f; done', 'git show HEAD~1:a.ts', 'cd src && cat a.ts 2>&1', 'echo --- && cat a b']) expect(isFileView(c)).toBe(true)
     for (const c of ['npm test', 'git show HEAD', 'rg -n catalog src', 'ls -la', 'npx concat']) expect(isFileView(c)).toBe(false)
+    // 先看腳本再執行：輸出主要是執行的結果，照常縮減
+    for (const c of ['cat ./inventory.sh; echo ---; ./inventory.sh', 'cat build.sh && ./build.sh 2>&1', 'cat package.json | head -5; npm test']) expect(isFileView(c)).toBe(false)
   })
 
   test('grepDigest：不是 grep 格式回 undefined', () => {

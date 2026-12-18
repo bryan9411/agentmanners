@@ -49,8 +49,20 @@ export function dumpedFiles(command: string): string[] {
 // AI 刻意讀檔案內容（cat、sed -n、awk、git show rev:path、迴圈裡讀檔）：照原樣給，切掉會讀錯。
 // 太大的單一檔案由讀檔守門處理
 const FILE_VIEW = /(?:^|[;&|({]\s*|\b(?:do|then|else)\s+)(?:cat|sed|head|tail|nl|awk|bat|batcat|less|more|tac)\b|\bgit\s+(?:-C\s+\S+\s+)?show\s+\S*:\S/
+const READER = /^(?:cat|sed|head|tail|nl|awk|bat|batcat|less|more|tac)$/
+// 不跑程式、輸出也不多的指令與 shell 語法；變數設定（F=…）也算
+const QUIET = /^(?:cd|echo|printf|pwd|true|false|export|set|test|\[|ls|wc|for|while|if|done|fi|esac|[)}]+|\w+=.*)$/
 export function isFileView(command: string): boolean {
-  return FILE_VIEW.test(command)
+  if (!FILE_VIEW.test(command)) return false
+  // 每一段都是讀檔才算；有一段在跑程式（cat build.sh; ./build.sh），輸出主要是程式的結果，照常縮減
+  return command
+    .replace(/\d*>&\d*/g, ' ')
+    .split(/[;&|\n]+/)
+    .every(seg => {
+      const s = seg.trim().replace(/^(?:do|then|else)\s+/, '').replace(/^[({]\s*/, '')
+      const w = s.split(/\s+/)[0] ?? ''
+      return w === '' || READER.test(w) || QUIET.test(w) || /^git\s+(?:-C\s+\S+\s+)?show\s+\S*:\S/.test(s)
+    })
 }
 
 const OUTLINE: RegExp[] = [
