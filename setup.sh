@@ -38,6 +38,8 @@ REPLACED_MODS="env-guard@agentmanners:secret-guard secret-guard@claude-code-mods
 MODS_WITH_THEME="turn-cards status-bar diff-view code-frame reply-style"
 # 會記帳給 am-report 的 mod，多一支共用記帳檔 hooks/stats.ts（每支內容相同）
 MODS_WITH_STATS="am-report secret-guard blast-radius context-guard"
+# 有自己設定（plugin.json 的 userConfig）的 mod，--config 會各給一區；值由 claude plugin configure 讀寫
+MODS_WITH_OPTIONS="blast-radius secret-guard context-guard"
 # am-report 的記帳資料與存過的報告，跟設定放在同一個資料夾；移除時會問要不要一起刪
 REPORT_DATA_DIR="$CONFIG_DIR/data"
 KEPT_REPORT_DATA=0  # 移除時選擇保留記帳資料：設定資料夾不整個刪掉
@@ -195,7 +197,7 @@ AgentManners 安裝程式 $VERSION
 
 常用：
   --update          沿用上次的選擇，更新到這個版本
-  --config          設定選單：回報長度、規則範圍、mod 配色、通知門檻、報告保留天數、啟用或停用 mod
+  --config          設定選單：回報長度、規則範圍、mod 配色、通知門檻、報告保留天數、各 mod 的細項、啟用或停用 mod
   --doctor          健康檢查：規則、Skills、mod 是否正常（只讀）
   --uninstall       移除：選單選「全部移除」或「只刪部分 Skill、mod」（全域規則不動）。
                     加 --skills、--mods 就只刪指定項目，例如 --uninstall --mods=now-playing；
@@ -3226,6 +3228,119 @@ apply_rule_options() {
   fs_write "$MANIFEST_FILE" "（回報長度 ${RULE_REPORT}、規則範圍 ${RULE_SCOPE}）" <"$TMP_DIR/manifest.new"
 }
 
+# mod 自己的設定：Claude Code 存在 settings.json 的 pluginConfigs，用 claude plugin configure 讀寫。
+# opt_load 讀出目前的值（--json 的 inputs 物件）；選完用 opt_set 記下有改的鍵，整理成 NEW_OPTIONS 的一行「mod|JSON」
+opt_load() {
+  OPT_INPUTS=$(claude plugin configure "$(mod_id "$1")" --json 2>/dev/null </dev/null | tr -d '\r\n' |
+    sed -n 's/.*"inputs"[[:space:]]*:[[:space:]]*{\([^}]*\)}.*/\1/p') || OPT_INPUTS=""
+  OPT_CHANGES=""
+}
+
+# opt_get <鍵> <預設值>：目前的值；沒設定過就是預設值
+opt_get() {
+  local v
+  v=$(printf '%s' "$OPT_INPUTS" | grep -Eo "\"$1\"[[:space:]]*:[[:space:]]*\"[^\"]*\"" |
+    sed -E 's/^[^:]*:[[:space:]]*"//; s/"$//' | head -n 1) || v=""
+  printf '%s' "${v:-$2}"
+}
+
+# opt_set <鍵> <原本的值> <新的值>：有改才記下（值一律是字串，claude plugin configure 會照設定型別轉換）
+opt_set() {
+  local v=$3
+  [ "$v" != "$2" ] || return 0
+  v=${v//\\/\\\\}
+  v=${v//\"/\\\"}
+  OPT_CHANGES="${OPT_CHANGES:+$OPT_CHANGES, }\"$1\": \"$v\""
+}
+
+# radio_add_switch <組別> <目前 true|false> <預設 true|false>
+radio_add_switch() {
+  local on="" off=""
+  if [ "$3" = true ]; then on=" ${C_DIM}預設${C_RESET}"; else off=" ${C_DIM}預設${C_RESET}"; fi
+  radio_add "$1" true "開$on" "$2"
+  radio_add "$1" false "關$off" "$2"
+}
+
+# opt_ask <鍵> <標題> <目前的值>：文字設定，直接按 Enter 保留
+opt_ask() {
+  local v
+  info "  ${C_BOLD}$2${C_RESET}  ${C_DIM}目前：${3:-（空白）}${C_RESET}"
+  v=$(ask "    輸入新的值（逗號分隔），直接按 Enter 保留，q 取消：" "")
+  case "$v" in
+    "") return 0 ;;
+    q | Q) cancel_install ;;
+  esac
+  opt_set "$1" "$3" "$v"
+}
+
+# config_options <mod>：一個 mod 的設定區；選項名稱、預設值跟 mods/<mod>/.claude-plugin/plugin.json 一致
+config_options() {
+  local m=$1 a b c d s
+  opt_load "$m"
+  config_menu_reset
+  case "$m" in
+    blast-radius)
+      config_section "blast-radius 設定" "危險指令前先問"
+      a=$(opt_get checkInstalls false)
+      RADIO_TITLES=("安裝套件、管線執行下載的腳本前也詢問")
+      radio_add_switch 0 "$a" false
+      config_pick
+      opt_set checkInstalls "$a" "$(radio_value 0)"
+      ;;
+    secret-guard)
+      config_section "secret-guard 設定" "金鑰不外流"
+      a=$(opt_get redactOutput true)
+      b=$(opt_get useGitleaks true)
+      c=$(opt_get checkPrompts true)
+      s=$(opt_get trustedFiles "")
+      RADIO_TITLES=("工具輸出裡的金鑰先遮掉" "有裝 gitleaks 就一起掃描" "檢查你自己送出的訊息")
+      radio_add_switch 0 "$a" true
+      radio_add_switch 1 "$b" true
+      radio_add_switch 2 "$c" true
+      config_pick
+      opt_set redactOutput "$a" "$(radio_value 0)"
+      opt_set useGitleaks "$b" "$(radio_value 1)"
+      opt_set checkPrompts "$c" "$(radio_value 2)"
+      opt_ask trustedFiles "不用詢問的檔案（例如 .env.test, certs/dev.pem）" "$s"
+      ;;
+    context-guard)
+      config_section "context-guard 設定" "大檔與長輸出不整包進上下文"
+      a=$(opt_get readGuard true)
+      b=$(opt_get readLimitKb 16)
+      c=$(opt_get trimOutput true)
+      d=$(opt_get trimKb 8)
+      s=$(opt_get mcpServers "playwright,chrome-devtools,github")
+      RADIO_TITLES=("整份讀大檔先擋一次" "讀檔門檻" "縮短長輸出" "輸出門檻")
+      radio_add_switch 0 "$a" true
+      radio_add_numbers 1 "$b" "8:8 KB" "16:16 KB ${C_DIM}預設${C_RESET}" "32:32 KB" "64:64 KB"
+      radio_add_switch 2 "$c" true
+      radio_add_numbers 3 "$d" "4:4 KB" "8:8 KB ${C_DIM}預設${C_RESET}" "16:16 KB" "32:32 KB"
+      config_pick
+      opt_set readGuard "$a" "$(radio_value 0)"
+      opt_set readLimitKb "$b" "$(radio_value 1)"
+      opt_set trimOutput "$c" "$(radio_value 2)"
+      opt_set trimKb "$d" "$(radio_value 3)"
+      opt_ask mcpServers "也要縮短輸出的 MCP（伺服器名稱的一部分）" "$s"
+      ;;
+  esac
+  info ""
+  [ -z "$OPT_CHANGES" ] || NEW_OPTIONS="${NEW_OPTIONS}${m}|{${OPT_CHANGES}}
+"
+}
+
+# claude_configure <mod> <JSON>：把改過的設定交給 Claude Code 寫入
+claude_configure() {
+  local id out
+  id=$(mod_id "$1")
+  log_action "[執行]" "claude plugin configure $id --values-stdin  $2"
+  [ "$DRY_RUN" = 1 ] && return 0
+  if out=$(printf '%s' "$2" | claude plugin configure "$id" --values-stdin 2>&1); then
+    return 0
+  fi
+  warn "設定 $1 失敗：$(printf '%s' "$out" | tail -n 3)"
+  return 1
+}
+
 # 已安裝的 mod 用核取方塊開關；結果放在 MOD_TOGGLES（每項 enable:名稱 或 disable:名稱）
 config_mods() {
   local mods=$1 m i=0 was picked
@@ -3263,8 +3378,9 @@ config_mods() {
 }
 
 run_config() {
-  local mods x changed=0 mod_changed=0
+  local mods x m json changed=0 mod_changed=0
   NEW_THEME=""
+  NEW_OPTIONS=""
   NEW_NOTIFY=""
   NEW_REPORT=""
   MOD_TOGGLES=""
@@ -3272,7 +3388,7 @@ run_config() {
   CANCEL_WHAT="設定"
   step 1 2 "選擇設定（已選好目前的值，不需要改就直接按 Enter）"
   [ "$INTERACTIVE" = 1 ] ||
-    die "--config 需要在終端機互動執行；也可以手動編輯 $(pretty_path "$CONFIG_DIR") 裡的 theme.json、notify.json、report.json，回報長度與規則範圍用 --update --report=… --rules=…。"
+    die "--config 需要在終端機互動執行；也可以手動編輯 $(pretty_path "$CONFIG_DIR") 裡的 theme.json、notify.json、report.json，mod 細項用 claude plugin configure，回報長度與規則範圍用 --update --report=… --rules=…。"
   [ -f "$MANIFEST_FILE" ] || die "找不到安裝紀錄（$(pretty_path "$MANIFEST_FILE")），請先安裝。"
   resolve_choices "$(rename_mods "$(manifest_field mods)")" "$ALL_MODS" 0
   mods=$CHOICES
@@ -3288,6 +3404,9 @@ run_config() {
       [ "$(notify_json)" = "$NOTIFY_BEFORE" ] || NEW_NOTIFY=$(notify_json)
     fi
     ! has_word "$mods" am-report || config_report
+    for m in $MODS_WITH_OPTIONS; do
+      ! has_word "$mods" "$m" || config_options "$m"
+    done
     config_mods "$mods"
   else
     info "  ${C_DIM}沒有安裝 mod，只有全域規則可以設定。要加裝 mod，請再跑一次一般安裝並在選單勾選。${C_RESET}"
@@ -3299,7 +3418,7 @@ run_config() {
     apply_rule_options
     changed=1
   fi
-  if [ -n "$NEW_THEME$NEW_NOTIFY$NEW_REPORT$MOD_TOGGLES" ]; then
+  if [ -n "$NEW_THEME$NEW_NOTIFY$NEW_REPORT$NEW_OPTIONS$MOD_TOGGLES" ]; then
     log_group "mod 設定"
     mod_changed=1
     changed=1
@@ -3308,6 +3427,11 @@ run_config() {
     printf '{"theme": "%s"}\n' "$NEW_THEME" | fs_write "$CONFIG_DIR/theme.json" "（配色 ${NEW_THEME}）"
   [ -z "$NEW_NOTIFY" ] || printf '%s\n' "$NEW_NOTIFY" | fs_write "$CONFIG_DIR/notify.json"
   [ -z "$NEW_REPORT" ] || printf '%s\n' "$NEW_REPORT" | fs_write "$CONFIG_DIR/report.json"
+  while IFS='|' read -r m json; do
+    [ -z "$m" ] || claude_configure "$m" "$json" || true
+  done <<OPTIONS
+$NEW_OPTIONS
+OPTIONS
   for x in $MOD_TOGGLES; do
     run_claude "${x%%:*} ${x#*:} " plugin "${x%%:*}" "$(mod_id "${x#*:}")" -s user || true
   done

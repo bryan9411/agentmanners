@@ -204,6 +204,7 @@ Skill 也一樣：同一個 Skill 會依你選的 AI 各裝一份適合的版本
 | 怎麼展開收合的內容 | 用滑鼠點 `[ 展開 ]` 只打開那一個，再點 `[ 收合 ]` 收回；ctrl+o 一次展開整段對話 |
 | 通知太多、太少，或想關掉 | 跑 `--config` 選單調整門檻秒數或關閉 |
 | 報告想留久一點或短一點 | 跑 `--config` 選單改 am-report 的報告保留天數 |
+| 想改 blast-radius、secret-guard、context-guard 的細項 | 跑 `--config` 選單，或在 Claude Code 輸入 `/plugin` |
 | 通知出不來 | 到 macOS 系統設定 → 通知，確認終端機 App（如 iTerm2）允許通知 |
 | 裝了守門 mod，全域規則還要嗎 | 要。Codex、Antigravity 和桌面版一般聊天不會載入 mod，守門 mod 只是規則的保險 |
 | 在哪裡看已安裝的 mod | Claude Code 裡輸入 `/plugin`；本專案的名稱後面帶 `@agentmanners`，外部 mod 帶 `@claude-code-mods` |
@@ -218,7 +219,7 @@ Skill 也一樣：同一個 Skill 會依你選的 AI 各裝一份適合的版本
 # 更新到最新版（沿用上次的選擇；新版本新增的必裝 Skill 會一併裝上）
 curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.sh | bash -s -- --update
 
-# 設定選單：回報長度、規則範圍、配色、通知門檻、報告保留天數、啟用或停用 mod
+# 設定選單：回報長度、規則範圍、配色、通知門檻、報告保留天數、守門 mod 的細項、啟用或停用 mod
 curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.sh | bash -s -- --config
 
 # 健康檢查：規則、Skills、mod、設定檔有沒有問題（只讀，不改任何檔案）

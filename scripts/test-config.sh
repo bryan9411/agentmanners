@@ -8,7 +8,18 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$WORK/bin"
-printf '#!/bin/sh\nexit 0\n' >"$WORK/bin/claude" # 假的 claude 指令：mod 只會登記，不會真的安裝到 Claude Code
+# 假的 claude 指令：mod 只會登記，不會真的安裝到 Claude Code。
+# plugin configure <id> --json 印出 $WORK/opts/<id>.json；--values-stdin 把 id 與收到的 JSON 記到 $WORK/configure.log
+mkdir -p "$WORK/opts"
+cat >"$WORK/bin/claude" <<SH
+#!/bin/sh
+[ "\$2" = configure ] || exit 0
+case "\$4" in
+  --json) cat "$WORK/opts/\$3.json" 2>/dev/null ;;
+  --values-stdin) printf '%s %s\\n' "\$3" "\$(cat)" >>"$WORK/configure.log" ;;
+esac
+exit 0
+SH
 chmod +x "$WORK/bin/claude"
 export PATH="$WORK/bin:$PATH" WORKFLOW_LOCAL_DIR="$ROOT" NO_COLOR=1
 unset TERM_PROGRAM COLORTERM
@@ -181,6 +192,22 @@ drive "$H" "$WORK/ver.out" xterm "" '\n' '\n' '\n' '\n' || true
 check "提示改用 --update" has "$WORK/ver.out" "版本不同時不在這裡改"
 check "不顯示規則選單" lacks "$WORK/ver.out" "回報長度"
 check "沒有改任何檔案" test "$(snapshot "$H")" = "$before"
+
+echo "mod 細項設定（claude plugin configure）"
+H2="$WORK/home-opts"
+install "$H2" --mods=secret-guard,context-guard
+cat >"$WORK/opts/secret-guard@agentmanners.json" <<'JSON'
+{ "schema": { "useGitleaks": { "type": "boolean", "default": true } },
+  "inputs": { "redactOutput": "true", "useGitleaks": "false", "checkPrompts": "true", "trustedFiles": "" } }
+JSON
+cat >"$WORK/opts/context-guard@agentmanners.json" <<'JSON'
+{ "inputs": { "readGuard": "true", "readLimitKb": "", "trimOutput": "true", "trimKb": "", "mcpServers": "" } }
+JSON
+# 規則不變 → secret-guard：gitleaks 從目前的「關」改成「開」，其他不變 → context-guard：讀檔守門關、讀檔門檻 32、輸出門檻 16、MCP 改成 playwright,figma → mod 開關不變
+drive "$H2" "$WORK/opts.out" xterm "" '\n' j j ' ' '\n' '\n' j ' ' j j j ' ' j j j j j j ' ' '\n' 'playwright,figma\n' '\n' || true
+check "secret-guard 讀到目前的值，只寫入改過的 gitleaks" grep -qxF 'secret-guard@agentmanners {"useGitleaks": "true"}' "$WORK/configure.log"
+check "context-guard 只寫入改過的項目" has "$WORK/configure.log" 'context-guard@agentmanners {"readGuard": "false", "readLimitKb": "32", "trimKb": "16", "mcpServers": "playwright,figma"}'
+check "沒裝的 blast-radius 不顯示設定區" lacks "$WORK/opts.out" "blast-radius 設定"
 
 echo "非互動執行"
 # 脫離終端機執行（setsid），否則在終端機裡跑這個測試時 setup.sh 仍讀得到 /dev/tty，會畫出選單等人按鍵

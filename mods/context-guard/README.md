@@ -53,7 +53,7 @@ MCP 工具只縮設定裡列的（預設 Playwright、Chrome DevTools、GitHub�
 
 ## 設定
 
-在 Claude Code 輸入 `/plugin`，到 context-guard 的設定調整：
+跑 `bash setup.sh --config`，到「context-guard 設定」那一區調整；也可以在 Claude Code 輸入 `/plugin`，到 context-guard 的設定調整。改完重開 Claude Code 對話生效：
 
 | 設定 | 預設 | 說明 |
 |---|---|---|
