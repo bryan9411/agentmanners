@@ -30,7 +30,7 @@
     "mcpServers": {
       "type": "string",
       "title": "MCP servers to trim",
-      "default": "playwright,chrome-devtools,github",
+      "default": "",
       "description": "Comma-separated parts of MCP server names whose long results are trimmed too. Codegraph is never trimmed."
     }
   }

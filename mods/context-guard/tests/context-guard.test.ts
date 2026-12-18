@@ -210,7 +210,7 @@ describe('輸出縮減', () => {
     expect(out).toMatch(/jq/)
   })
 
-  test('設定的 MCP 工具：縮，但留下可以操作的元素 ref', async ($, on) => {
+  test('設定的 MCP 工具：縮，但留下可以操作的元素 ref', { options: { mcpServers: 'playwright' } }, async ($, on) => {
     const snapshot = [
       ...Array.from({ length: 500 }, (_, i) => `- generic [ref=g${i}]: decorative text block number ${i}`),
       '- button "Sign in" [ref=e42]',

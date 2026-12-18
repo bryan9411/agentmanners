@@ -192,10 +192,8 @@ Skill 也一樣：同一個 Skill 會依你選的 AI 各裝一份適合的版本
 
 | mod | 一句話 |
 |---|---|
-| `where-am-i` | 輸入框上方顯示這次的目標、正在做什麼、下一步；每輪會多呼叫一次模型寫摘要 |
 | `md-preview` | 在旁邊面板預覽 AI 改的 Markdown，前後對照（`/md`） |
 | `browser-lanes` | 管理 Playwright 瀏覽器，避免多個 agent 搶同一個；`/browser clean` 關掉殘留的瀏覽器 |
-| `now-playing` | 輸入框上方顯示 Spotify 正在播的歌與歌詞（只支援 macOS） |
 
 **配色**：畫面類 mod 共用一套配色，深色終端機用 Catppuccin Mocha，淺色用 Latte。預設跟著 Claude Code 的 `/theme` 自動選；Claude Code 選「auto」時改看終端機的背景色，看不出來就用深色。想固定一種，跑 [`--config`](#更新設定與移除) 選單。
 
@@ -231,7 +229,7 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 
 想加裝選用的 Skill 或 mod：再跑一次一般安裝，在選單勾選；已裝的不會重複安裝。
 
-只刪部分不想用選單，可以直接指定：`--uninstall --skills=locate,commit --mods=now-playing`（非互動又沒指定時會全部移除）。舊的 `--delete` 還能用，效果等於只刪部分。Skill 會從所有裝過的工具一起刪掉；刪掉的項目之後 `--update` 也不會加回來，想裝回來就再跑一次一般安裝並勾選。
+只刪部分不想用選單，可以直接指定：`--uninstall --skills=locate,commit --mods=turn-notify`（非互動又沒指定時會全部移除）。舊的 `--delete` 還能用，效果等於只刪部分。Skill 會從所有裝過的工具一起刪掉；刪掉的項目之後 `--update` 也不會加回來，想裝回來就再跑一次一般安裝並勾選。
 
 | 項目 | 更新時 | 移除時 |
 |---|---|---|

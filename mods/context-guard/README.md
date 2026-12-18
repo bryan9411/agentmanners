@@ -47,7 +47,7 @@ Claude Code 自己會把超長輸出另存，只給 AI 開頭 2 KB 預覽，錯�
 - 同一個指令在同一個資料夾再跑一次：第二次給全文，避免 AI 一直重跑
 - 存檔失敗時（避免 AI 去找不存在的檔案）
 
-MCP 工具只縮設定裡列的（預設 Playwright、Chrome DevTools、GitHub）。Playwright 的頁面快照會優先保留有 `[ref=…]` 的元素，AI 還能點擊、填寫。CodeGraph 一律不縮，它的輸出本身就有上限，而且是要拿來改程式的原始碼。
+MCP 工具只縮設定裡列的，預設不縮任何 MCP，要自己加（例如 `playwright`）。Playwright 的頁面快照會優先保留有 `[ref=…]` 的元素，AI 還能點擊、填寫。CodeGraph 一律不縮，它的輸出本身就有上限，而且是要拿來改程式的原始碼。
 
 不加任何工具，也不加系統提示，開著不會增加每次對話固定的 Token。有裝 [`am-report`](../am-report/README.md) 的話，報表的「守門」段會顯示擋下幾次整份讀檔、縮了幾次輸出、大約省下多少 KB。
 
@@ -61,7 +61,7 @@ MCP 工具只縮設定裡列的（預設 Playwright、Chrome DevTools、GitHub�
 | Read size limit (KB) | 16 | 超過這個大小的檔案，整份讀取時擋一次 |
 | Trim long command output | 開 | 輸出縮減 |
 | Output limit (KB) | 8 | 輸出超過這個大小才縮；`git diff`／`git show` 至少 32 |
-| MCP servers to trim | `playwright,chrome-devtools,github` | 要縮的 MCP 伺服器，用逗號分隔，比對名稱的一部分 |
+| MCP servers to trim | 空白 | 要縮的 MCP 伺服器，用逗號分隔，比對名稱的一部分 |
 
 ## 注意事項
 

@@ -28,7 +28,7 @@ MOD_FILES=".claude-plugin/plugin.json hooks/hooks.json hooks/register.tsx"
 # 有用到 $.state 的 mod，多一支型別檔（plugin.json 的 types 指向它）
 MODS_WITH_TYPES="diff-view blast-radius secret-guard"
 # 外部 mod：不放在本專案，從 EXT_MARKET_REPO 安裝、更新（不鎖版本，跟著原作者的最新版）
-EXTERNAL_MODS="where-am-i md-preview browser-lanes now-playing"
+EXTERNAL_MODS="md-preview browser-lanes"
 EXT_MARKET_NAME="claude-code-mods"
 EXT_MARKET_REPO="hamzafer/claude-code-mods"
 ALL_MODS="$OPTIONAL_MODS $EXTERNAL_MODS"
@@ -200,7 +200,7 @@ AgentManners 安裝程式 $VERSION
   --config          設定選單：回報長度、規則範圍、mod 配色、通知門檻、報告保留天數、各 mod 的細項、啟用或停用 mod
   --doctor          健康檢查：規則、Skills、mod 是否正常（只讀）
   --uninstall       移除：選單選「全部移除」或「只刪部分 Skill、mod」（全域規則不動）。
-                    加 --skills、--mods 就只刪指定項目，例如 --uninstall --mods=now-playing；
+                    加 --skills、--mods 就只刪指定項目，例如 --uninstall --mods=turn-notify；
                     非互動又沒指定時全部移除
   -h, --help        顯示這份說明
 
@@ -211,7 +211,7 @@ AgentManners 安裝程式 $VERSION
   --tools=a,b       指定工具：claude、antigravity、codex
   --skills=a,b      指定選用 Skills：clarify、locate、quick-fix、idea、mvp-spec、commit、learn
   --mods=a,b        指定選用 mod（只支援 Claude Code）：turn-cards、status-bar、diff-view、code-frame、reply-style、turn-notify、secret-guard、blast-radius、context-guard、am-report；
-                    外部 mod（從 hamzafer/claude-code-mods 安裝）：where-am-i、md-preview、browser-lanes、now-playing
+                    外部 mod（從 hamzafer/claude-code-mods 安裝）：md-preview、browser-lanes
   --report=<長度>    回報長度：short（5 行內，預設）、full（不限行數）
   --rules=<範圍>     全域規則範圍：full（完整，預設）、core（只留核心：拿掉 Scope、Locate）
                     --update 時加上這兩個參數可以改設定，不加就沿用上次的選擇
@@ -512,10 +512,8 @@ mod_desc() {
     blast-radius) echo "執行後救不回來的指令先問你，救得回來的不問（桌面版也生效）" ;;
     context-guard) echo "大檔不整份讀、長輸出只留重點，省 Token（桌面版也生效）" ;;
     am-report) echo "/am-report 報表：Token、花費、有沒有跑檢查、守門 mod 擋了什麼" ;;
-    where-am-i) echo "[外部] 輸入框上方顯示目標、正在做什麼、下一步（每輪多呼叫一次模型）" ;;
     md-preview) echo "[外部] 旁邊面板預覽 AI 改的 Markdown，前後對照（/md）" ;;
     browser-lanes) echo "[外部] 管理 Playwright 瀏覽器，避免多個 agent 搶同一個" ;;
-    now-playing) echo "[外部] 輸入框上方顯示 Spotify 正在播的歌（只支援 macOS）" ;;
     *) echo "" ;;
   esac
 }
@@ -1032,13 +1030,14 @@ resolve_rule_options() {
 }
 
 # radio_draw <游標所在的選項列，-1 表示不顯示> <狀態列文字>
-# 分組單選選單：RADIO_TITLES 是各組標題，MENU_LABELS／RADIO_GROUP／MENU_STATE 是每個選項的文字、所屬組別、是否選中
+# 分組單選選單：RADIO_TITLES 是各組標題，RADIO_HINTS 是標題後的灰字說明（可省略），
+# MENU_LABELS／RADIO_GROUP／MENU_STATE 是每個選項的文字、所屬組別、是否選中
 radio_draw() {
   local cur=$1 msg=$2 n=${#MENU_LABELS[@]} i=0 g=-1 pointer mark
   while [ "$i" -lt "$n" ]; do
     if [ "${RADIO_GROUP[$i]}" != "$g" ]; then
       g=${RADIO_GROUP[$i]}
-      printf '\r\033[2K  %s\n' "${C_BOLD}${RADIO_TITLES[$g]}${C_RESET}" >/dev/tty
+      printf '\r\033[2K  %s\n' "$(radio_title "$g")" >/dev/tty
     fi
     pointer="  "
     [ "$i" != "$cur" ] || pointer="${C_CYAN}❯${C_RESET} "
@@ -1048,6 +1047,13 @@ radio_draw() {
     i=$((i + 1))
   done
   printf '\r\033[2K%s' "$msg" >/dev/tty
+}
+
+# radio_title <組別>：組標題，有 RADIO_HINTS 就接灰字說明
+radio_title() {
+  local hint=""
+  [ "${#RADIO_HINTS[@]}" -le "$1" ] || hint=${RADIO_HINTS[$1]}
+  printf '%s' "${C_BOLD}${RADIO_TITLES[$1]}${C_RESET}${hint:+  ${C_DIM}${hint}${C_RESET}}"
 }
 
 # radio_menu：↑↓ 移動，空白鍵選這一項（同組其他項取消），Enter 確認全部；結果留在 MENU_STATE
@@ -1145,6 +1151,7 @@ select_rule_options() {
   fi
   info "  規則設定（已選好預設值，不需要改就直接按 Enter）："
   RADIO_TITLES=("回報長度" "規則範圍")
+  RADIO_HINTS=()
   MENU_LABELS=()
   MENU_STATE=()
   RADIO_GROUP=()
@@ -2540,6 +2547,7 @@ uninstall_pick() {
   CANCEL_WHAT="移除"
   info "  要移除哪些？"
   RADIO_TITLES=("移除範圍")
+  RADIO_HINTS=()
   MENU_LABELS=()
   MENU_STATE=()
   RADIO_GROUP=()
@@ -2768,7 +2776,7 @@ run_delete() {
   elif [ "$INTERACTIVE" = 1 ] && can_draw_menu; then
     delete_menu "$skills" "$mods"
   else
-    die "非互動模式請用 --skills、--mods 指定要刪除的項目，例如：--uninstall --skills=locate --mods=now-playing"
+    die "非互動模式請用 --skills、--mods 指定要刪除的項目，例如：--uninstall --skills=locate --mods=turn-notify"
   fi
   if [ -z "$DEL_SKILLS" ] && [ -z "$DEL_MODS" ]; then
     info "  沒有勾選任何項目，沒有刪除任何東西。"
@@ -3055,7 +3063,7 @@ config_pick() {
   fi
   local g=0 i k a n=${#MENU_LABELS[@]}
   while [ "$g" -lt "${#RADIO_TITLES[@]}" ]; do
-    info "  ${C_BOLD}${RADIO_TITLES[$g]}${C_RESET}"
+    info "  $(radio_title "$g")"
     i=0
     k=0
     while [ "$i" -lt "$n" ]; do
@@ -3105,6 +3113,7 @@ config_section() {
 
 config_menu_reset() {
   RADIO_TITLES=()
+  RADIO_HINTS=()
   MENU_LABELS=()
   MENU_STATE=()
   RADIO_GROUP=()
@@ -3261,11 +3270,13 @@ radio_add_switch() {
   radio_add "$1" false "關$off" "$2"
 }
 
-# opt_ask <鍵> <標題> <目前的值>：文字設定，直接按 Enter 保留
+# opt_ask <鍵> <標題> <目前的值> <說明> <例子>：文字設定（逗號分隔），直接按 Enter 保留
 opt_ask() {
   local v
-  info "  ${C_BOLD}$2${C_RESET}  ${C_DIM}目前：${3:-（空白）}${C_RESET}"
-  v=$(ask "    輸入新的值（逗號分隔），直接按 Enter 保留，q 取消：" "")
+  info "  ${C_BOLD}$2${C_RESET}  ${C_DIM}$4${C_RESET}"
+  info "    ${C_DIM}目前${C_RESET}  ${3:-${C_DIM}（空白）${C_RESET}}"
+  info "    ${C_DIM}例如${C_RESET}  ${C_DIM}$5${C_RESET}"
+  v=$(ask "    ${C_CYAN}❯${C_RESET} 新的值 ${C_DIM}（逗號分隔；Enter 保留，q 取消）${C_RESET}：" "")
   case "$v" in
     "") return 0 ;;
     q | Q) cancel_install ;;
@@ -3294,6 +3305,7 @@ config_options() {
       c=$(opt_get checkPrompts true)
       s=$(opt_get trustedFiles "")
       RADIO_TITLES=("工具輸出裡的金鑰先遮掉" "有裝 gitleaks 就一起掃描" "檢查你自己送出的訊息")
+      RADIO_HINTS=("其他工具輸出裡的金鑰遮掉才給 AI 看" "加上 gitleaks 的偵測規則，只在本機執行" "你的訊息帶到金鑰或機密檔時，送出前先問")
       radio_add_switch 0 "$a" true
       radio_add_switch 1 "$b" true
       radio_add_switch 2 "$c" true
@@ -3301,7 +3313,7 @@ config_options() {
       opt_set redactOutput "$a" "$(radio_value 0)"
       opt_set useGitleaks "$b" "$(radio_value 1)"
       opt_set checkPrompts "$c" "$(radio_value 2)"
-      opt_ask trustedFiles "不用詢問的檔案（例如 .env.test, certs/dev.pem）" "$s"
+      opt_ask trustedFiles "不用詢問的檔案" "$s" "不含真機密的檔案，碰到時不再先問" ".env.test, certs/dev.pem"
       ;;
     context-guard)
       config_section "context-guard 設定" "大檔與長輸出不整包進上下文"
@@ -3309,8 +3321,12 @@ config_options() {
       b=$(opt_get readLimitKb 16)
       c=$(opt_get trimOutput true)
       d=$(opt_get trimKb 8)
-      s=$(opt_get mcpServers "playwright,chrome-devtools,github")
+      s=$(opt_get mcpServers "")
       RADIO_TITLES=("整份讀大檔先擋一次" "讀檔門檻" "縮短長輸出" "輸出門檻")
+      RADIO_HINTS=("AI 沒指定範圍讀大檔時，先給大小和大綱，讓它只讀需要的段落"
+        "檔案超過這個大小，整份讀取才會被擋"
+        "長 log 只給 AI 第一個錯誤、開頭和結尾，全文另存可補看"
+        "指令輸出超過這個大小才縮（git diff 至少 32 KB）")
       radio_add_switch 0 "$a" true
       radio_add_numbers 1 "$b" "8:8 KB" "16:16 KB ${C_DIM}預設${C_RESET}" "32:32 KB" "64:64 KB"
       radio_add_switch 2 "$c" true
@@ -3320,7 +3336,7 @@ config_options() {
       opt_set readLimitKb "$b" "$(radio_value 1)"
       opt_set trimOutput "$c" "$(radio_value 2)"
       opt_set trimKb "$d" "$(radio_value 3)"
-      opt_ask mcpServers "也要縮短輸出的 MCP（伺服器名稱的一部分）" "$s"
+      opt_ask mcpServers "也要縮短輸出的 MCP" "$s" "這些 MCP 的輸出也縮短；只比對名稱，不會安裝 MCP" "playwright, figma"
       ;;
   esac
   info ""
