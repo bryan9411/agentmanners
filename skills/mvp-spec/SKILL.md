@@ -76,7 +76,8 @@ At most 50 lines in total, exactly these four sections in this order:
 ## Step 5: Offer task cards
 
 1. Ask in Traditional Chinese (Taiwan) whether to split `SPEC.md` into 任務卡, with a one-line recommendation: skip when the SPEC has 5 or fewer tasks and no unproven technical assumption; otherwise split.
-2. Wait for the answer. If no, go to Finish.
+2. In the same message, ask whether to add 驗收測試 to the cards: tests for the core flow, written first and reviewed by the user before any feature is built. One-line recommendation: add them when a mistake in the core flow would be costly or hard to notice (payments, permissions, data migration); otherwise skip.
+3. Wait for the answers. If the user declines 任務卡, go to Finish (驗收測試 need the cards). If they accept without mentioning 驗收測試, leave those out.
 
 ## Step 6: Write task cards (only if the user agreed)
 
@@ -89,8 +90,16 @@ Goal: each later session reads only `docs/PLAN.md` and one card, implements that
 - Later phases follow the SPEC phases and still end in something runnable. Do not edit `SPEC.md`.
 - List in `Uses:` the files the card must read, from dep cards or the current codebase (e.g. types from a dep card); omit if none.
 - Keep pure logic in its own testable modules so "Done when" can name a single test file.
+- Only if the user agreed to 驗收測試: add one acceptance card `(A)` right before the first feature card of Phase 1.
+  - It writes tests only, at most 5, for the SPEC Goal and what could look fine and still be wrong. They go in `tests/acceptance/`, or the folder the test runner requires.
+  - Tests go through real flows from the outside (HTTP, UI, CLI) and never import modules that don't exist yet, so lint and typecheck still pass.
+  - Its "Done when": each test fails because the feature is missing, not because of a setup error; the user has reviewed the tests and replied `OK`.
+  - Name each acceptance test in the "Done when" of the card that should make it pass. Other cards don't have to make it pass.
+  - If it needs a new test tool (e.g. Playwright), mark the card `⚠`.
 - Mark `⚠` on a card that adds a dependency or needs a product decision, saying which; the implementer asks before coding.
 - "Done when" must be measurable: a test file, a command, or an observable behavior, with numbers where possible.
+
+Leave the `(A)` line out of `docs/PLAN.md` when there is no acceptance card.
 
 1. Preview only `docs/PLAN.md` and the card count; wait for `OK`. On requested changes, revise and preview again.
 2. If `docs/PLAN.md` or `docs/tasks/` already exists, say so in the preview and ask before overwriting.
@@ -102,6 +111,7 @@ Goal: each later session reads only `docs/PLAN.md` and one card, implements that
 # <Project> Build Plan
 
 How to continue: take the first unchecked card whose deps are ticked; read only that card and the files it names; implement only that card (one commit); run its "Done when"; tick it here and record decisions in its Findings. If a spike (S) disproves an assumption, stop and propose a SPEC/PLAN change.
+(A) = acceptance tests: write only the tests, show them and why each fails, then stop; commit and tick only after the user replies OK. Later cards must not edit, skip, or weaken these tests; if one looks wrong, stop and ask.
 ⚠ = ask the user before coding (new dependency or product decision).
 
 ## Phase 0: Foundation + risk spikes
@@ -133,4 +143,8 @@ Report briefly in Traditional Chinese (Taiwan), covering only:
 - `SPEC.md` written and its line count.
 - Starter mode: 初始專案 created, with lint/typecheck/test results. Otherwise: 初始專案 skipped because the folder is not empty.
 - 任務卡: `docs/PLAN.md` and N cards written, or skipped.
+- 驗收測試 (only if added): which card writes them, and that the user reviews them before any feature is built.
+<!-- TOOL:claude -->
+  Also mention that, once those tests are committed, the user can add `Edit(/tests/acceptance/**)` (use the actual folder) to `permissions.deny` in the project's `.claude/settings.json` so Claude's edit tools can't change them; scripts and shell commands still might. Do not add it yourself.
+<!-- /TOOL -->
 - Next: commit, then open a new conversation and run `/init-project`; then start the first task of Phase 1, or with 任務卡 just say「請繼續實作」.

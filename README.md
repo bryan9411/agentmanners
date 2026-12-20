@@ -94,7 +94,7 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 | [`/clarify`](skills/clarify/README.md) | 需求模糊時，只問缺的部分（最多 3 題），改寫成清楚的指令，回 `OK` 才執行 | `/clarify 幫我修登入閃退` |
 | [`/quick-fix`](skills/quick-fix/README.md) | 貼上錯誤訊息，找出根因並用最小改動修好 | `/quick-fix TypeError: ...` |
 | [`/idea`](skills/idea/README.md) | 討論點子：每次問 1 到 2 題並附選項與建議，必談效能與資安，判斷可行性與台灣變現機率，產出給 `/mvp-spec` 用的簡報 | `/idea 團購記帳網站` |
-| [`/mvp-spec`](skills/mvp-spec/README.md) | 規劃新專案：50 行內的 `SPEC.md`，空資料夾會建好初始專案，可拆成任務卡 | `/mvp-spec 團購記帳網站，Next.js + Supabase` |
+| [`/mvp-spec`](skills/mvp-spec/README.md) | 規劃新專案：50 行內的 `SPEC.md`，空資料夾會建好初始專案，可拆成任務卡，並可選擇先寫驗收測試 | `/mvp-spec 團購記帳網站，Next.js + Supabase` |
 | [`/commit`](skills/commit/README.md) | 照固定格式 commit，不加 AI 署名，只 commit 不 push | `/commit` |
 | [`/learn`](skills/learn/README.md) | 學任何主題：確認程度、上網查現況後規劃課程，建立家教式學習環境 | `/learn nodejs`、`/learn 如何買股` |
 
@@ -245,15 +245,26 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 | 做法 | 優點 | 缺點 |
 |---|---|---|
 | 安裝 `secret-guard` mod（建議） | 外流前先問你，可以選擋下、只給遮蔽版或允許；除了 `.env` 也涵蓋 SSH、雲端、K8s 等機密檔；`.env.example` 照常可讀 | 只支援 Claude Code；刻意繞過的寫法不保證攔到 |
-| 自己在 `~/.claude/settings.json` 加設定（如下） | 不用裝 mod | 會連 `.env.example` 一起擋；只能擋常見寫法 |
+| 自己在 `~/.claude/settings.json` 加設定（如下） | 不用裝 mod | 只能擋常見寫法；只管啟動時所在的資料夾和底下的子資料夾；`cat .env.example` 也會被擋（AI 用讀檔工具讀則可以） |
 
 ```json
 {
   "permissions": {
-    "deny": ["Read(./.env)", "Read(./.env.*)", "Bash(cat .env*)", "Bash(printenv*)", "Bash(env)"]
+    "deny": [
+      "Read(.env)",
+      "Read(.env.*)",
+      "Read(!.env.example)",
+      "Bash(cat .env*)",
+      "Bash(printenv*)",
+      "Bash(env)"
+    ]
   }
 }
 ```
+
+`Read(!.env.example)` 是排除，要放在 `Read(.env.*)` 後面才有效（[官方說明](https://code.claude.com/docs/en/permissions)）。
+
+這兩種做法都不是沙盒：腳本或套件自己去讀檔時攔不到。要更嚴格，在 Claude Code 輸入 `/sandbox` 開啟沙盒。
 
 `setup.sh` 不會自動修改 `settings.json`。
 
