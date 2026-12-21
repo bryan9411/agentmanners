@@ -1160,6 +1160,7 @@ rule_scope_details() {
   info "    ${C_BOLD}核心規則${C_RESET}（兩種都有）"
   info "      先問再做  ${C_DIM}改資料庫結構、加套件、刪改既有 API、動到權限或金流，先等你同意${C_RESET}"
   info "      寫程式    ${C_DIM}先找現有元件重用；驗證輸入、檢查權限，不為了能跑就關掉資安防護${C_RESET}"
+  info "      註解      ${C_DIM}只在接手的人可能看不懂的地方寫，一看就懂的不寫${C_RESET}"
   info "      修 bug    ${C_DIM}追到根源再改，不改測試來過關；同一個錯修 2 次沒好就停下來問${C_RESET}"
   info "      驗證      ${C_DIM}lint、typecheck、相關測試都通過才算完成；查證過才寫，不憑記憶${C_RESET}"
   info "      回報      ${C_DIM}用簡短繁體中文，列出改了哪些檔、跑了哪些檢查和結果${C_RESET}"
@@ -1174,7 +1175,8 @@ rule_scope_details() {
   info ""
   info "    ${C_BOLD}可選規則${C_RESET}（預設不加，和規則範圍無關）"
   info "      UI 邏輯與畫面分開  ${C_DIM}return／template 只描述畫面，簡單運算可以留著；${C_RESET}"
-  info "                         ${C_DIM}分支超過約 3 行或三元巢狀就抽出去，命名 maybeRenderX／renderX 或拆子元件${C_RESET}"
+  info "                         ${C_DIM}分支超過約 3 行或三元巢狀就抽出去，命名 maybeRenderX／renderX 或拆子元件；${C_RESET}"
+  info "                         ${C_DIM}優先於專案既有習慣，專案規則或 lint 明確要求才照專案${C_RESET}"
   info ""
 }
 
