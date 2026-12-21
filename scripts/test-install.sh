@@ -57,7 +57,8 @@ install "$H" claude,antigravity,codex --mods="$MODS" & p1=$!
 install "$WORK/claude" claude --mods="$MODS" & p2=$!
 install "$WORK/core" claude,antigravity,codex --rules=core & p3=$!
 install "$WORK/codex" codex & p4=$!
-for p in $p1 $p2 $p3 $p4; do wait "$p"; done
+install "$WORK/ui" claude,codex --rules=core --rule-addons=ui-render & p5=$!
+for p in $p1 $p2 $p3 $p4 $p5; do wait "$p"; done
 check "安裝成功" true
 
 echo "規則：共用基礎規則 + 各 AI 補充"
@@ -75,6 +76,25 @@ check "只裝 Codex 跟三個一起裝的 AGENTS.md 相同" cmp -s "$X" "$WORK/c
 check "核心規則：Codex 拿掉 Locate" lacks "$WORK/core/.codex/AGENTS.md" "## Locate"
 check "核心規則：Codex 補充規則還在" in_block "$WORK/core/.codex/AGENTS.md" "## Guardrails"
 check "核心規則：Claude Code 沒有補充規則" lacks "$WORK/core/.claude/CLAUDE.md" "## Guardrails"
+
+echo "可選規則：預設不加，選了才插進 WORKFLOW 區塊"
+check "預設沒有 UI 可選規則" lacks "$C" "## UI Code"
+check "Claude Code 有 UI 可選規則" in_block "$WORK/ui/.claude/CLAUDE.md" "## UI Code"
+check "Codex 有 UI 可選規則" in_block "$WORK/ui/.codex/AGENTS.md" "## UI Code"
+check "Codex 補充規則還在" in_block "$WORK/ui/.codex/AGENTS.md" "## Guardrails"
+check "可選規則和核心範圍可以一起用" lacks "$WORK/ui/.codex/AGENTS.md" "## Locate"
+check "可選規則沒有留下模板變數" no_template_left "$WORK/ui/.claude/CLAUDE.md" "$WORK/ui/.codex/AGENTS.md"
+check "安裝紀錄有 rule_addons=ui-render" grep -qx "rule_addons=ui-render" "$WORK/ui/.config/agentmanners/manifest"
+setup "$WORK/ui" --update --yes
+check "更新沿用可選規則" in_block "$WORK/ui/.claude/CLAUDE.md" "## UI Code"
+setup "$WORK/ui" --update --yes --rule-addons=none
+check "--rule-addons=none 拿掉可選規則" lacks "$WORK/ui/.claude/CLAUDE.md" "## UI Code"
+check "拿掉後跟沒選時一樣" cmp -s "$WORK/ui/.codex/AGENTS.md" "$WORK/core/.codex/AGENTS.md"
+if setup "$WORK/ui-bad" --yes --force --tools=claude --rule-addons=nope; then
+  fail "不認得的可選規則卻能安裝"
+else
+  check "不認得的可選規則會被拒絕" has "$WORK/ui-bad.log" "--rule-addons 有不認得的規則"
+fi
 
 echo "Skill：每個 AI 裝自己的版本"
 for s in $ALL_SKILLS; do

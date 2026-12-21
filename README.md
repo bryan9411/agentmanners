@@ -140,8 +140,9 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 | 設定 | 選項 | 參數 |
 |---|---|---|
 | 規則範圍 | 完整（預設）：上面全部規則，包含「修改範圍」和「找程式碼」／核心：不含這兩條，其他都一樣 | `--rules=full`、`--rules=core` |
+| 可選規則：UI 邏輯與畫面分開 | 預設不加。return／template 只描述畫面：預設值、呼叫一次函式、一個簡單條件可以留在原地，多個條件組合或串好幾步的運算先存成有名字的變數；任一分支超過約 3 行或三元運算巢狀就抽出去，可能不顯示的命名 `maybeRenderX`，一定顯示的命名 `renderX`，框架習慣子元件就拆子元件；專案有自己的慣例時照專案的 | `--rule-addons=ui-render`、`--rule-addons=none` |
 
-- 例如：`bash setup.sh --update --rules=core`。
+- 例如：`bash setup.sh --update --rules=core`、`bash setup.sh --update --rule-addons=ui-render`。
 
 **各 AI 的差別**：三個 AI 共用同一份基礎規則；Antigravity、Codex 沒有 mod 可以守門，另外加一段補充規則，Claude Code 則交給守門類 mod 擋。
 
@@ -215,7 +216,7 @@ Skill 也一樣：同一個 Skill 會依你選的 AI 各裝一份適合的版本
 # 更新到最新版（沿用上次的選擇；新版本新增的必裝 Skill 會一併裝上）
 curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.sh | bash -s -- --update
 
-# 設定選單：規則範圍、配色、通知門檻、報告保留天數、守門 mod 的細項、啟用或停用 mod
+# 設定選單：規則範圍、可選規則、配色、通知門檻、報告保留天數、守門 mod 的細項、啟用或停用 mod
 curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.sh | bash -s -- --config
 
 # 健康檢查：規則、Skills、mod、設定檔有沒有問題（只讀，不改任何檔案）

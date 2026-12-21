@@ -41,6 +41,7 @@ If the user corrects the same behavior twice, propose one line for the project's
 - Never disable TLS verification or CSRF protection, or set CORS to `*`, just to make something work.
 - In functions you changed, remove what is now dead: unused hook dependencies, locals, unreachable branches.
 - Remove a file-level import or helper only if nothing else in the file uses it; never remove anything exported, list it in the report instead.
+{{RULE_ADDONS}}
 
 ## Verify
 Facts:

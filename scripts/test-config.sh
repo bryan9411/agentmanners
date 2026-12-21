@@ -137,9 +137,12 @@ install "$WORK/ref-full" &
 p2=$!
 install "$WORK/ref-core" --rules=core &
 p3=$!
+install "$WORK/ref-full-ui" --rule-addons=ui-render &
+p4=$!
 wait "$p1"
 wait "$p2"
 wait "$p3"
+wait "$p4"
 check "安裝成功" true
 check "安裝完成時印出開啟 --config 的指令" has "$H.log" "bash $ROOT/setup.sh --config"
 
@@ -177,14 +180,15 @@ check "顯示預演結束" has "$WORK/dry.out" "預演結束，沒有寫入任�
 check "沒有改任何檔案" test "$(snapshot "$H")" = "$before"
 
 echo "畫不出選單的終端機（TERM=dumb）：輸入編號"
-# 規則範圍 1（完整）→ 配色不變 → 通知 6（關閉）→ 保留天數不變
-drive "$H" "$WORK/dumb.out" dumb "" '1\n' '\n' '6\n' '\n' || true
+# 規則範圍 1（完整）→ 可選規則 UI 1（開）→ 配色不變 → 通知 6（關閉）→ 保留天數不變
+drive "$H" "$WORK/dumb.out" dumb "" '1\n' '1\n' '\n' '6\n' '\n' || true
 for f in $RULE_FILES; do
-  [ "$f" = .claude/CLAUDE.md ] || check "$f 跟完整規則安裝一致" same "$H/$f" "$WORK/ref-full/$f"
+  [ "$f" = .claude/CLAUDE.md ] || check "$f 跟完整規則＋UI 可選規則安裝一致" same "$H/$f" "$WORK/ref-full-ui/$f"
 done
 tail -n +2 "$H/.claude/CLAUDE.md" >"$WORK/claude.md"
-check ".claude/CLAUDE.md 跟完整規則安裝一致" same "$WORK/claude.md" "$WORK/ref-full/.claude/CLAUDE.md"
+check ".claude/CLAUDE.md 跟完整規則＋UI 可選規則安裝一致" same "$WORK/claude.md" "$WORK/ref-full-ui/.claude/CLAUDE.md"
 check "安裝紀錄改成 rules=full" grep -qx "rules=full" "$CFG/manifest"
+check "安裝紀錄改成 rule_addons=ui-render" grep -qx "rule_addons=ui-render" "$CFG/manifest"
 check "notify.json 寫成關閉通知" test "$(cat "$CFG/notify.json" 2>/dev/null)" = '{"enabled": false, "seconds": 120}'
 
 echo "安裝版本跟 setup.sh 不同"

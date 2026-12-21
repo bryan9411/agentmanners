@@ -57,10 +57,15 @@ OPT_TOOLS=""          # --tools=a,b
 OPT_SKILLS=""         # --skills=a,b
 OPT_MODS=""           # --mods=a,b
 OPT_RULES=""          # --rules=full|core
+OPT_RULE_ADDONS=""    # --rule-addons=a,b|none
+OPT_RULE_ADDONS_SET=0 # 1：有給 --rule-addons（none 代表全部不加）
 INTERACTIVE=0
 
 # 全域規則選項（預設值等於舊版行為）
 RULE_SCOPE="full"     # 規則範圍：full | core（拿掉 Scope、Locate）
+# 可選規則：rules/addons/<名稱>.en.md，預設都不加；選了就插在全域規則的 {{RULE_ADDONS}} 那一行
+ALL_RULE_ADDONS="ui-render"
+RULE_ADDONS=""        # 選了的可選規則，以空白分隔
 
 # 選單結果：以空白分隔
 DETECTED_TOOLS=""
@@ -195,7 +200,7 @@ AgentManners 安裝程式 $VERSION
 
 常用：
   --update          沿用上次的選擇，更新到這個版本
-  --config          設定選單：規則範圍、mod 配色、通知門檻、報告保留天數、各 mod 的細項、啟用或停用 mod
+  --config          設定選單：規則範圍、可選規則、mod 配色、通知門檻、報告保留天數、各 mod 的細項、啟用或停用 mod
   --doctor          健康檢查：規則、Skills、mod 是否正常（只讀）
   --uninstall       移除：選單選「全部移除」或「只刪部分 Skill、mod」（全域規則不動）。
                     加 --skills、--mods 就只刪指定項目，例如 --uninstall --mods=turn-notify；
@@ -211,6 +216,8 @@ AgentManners 安裝程式 $VERSION
   --mods=a,b        指定選用 mod（只支援 Claude Code）：turn-cards、status-bar、diff-view、code-frame、reply-style、turn-notify、secret-guard、blast-radius、context-guard、am-report、skill-args；
                     外部 mod（從 hamzafer/claude-code-mods 安裝）：md-preview、browser-lanes
   --rules=<範圍>     全域規則範圍：full（完整，預設）、core（不含「修改範圍」和「找程式碼」兩條）
+                    --update 時加上這個參數可以改設定，不加就沿用上次的選擇
+  --rule-addons=a,b 加入可選規則（預設不加）：ui-render（UI 程式碼的邏輯與畫面分開）；none 代表全部不加。
                     --update 時加上這個參數可以改設定，不加就沿用上次的選擇
   --ref=<tag|分支>   從指定的 tag 或分支下載（預設 ${VERSION}），例如測試用 --ref=main
 
@@ -1019,8 +1026,29 @@ resolve_rule_options() {
   if [ -f "$MANIFEST_FILE" ]; then
     v=$(manifest_field rules)
     case "$v" in full | core) RULE_SCOPE=$v ;; esac
+    resolve_choices "$(manifest_field rule_addons)" "$ALL_RULE_ADDONS" 0
+    RULE_ADDONS=$CHOICES
   fi
   [ -z "$OPT_RULES" ] || RULE_SCOPE=$OPT_RULES
+  if [ "$OPT_RULE_ADDONS_SET" = 1 ]; then
+    resolve_choices "$OPT_RULE_ADDONS" "$ALL_RULE_ADDONS" 0
+    RULE_ADDONS=$CHOICES
+  fi
+}
+
+# rule_addon_label <名稱>：可選規則在選單和摘要上的名稱
+rule_addon_label() {
+  case "$1" in
+    ui-render) echo "UI 邏輯與畫面分開" ;;
+    *) echo "$1" ;;
+  esac
+}
+
+# rule_addons_text：摘要用的可選規則清單，沒選就印「無」
+rule_addons_text() {
+  local a out=""
+  for a in $RULE_ADDONS; do out="${out:+${out}、}$(rule_addon_label "$a")"; done
+  printf '%s' "${out:-無}"
 }
 
 # radio_draw <游標所在的選項列，-1 表示不顯示> <狀態列文字>
@@ -1144,14 +1172,37 @@ rule_scope_details() {
   info "      找程式碼  ${C_DIM}已知檔名、函式名或錯誤訊息：直接搜尋，只讀相關段落${C_RESET}"
   info "                ${C_DIM}不知道在哪、要查呼叫關係或改動影響：有 CodeGraph 索引就先用它查${C_RESET}"
   info ""
+  info "    ${C_BOLD}可選規則${C_RESET}（預設不加，和規則範圍無關）"
+  info "      UI 邏輯與畫面分開  ${C_DIM}return／template 只描述畫面，簡單運算可以留著；${C_RESET}"
+  info "                         ${C_DIM}分支超過約 3 行或三元巢狀就抽出去，命名 maybeRenderX／renderX 或拆子元件${C_RESET}"
+  info ""
 }
 
-# radio_add_rule_scope：規則範圍這一組的標題和選項
+# radio_add_rule_scope：規則範圍這一組（組別 0），每個可選規則各一組開關（組別 1 起）
 radio_add_rule_scope() {
+  local a g=1 cur
   RADIO_TITLES=("規則範圍")
   RADIO_HINTS=("寫進全域規則檔，AI 在每個專案都會遵守")
   radio_add 0 full "完整 ${C_DIM}${RULE_HINT_FULL}${C_RESET}" "$RULE_SCOPE"
   radio_add 0 core "核心 ${C_DIM}${RULE_HINT_CORE}${C_RESET}" "$RULE_SCOPE"
+  for a in $ALL_RULE_ADDONS; do
+    RADIO_TITLES+=("可選規則：$(rule_addon_label "$a")")
+    RADIO_HINTS+=("")
+    if has_word "$RULE_ADDONS" "$a"; then cur=true; else cur=false; fi
+    radio_add_switch "$g" "$cur" false
+    g=$((g + 1))
+  done
+}
+
+# rule_options_from_menu：從選單結果讀回規則範圍和可選規則
+rule_options_from_menu() {
+  local a g=1
+  RULE_SCOPE=$(radio_value 0)
+  RULE_ADDONS=""
+  for a in $ALL_RULE_ADDONS; do
+    [ "$(radio_value "$g")" != true ] || RULE_ADDONS="${RULE_ADDONS:+$RULE_ADDONS }$a"
+    g=$((g + 1))
+  done
 }
 
 # 沒辦法畫選單時（TERM=dumb）：輸入編號，直接按 Enter 沿用括號裡的選擇
@@ -1163,13 +1214,24 @@ rule_options_text() {
   info "    核心：${RULE_HINT_CORE}"
   a=$(ask "    規則範圍 1) 完整 2) 核心（$([ "$RULE_SCOPE" = core ] && echo 核心 || echo 完整)）：" "")
   case "$a" in 1) RULE_SCOPE=full ;; 2) RULE_SCOPE=core ;; esac
+  local x cur picked=""
+  for x in $ALL_RULE_ADDONS; do
+    if has_word "$RULE_ADDONS" "$x"; then cur=開; else cur=關; fi
+    a=$(ask "    可選規則「$(rule_addon_label "$x")」1) 開 2) 關（${cur}）：" "")
+    case "$a" in
+      1) cur=開 ;;
+      2) cur=關 ;;
+    esac
+    [ "$cur" != 開 ] || picked="${picked:+$picked }$x"
+  done
+  RULE_ADDONS=$picked
 }
 
 # 安裝時的規則設定：預先選好目前的值（第一次安裝就是預設值），直接按 Enter 就沿用
 select_rule_options() {
   resolve_rule_options
   [ "$INTERACTIVE" = 1 ] || return 0
-  [ -z "$OPT_RULES" ] || return 0
+  [ -z "$OPT_RULES" ] && [ "$OPT_RULE_ADDONS_SET" = 0 ] || return 0
   gap
   if ! can_draw_menu; then
     rule_options_text
@@ -1183,7 +1245,7 @@ select_rule_options() {
   rule_scope_details
   radio_add_rule_scope
   radio_menu
-  RULE_SCOPE=$(radio_value 0)
+  rule_options_from_menu
   info ""
 }
 
@@ -1199,7 +1261,7 @@ print_selection() {
   info "  ${C_DIM}工具${C_RESET}    $tools"
   info "  ${C_DIM}Skills${C_RESET}  $skills"
   [ -z "$mods" ] || info "  ${C_DIM}mod${C_RESET}     $mods"
-  info "  ${C_DIM}規則${C_RESET}    $([ "$RULE_SCOPE" = core ] && echo 核心規則 || echo 完整規則)"
+  info "  ${C_DIM}規則${C_RESET}    $([ "$RULE_SCOPE" = core ] && echo 核心規則 || echo 完整規則)，可選規則：$(rule_addons_text)"
 }
 
 # ---------------------------------------------------------------------------
@@ -1260,6 +1322,9 @@ fetch_file() {
   fi
 }
 
+# stage_files 接好的可選規則檔（沒選就是空字串）
+RULE_ADDONS_FILE=""
+
 # render_template 依工具算好的值（快取）
 RT_TOOL="" RT_RULE_NAME="" RT_SKILLS_DIR="" RT_LOCAL_FILE="" RT_LOCAL_LINE=""
 
@@ -1268,6 +1333,7 @@ RT_TOOL="" RT_RULE_NAME="" RT_SKILLS_DIR="" RT_LOCAL_FILE="" RT_LOCAL_LINE=""
 # <!-- SECTION:x --> 段落在 --rules=core 時拿掉；{{LOCAL_RULE_LINE}} 所在行整行換成規則行，值為空則刪除該行
 # <!-- TOOL:a,b --> 到 <!-- /TOOL --> 的段落只留給列出的工具（整行標記，不可巢狀）
 # {{TOOL_RULES}} 所在行整行換成 <補充規則檔>（已渲染好的檔案）的內容；沒給就刪除該行
+# {{RULE_ADDONS}} 所在行整行換成 RULE_ADDONS_FILE（選了的可選規則）的內容；沒選就刪除該行
 render_template() {
   local src=$1 tool=$2 out=$3 trules=${4:-} rule_name local_file local_line skills_dir
   # 同一個工具會連續渲染好幾份，工具相關的值只算一次
@@ -1283,7 +1349,7 @@ render_template() {
   [ -d "$DIR_OF" ] || mkdir -p "$DIR_OF"
   # 用 index/substr 取代 gsub，避免替換值中的 & 或 \ 被當成特殊字元
   if ! awk -v rule="$rule_name" -v lfile="$local_file" -v lline="$local_line" -v sdir="$skills_dir" \
-    -v scope="$RULE_SCOPE" -v tool="$tool" -v trules="$trules" '
+    -v scope="$RULE_SCOPE" -v tool="$tool" -v trules="$trules" -v addons="$RULE_ADDONS_FILE" '
     function repl(s, from, to,    i, res) {
       res = ""
       while ((i = index(s, from)) > 0) {
@@ -1307,6 +1373,10 @@ render_template() {
     index($0, "{{TOOL_RULES}}") > 0 {
       if (trules != "") { while ((getline l < trules) > 0) print l; close(trules) }
       blank = 0
+      next
+    }
+    index($0, "{{RULE_ADDONS}}") > 0 {
+      if (addons != "") { while ((getline l < addons) > 0) print l; close(addons) }
       next
     }
     # 選用段落：<!-- SECTION:x --> 到 <!-- /SECTION:x -->，core 時整段拿掉；標記行本身一律不輸出
@@ -1384,6 +1454,17 @@ stage_files() {
   for t in $SELECTED_TOOLS; do
     ! tool_has_rules "$t" || fetch_file "rules/$t.en.md"
   done
+  # 可選規則先接成一個檔案，渲染全域規則時整段插進 {{RULE_ADDONS}}
+  RULE_ADDONS_FILE=""
+  if [ -n "$RULE_ADDONS" ]; then
+    mkdir -p "$RENDER_DIR"
+    RULE_ADDONS_FILE="$RENDER_DIR/rule-addons.md"
+    : >"$RULE_ADDONS_FILE"
+    for t in $RULE_ADDONS; do
+      fetch_file "rules/addons/$t.en.md"
+      cat "$SRC_DIR/rules/addons/$t.en.md" >>"$RULE_ADDONS_FILE"
+    done
+  fi
   for s in $SELECTED_SKILLS; do
     fetch_file "skills/$s/SKILL.md"
   done
@@ -1550,7 +1631,7 @@ manifest_begin() {
 
   {
     printf 'version=%s\ntools=%s\nskills=%s\nmods=%s\nknown=%s\n' "$VERSION" "$tools" "$skills" "$mods" "$(known_items "$tools")"
-    printf 'rules=%s\n' "$RULE_SCOPE"
+    printf 'rules=%s\nrule_addons=%s\n' "$RULE_SCOPE" "$RULE_ADDONS"
     if [ -f "$MANIFEST_FILE" ]; then
       awk 'index($0, "|") > 0 && !seen[$0]++' "$MANIFEST_FILE"
     fi
@@ -1632,15 +1713,16 @@ load_manifest() {
 
 # 更新完成後才改 version 與 known，中途失敗時 manifest 仍是舊版號
 manifest_set_version() {
-  awk -v v="$VERSION" -v k="$(known_items "$(manifest_field tools)")" -v rs="$RULE_SCOPE" '
+  awk -v v="$VERSION" -v k="$(known_items "$(manifest_field tools)")" -v rs="$RULE_SCOPE" -v ra="$RULE_ADDONS" '
     !dv && index($0, "version=") == 1 { print "version=" v; dv = 1; next }
     !dk && index($0, "known=") == 1 { print "known=" k; dk = 1; next }
     index($0, "lang=") == 1 || index($0, "report=") == 1 { next }  # 舊版的語言、回報長度設定，已移除
     !ds && index($0, "rules=") == 1 { print "rules=" rs; ds = 1; next }
+    !da && index($0, "rule_addons=") == 1 { print "rule_addons=" ra; da = 1; next }
     { print }
     END {
       if (!dv) print "version=" v; if (!dk) print "known=" k
-      if (!ds) print "rules=" rs
+      if (!ds) print "rules=" rs; if (!da) print "rule_addons=" ra
     }' \
     "$MANIFEST_FILE" >"$TMP_DIR/manifest.new"
   fs_write "$MANIFEST_FILE" "（版本 $OLD_VERSION → ${VERSION}）" <"$TMP_DIR/manifest.new"
@@ -3143,11 +3225,12 @@ config_rules() {
   RULES_CHANGED=0
   resolve_rule_options
   OLD_RULE_SCOPE=$RULE_SCOPE
+  OLD_RULE_ADDONS=$RULE_ADDONS
   config_section "全域規則" "三個工具共用，改完開新對話生效"
   installed=$(manifest_field version)
   if [ "$installed" != "$VERSION" ]; then
     info "    ${C_DIM}已安裝 ${installed:-（未知版本）}，這份 setup.sh 是 ${VERSION}，版本不同時不在這裡改，以免規則跟 Skills 版本不一致。${C_RESET}"
-    info "    ${C_DIM}請改用：bash setup.sh --update --rules=full|core${C_RESET}"
+    info "    ${C_DIM}請改用：bash setup.sh --update --rules=full|core --rule-addons=ui-render|none${C_RESET}"
     info ""
     return 0
   fi
@@ -3155,8 +3238,8 @@ config_rules() {
   rule_scope_details
   radio_add_rule_scope
   config_pick
-  RULE_SCOPE=$(radio_value 0)
-  [ "$RULE_SCOPE" = "$OLD_RULE_SCOPE" ] || RULES_CHANGED=1
+  rule_options_from_menu
+  [ "$RULE_SCOPE" = "$OLD_RULE_SCOPE" ] && [ "$RULE_ADDONS" = "$OLD_RULE_ADDONS" ] || RULES_CHANGED=1
 }
 
 config_theme() {
@@ -3240,13 +3323,14 @@ apply_rule_options() {
     write_rule_block "$t"
   done
   log_group "安裝紀錄"
-  awk -v rs="$RULE_SCOPE" '
+  awk -v rs="$RULE_SCOPE" -v ra="$RULE_ADDONS" '
     index($0, "report=") == 1 { next }  # 舊版的回報長度設定，已移除
     !ds && index($0, "rules=") == 1 { print "rules=" rs; ds = 1; next }
+    !da && index($0, "rule_addons=") == 1 { print "rule_addons=" ra; da = 1; next }
     { print }
-    END { if (!ds) print "rules=" rs }' \
+    END { if (!ds) print "rules=" rs; if (!da) print "rule_addons=" ra }' \
     "$MANIFEST_FILE" >"$TMP_DIR/manifest.new"
-  fs_write "$MANIFEST_FILE" "（規則範圍 ${RULE_SCOPE}）" <"$TMP_DIR/manifest.new"
+  fs_write "$MANIFEST_FILE" "（規則範圍 ${RULE_SCOPE}，可選規則：$(rule_addons_text)）" <"$TMP_DIR/manifest.new"
 }
 
 # mod 自己的設定：Claude Code 存在 settings.json 的 pluginConfigs，用 claude plugin configure 讀寫。
@@ -3416,7 +3500,7 @@ run_config() {
   CANCEL_WHAT="設定"
   step 1 2 "選擇設定（已選好目前的值，不需要改就直接按 Enter）"
   [ "$INTERACTIVE" = 1 ] ||
-    die "--config 需要在終端機互動執行；也可以手動編輯 $(pretty_path "$CONFIG_DIR") 裡的 theme.json、notify.json、report.json，mod 細項用 claude plugin configure，規則範圍用 --update --rules=…。"
+    die "--config 需要在終端機互動執行；也可以手動編輯 $(pretty_path "$CONFIG_DIR") 裡的 theme.json、notify.json、report.json，mod 細項用 claude plugin configure，規則範圍和可選規則用 --update --rules=…、--rule-addons=…。"
   [ -f "$MANIFEST_FILE" ] || die "找不到安裝紀錄（$(pretty_path "$MANIFEST_FILE")），請先安裝。"
   resolve_choices "$(rename_mods "$(manifest_field mods)")" "$ALL_MODS" 0
   mods=$CHOICES
@@ -3500,6 +3584,17 @@ parse_args() {
       --rules=*)
         OPT_RULES=${1#--rules=}
         case "$OPT_RULES" in full | core) ;; *) die "--rules 只能是 full 或 core，收到：「${OPT_RULES}」。" ;; esac
+        ;;
+      --rule-addons=*)
+        OPT_RULE_ADDONS=${1#--rule-addons=}
+        OPT_RULE_ADDONS_SET=1
+        if [ "$OPT_RULE_ADDONS" = none ]; then
+          OPT_RULE_ADDONS=""
+        else
+          resolve_choices "$OPT_RULE_ADDONS" "$ALL_RULE_ADDONS" 0
+          [ -z "$INVALID_CHOICES" ] && [ -n "$CHOICES" ] ||
+            die "--rule-addons 有不認得的規則：「${INVALID_CHOICES:-$OPT_RULE_ADDONS}」。可用的有：$(printf '%s' "$ALL_RULE_ADDONS" | sed 's/ /、/g')，或填 none 全部不加。"
+        fi
         ;;
       --ref=*)
         VERSION=${1#--ref=}
