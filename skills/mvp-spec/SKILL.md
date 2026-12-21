@@ -110,8 +110,8 @@ Leave the `(A)` line out of `docs/PLAN.md` when there is no acceptance card.
 ```markdown
 # <Project> Build Plan
 
-How to continue: take the first unchecked card whose deps are ticked; read only that card and the files it names; implement only that card (one commit); run its "Done when"; tick it here and record decisions in its Findings. If a spike (S) disproves an assumption, stop and propose a SPEC/PLAN change.
-(A) = acceptance tests: write only the tests, show them and why each fails, then stop; commit and tick only after the user replies OK. Later cards must not edit, skip, or weaken these tests; if one looks wrong, stop and ask.
+How to continue: take the first unchecked card whose deps are ticked; read only that card and the files it names; implement only that card; do not commit (the user commits); run its "Done when"; tick it here and record decisions in its Findings. If a spike (S) disproves an assumption, stop and propose a SPEC/PLAN change.
+(A) = acceptance tests: write only the tests, show them and why each fails, then stop; tick only after the user replies OK. Later cards must not edit, skip, or weaken these tests; if one looks wrong, stop and ask.
 ⚠ = ask the user before coding (new dependency or product decision).
 
 ## Phase 0: Foundation + risk spikes
