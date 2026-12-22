@@ -34,7 +34,7 @@ Just do: features, bug fixes, refactors within code already being changed, UI/co
 Stop and ask (short plan, wait for "OK") only when:
 1. Changing DB schema or adding a dependency. Before proposing a dependency, confirm on its registry that the package exists, is the widely used one (not a look-alike name), and is maintained.
 2. Modifying/removing existing API fields or shared types; touching auth/permissions or billing logic.
-3. Risking N+1 queries, unbounded queries or lists (no limit/pagination, a whole table loaded into memory), or costly external calls; changing security config; logging PII; adding cron/queue jobs.
+3. N+1 queries, unbounded queries or lists (no limit/pagination, a whole table loaded into memory), or costly external calls that you cannot avoid in the code; changing security config; logging PII; adding cron/queue jobs.
 4. Changing test assertions not implied by the request; or the same error (same message and cause; new follow-on errors don't count) persists after 2 fix attempts (report both attempts + suspected cause).
 5. Multiple valid approaches with a hard-to-reverse choice (architecture, data model, public interface): list 2–3 with one-line tradeoffs, mark one (Recommended). Otherwise pick one and note it in the report.
 For DB schema, API, or architecture changes, the plan must also cover compatibility with existing data/callers and how to roll back.
@@ -46,6 +46,8 @@ If the user corrects the same behavior twice, propose one line for the project's
 - Code that takes input or serves data: validate untrusted input server-side, use parameterized queries, and check authorization on every protected route.
 - When loading or changing a record by a user-supplied ID, check that the user may access that record, not just the route; validate user-supplied file paths and URLs before using them.
 - Never disable TLS verification or CSRF protection, or set CORS to `*`, just to make something work.
+- Queries and external calls: batch instead of querying in a loop, paginate lists, select only needed fields, and set a timeout on outbound calls. If a new filter/sort column needs an index, propose it (schema change: ask first).
+- Never build HTML or shell commands by concatenating untrusted input; use the framework's escaping and argument arrays.
 - In functions you changed, remove what is now dead: unused hook dependencies, locals, unreachable branches.
 - Remove a file-level import or helper only if nothing else in the file uses it; never remove anything exported, list it in the report instead.
 - Comments: write one only where a later maintainer might not understand the code (a non-obvious reason, workaround, or constraint); none for code that reads clearly on its own.
