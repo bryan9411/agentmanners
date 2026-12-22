@@ -3,6 +3,7 @@
 ## Commands
 - Lint: `bash -n setup.sh`
 - Docs check: `bash scripts/check-docs.sh`
+- Shared copies check (run when changing a file duplicated across mods, or `rules/<tool>.en.md`): `bash scripts/check-shared.sh`
 - Install test (run when changing setup.sh install/update/uninstall, `global-rules.en.md`, `rules/*.en.md`, or `<!-- TOOL:… -->` sections in skills): `bash scripts/test-install.sh`
 - Config menu test (run when changing `--config`, menus, or rule rendering in setup.sh): `bash scripts/test-config.sh`
 

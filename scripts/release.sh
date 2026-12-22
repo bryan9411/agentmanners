@@ -115,7 +115,8 @@ ok "上次發佈後有 $(printf '%s\n' "$COMMITS" | wc -l | tr -d ' ') 個新的
 # ---------------------------------------------------------------------------
 
 TMP=$(mktemp -d)
-trap 'kill $(jobs -p) 2>/dev/null || true; rm -rf "$TMP"' EXIT
+REAL_GIT_HOME=""
+trap 'kill $(jobs -p) 2>/dev/null || true; rm -rf "$TMP" ${REAL_GIT_HOME:+"$REAL_GIT_HOME"}' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
@@ -144,6 +145,15 @@ if command -v claude >/dev/null 2>&1; then
     claude plugin test "$dir" >"$TMP/test-$name.log" 2>&1 </dev/null &
     MOD_PIDS="$MOD_PIDS $name:$!"
   done
+fi
+
+# blast-radius 的真實 git 驗收：claude plugin test 的沙箱不能跑真的 git，所以另外用 bun 跑。
+# 它要在系統暫存資料夾以外建測試專案；給它專用的家目錄，中途取消時才能一起清掉
+REAL_GIT_PID=""
+if command -v bun >/dev/null 2>&1; then
+  REAL_GIT_HOME=$(mktemp -d "$HOME/.agentmanners-release-XXXXXX")
+  HOME="$REAL_GIT_HOME" bun mods/blast-radius/tests/real-git.ts >"$TMP/real-git.log" 2>&1 </dev/null &
+  REAL_GIT_PID=$!
 fi
 
 # ---------------------------------------------------------------------------
@@ -224,36 +234,15 @@ if ! wait "$DRY_PID"; then
 fi
 ok "預演安裝全部工具、Skill、mod 成功"
 
-# 畫面類 mod 的共用配色檔必須每份都一樣，改一份就要全部一起改
-for f in mods/*/hooks/theme.ts; do
-  if ! cmp -s "$f" mods/diff-view/hooks/theme.ts; then
-    die "$f 和 mods/diff-view/hooks/theme.ts 不一樣，共用配色檔要每份都相同。"
-  fi
-done
-ok "共用配色檔 theme.ts 每份都相同"
+bash scripts/check-shared.sh >"$TMP/shared.log" 2>&1 || { say "$(cat "$TMP/shared.log")"; die "共用檔案不一致，改一份就要全部一起改。"; }
+ok "共用檔案每份都相同"
 
-# 會記帳的 mod 共用記帳檔，正本是 am-report 的，改一份就要全部一起改
-for f in mods/*/hooks/stats.ts; do
-  if ! cmp -s "$f" mods/am-report/hooks/stats.ts; then
-    die "$f 和 mods/am-report/hooks/stats.ts 不一樣，共用記帳檔要每份都相同。"
-  fi
-done
-ok "共用記帳檔 stats.ts 每份都相同"
-
-# 詢問視窗顯示指令的 mod 共用 snippet.ts
-for f in mods/*/hooks/snippet.ts; do
-  if ! cmp -s "$f" mods/blast-radius/hooks/snippet.ts; then
-    die "$f 和 mods/blast-radius/hooks/snippet.ts 不一樣，共用的指令顯示檔要每份都相同。"
-  fi
-done
-ok "共用的指令顯示檔 snippet.ts 每份都相同"
-
-for f in mods/*/hooks/commands.ts; do
-  if ! cmp -s "$f" mods/am-report/hooks/commands.ts; then
-    die "$f 和 mods/am-report/hooks/commands.ts 不一樣，共用的 Commands 讀取檔要每份都相同。"
-  fi
-done
-ok "共用的 Commands 讀取檔 commands.ts 每份都相同"
+if [ -n "$REAL_GIT_PID" ]; then
+  wait "$REAL_GIT_PID" || { say "${DIM}$(tail -n 15 "$TMP/real-git.log")${R}"; die "blast-radius 的真實 git 驗收沒過。"; }
+  ok "blast-radius 真實 git 驗收通過"
+else
+  say "  ${YELLOW}⚠${R} 找不到 bun 指令，略過 blast-radius 的真實 git 驗收"
+fi
 
 if command -v claude >/dev/null 2>&1; then
   for entry in $MOD_PIDS; do
