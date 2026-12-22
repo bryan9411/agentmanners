@@ -40,7 +40,7 @@ same() { cmp -s "$1" "$2"; }
 has() { grep -qF -- "$2" "$1"; }
 lacks() { ! grep -qF -- "$2" "$1"; }
 
-# 模擬終端機：每送一個按鍵，等畫面出現提示（在等下一個按鍵）再送；按完等程式結束，卡住就算失敗
+# 模擬終端機：每送一個按鍵，等畫面出現提示（在等下一個按鍵）再送；按完等程式結束，卡住就以 2 結束
 cat >"$WORK/drive.py" <<'PY'
 import fcntl, os, pty, re, select, signal, struct, sys, termios, time
 out, term, extra, keys = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4:]
@@ -50,10 +50,11 @@ if pid == 0:
     os.execvp('bash', ['bash', os.environ['SETUP'], '--config'] + extra.split())
 fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack('HHHH', 40, 120, 0, 0))
 buf = b''
-# 選單畫完最後一行是「… q 取消」，文字模式的提問結尾是「q 取消：」；看到就代表在等下一個按鍵
-READY = re.compile(r'q 取消：?\s*$')
+# 選單畫完最後一行是「… q 取消」，文字模式的提問結尾是「q 取消：」，輸入文字的提問結尾是「q 取消）：」；看到就代表在等下一個按鍵
+READY = re.compile(r'q 取消）?：?\s*$')
+stuck = False  # 還有按鍵沒送，卻等不到提示
 def wait_ready(limit=15):
-    global buf
+    global buf, stuck
     start = len(buf)
     end = time.time() + limit
     while time.time() < end:
@@ -69,9 +70,10 @@ def wait_ready(limit=15):
         tail = re.sub(rb'\x1b\[[0-9;?]*[A-Za-z]', b'', buf[start:]).decode('utf-8', 'replace')
         if READY.search(tail):
             return True
-    return True
+    stuck = True
+    return False
 alive = wait_ready()
-for k in keys:
+for n, k in enumerate(keys, 1):
     if not alive:
         break
     try:
@@ -79,8 +81,11 @@ for k in keys:
     except OSError:
         break
     alive = wait_ready()
+    # 最後一個按鍵之後不會再有提示，由下面等程式結束
+    if n == len(keys):
+        stuck = False
 code = None
-end = time.time() + 60
+end = time.time() + (0 if stuck else 60)
 while time.time() < end:
     r, _, _ = select.select([fd], [], [], 0.05)
     if r:
@@ -97,8 +102,9 @@ if code is None:
     os.kill(pid, signal.SIGKILL)
     os.waitpid(pid, 0)
     buf += b'\n[HUNG]\n'
+    stuck = True
 open(out, 'wb').write(buf)
-sys.exit(0 if code == 0 else 1)
+sys.exit(2 if stuck else 0 if code == 0 else 1)
 PY
 
 # install <家目錄> [參數…]：在假的家目錄正式安裝（三個工具、三個有設定的 mod）
@@ -111,11 +117,13 @@ install() {
     --mods=turn-notify,am-report,turn-cards "$@" >"$home.log" 2>&1
 }
 
-# drive <家目錄> <輸出檔> <TERM> <額外參數> <按鍵…>
+# drive <家目錄> <輸出檔> <TERM> <額外參數> <按鍵…>：卡住時直接記成失敗，呼叫端用 || true 也不會漏掉
 drive() {
-  local home=$1 out=$2 term=$3 extra=$4
+  local home=$1 out=$2 term=$3 extra=$4 code=0
   shift 4
-  HOME="$home" SETUP="$ROOT/setup.sh" python3 "$WORK/drive.py" "$out" "$term" "$extra" "$@"
+  HOME="$home" SETUP="$ROOT/setup.sh" python3 "$WORK/drive.py" "$out" "$term" "$extra" "$@" || code=$?
+  [ "$code" != 2 ] || fail "選單卡住，等不到提示或程式沒有結束（輸出：${out}）"
+  return "$code"
 }
 
 # 設定檔與規則檔的指紋，用來確認有沒有被改

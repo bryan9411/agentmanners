@@ -177,6 +177,6 @@ echo
 if [ "$FAILED" = 0 ]; then
   echo "✓ 安裝測試全部通過"
 else
-  echo "✗ 安裝測試有失敗（記錄在 $WORK，結束時刪除）"
+  echo "✗ 安裝測試有失敗（記錄在 ${WORK}，結束時刪除）"
   exit 1
 fi
