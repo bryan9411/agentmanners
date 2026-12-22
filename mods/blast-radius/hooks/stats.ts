@@ -15,7 +15,7 @@ import type { EngineInterface } from 'claude-code'
 export type Counts = Record<string, number>
 export type Groups = Record<string, Counts> // 'secret-guard' → { masked: 3 }
 export type Day = Record<string, Groups> // 專案路徑 → 各組次數
-export type SessionCost = { day: string; usd: number; project: string }
+export type SessionCost = { day: string; usd: number; project: string; checked?: true } // checked：auto-check 自動跑過檢查
 // 刪掉的專案：在這之前的對話紀錄不再算進報表（對話紀錄本身由 Claude Code 保管，刪不到）
 export type Forgotten = { day: string; at: number }
 export type Ledger = {

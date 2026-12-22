@@ -399,6 +399,19 @@ test('/am-report today reads transcripts and CLAUDE.md, shows text for you only,
   expect((await run($ as never, 'nope')).text).toContain('用法')
 })
 
+test('checks that auto-check ran count as run, and the guards list shows its totals', async ($, on) => {
+  const w = engine(on, { files: { [`${PROJECTS}/-work-app/sess-1.jsonl`]: transcript({ edit: true }), [`${APP}/CLAUDE.md`]: CLAUDE_MD } })
+  await $.session.start({ surface: 'terminal', isInteractive: true, cwd: APP } as never)
+  expect((await run($ as never, 'today')).text).toContain('0/1 個改了檔案的對話有跑')
+  const l = w.ledger()
+  addCounts(l.days, '2026-12-08', APP, 'auto-check', { runs: 3, passed: 2, fixed: 4, woke: 1 })
+  l.sessions['sess-1'] = { day: '2026-12-08', usd: 0, project: APP, checked: true }
+  w.files.set(`${DIR}/stats.json`, { text: JSON.stringify(l), version: 9, mtimeMs: 0 })
+  const { text } = await run($ as never, 'today')
+  expect(text).toContain('1/1 個改了檔案的對話有跑')
+  expect(text).toContain('自動跑檢查 3 次（全過 2） · 自動修好 4 個檔案 · 請 AI 修 1 次')
+})
+
 test('reports older than the keep days are removed on the next run', async ($, on) => {
   const w = engine(on)
   await $.session.start({ surface: 'terminal', isInteractive: true, cwd: APP } as never)

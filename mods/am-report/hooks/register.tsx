@@ -196,7 +196,7 @@ async function runReport($: EngineInterface, args: string): Promise<string> {
     const guessed = !listed || listed.length === 0
     // 專案：am-report 記花費時存下的專案根目錄；沒有就用對話第一則訊息時的資料夾
     const p = before.sessions[s.id]?.project || s.cwd
-    all.push({ ...s, project: p, checked: ranCheck(s.commands, listed), guessed })
+    all.push({ ...s, project: p, checked: before.sessions[s.id]?.checked === true || ranCheck(s.commands, listed), guessed })
   }
 
   // 對話紀錄算出的每日、每專案總數存進記帳檔，順便拿回最新的記帳資料
@@ -278,7 +278,7 @@ export const register: Register = on => {
       await change($, await ledgerDir($), l => {
         addCounts(l.days, today, project, 'cost', { usd: spent, turns: 1 })
         const s = l.sessions[id]
-        l.sessions[id] = { day: s?.day ?? today, usd: Math.round(((s?.usd ?? 0) + spent) * 1e6) / 1e6, project: s?.project || project }
+        l.sessions[id] = { ...s, day: s?.day ?? today, usd: Math.round(((s?.usd ?? 0) + spent) * 1e6) / 1e6, project: s?.project || project }
       })
     } catch {
       // 記帳失敗不影響對話

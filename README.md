@@ -183,6 +183,7 @@ Skill 也一樣：同一個 Skill 會依你選的 AI 各裝一份適合的版本
 | [`secret-guard`](mods/secret-guard/README.md) | 機密檔、環境變數、金鑰要進入對話或送到外部前先問你（讀取、上傳、寫檔、commit、push、自己貼的訊息）；其他輸出裡的金鑰自動遮掉 |
 | [`blast-radius`](mods/blast-radius/README.md) | 執行後救不回來的操作先問你：刪掉 git 沒追蹤的檔案、丟掉未 commit 的修改、強推蓋掉遠端、清資料庫、刪雲端資源；`node_modules`、`dist`、git 找得回來的不問 |
 | [`context-guard`](mods/context-guard/README.md) | 省 Token：AI 整份讀大檔前先給大小和大綱，讓它只讀需要的段落；長 log 只留第一個錯誤、結尾和開頭，全文存檔可以補看；失敗的指令、刻意讀檔不縮；AI 要批次啟動其他 AI（例如跑測試）時先問你 |
+| [`auto-check`](mods/auto-check/README.md) | 省 Token：AI 改完程式、回答結束後，自動在背景排版、修 lint、跑專案的 lint 和測試；全過不打擾 AI，修不掉才把檔案、行號、原因交給它修 |
 
 **報表類**：
 
@@ -204,7 +205,7 @@ Skill 也一樣：同一個 Skill 會依你選的 AI 各裝一份適合的版本
 | 怎麼展開收合的內容 | 用滑鼠點 `[ 展開 ]` 只打開那一個，再點 `[ 收合 ]` 收回；ctrl+o 一次展開整段對話 |
 | 通知太多、太少，或想關掉 | 跑 `--config` 選單調整門檻秒數或關閉 |
 | 報告想留久一點或短一點 | 跑 `--config` 選單改 am-report 的報告保留天數 |
-| 想改 blast-radius、secret-guard、context-guard 的細項 | 跑 `--config` 選單，或在 Claude Code 輸入 `/plugin` |
+| 想改 blast-radius、secret-guard、context-guard、auto-check 的細項 | 跑 `--config` 選單，或在 Claude Code 輸入 `/plugin` |
 | 通知出不來 | 到 macOS 系統設定 → 通知，確認終端機 App（如 iTerm2）允許通知 |
 | 裝了守門 mod，全域規則還要嗎 | 要。Codex、Antigravity 和桌面版一般聊天不會載入 mod，守門 mod 只是規則的保險 |
 | 在哪裡看已安裝的 mod | Claude Code 裡輸入 `/plugin`；本專案的名稱後面帶 `@agentmanners`，外部 mod 帶 `@claude-code-mods` |

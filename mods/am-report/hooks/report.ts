@@ -277,6 +277,11 @@ export function render(input: ReportInput): string {
     if (rerun) parts.push(`重跑給全文 ${rerun} 次`)
     guards.push(`  ${padTo('context-guard', 16)} ${parts.join(' · ')}`)
   }
+  if (has('auto-check')) {
+    const parts = [`自動跑檢查 ${n('auto-check', 'runs')} 次（全過 ${n('auto-check', 'passed')}）`, `自動修好 ${n('auto-check', 'fixed')} 個檔案`]
+    parts.push(`請 AI 修 ${n('auto-check', 'woke')} 次`)
+    guards.push(`  ${padTo('auto-check', 16)} ${parts.join(' · ')}`)
+  }
   out.push('守門')
   out.push(...(guards.length ? guards : ['  這段期間沒有擋下任何東西']))
 

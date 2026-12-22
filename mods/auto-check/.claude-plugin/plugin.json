@@ -1,0 +1,19 @@
+{
+  "name": "auto-check",
+  "version": "0.1.0",
+  "description": "After a reply that changed code, formats the changed files and runs the project's own lint, typecheck and test commands in the background. Claude hears back only about errors that could not be fixed automatically.",
+  "userConfig": {
+    "runTests": {
+      "type": "boolean",
+      "title": "Run tests too",
+      "default": true,
+      "description": "Off: only formatting, lint and typecheck run automatically; Claude runs the tests itself as before."
+    },
+    "timeoutSec": {
+      "type": "number",
+      "title": "Time limit per command (seconds)",
+      "default": 300,
+      "description": "A command still running after this is stopped; you are told, Claude is not woken. At most 600."
+    }
+  }
+}

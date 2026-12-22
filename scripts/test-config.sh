@@ -209,7 +209,7 @@ check "沒有改任何檔案" test "$(snapshot "$H")" = "$before"
 
 echo "mod 細項設定（claude plugin configure）"
 H2="$WORK/home-opts"
-install "$H2" --mods=secret-guard,context-guard
+install "$H2" --mods=secret-guard,context-guard,auto-check
 cat >"$WORK/opts/secret-guard@agentmanners.json" <<'JSON'
 { "schema": { "useGitleaks": { "type": "boolean", "default": true } },
   "inputs": { "redactOutput": "true", "useGitleaks": "false", "checkPrompts": "true", "trustedFiles": "" } }
@@ -217,10 +217,14 @@ JSON
 cat >"$WORK/opts/context-guard@agentmanners.json" <<'JSON'
 { "inputs": { "readGuard": "true", "readLimitKb": "", "trimOutput": "true", "trimKb": "", "mcpServers": "" } }
 JSON
-# 規則不變 → secret-guard：gitleaks 從目前的「關」改成「開」，其他不變 → context-guard：讀檔守門關、讀檔門檻 32、輸出門檻 16、MCP 改成 playwright,figma → mod 開關不變
-drive "$H2" "$WORK/opts.out" xterm "" '\n' j j ' ' '\n' '\n' j ' ' j j j ' ' j j j j j j ' ' '\n' 'playwright,figma\n' '\n' || true
+cat >"$WORK/opts/auto-check@agentmanners.json" <<'JSON'
+{ "inputs": { "runTests": "true", "timeoutSec": "" } }
+JSON
+# 規則不變 → secret-guard：gitleaks 從目前的「關」改成「開」，其他不變 → context-guard：讀檔守門關、讀檔門檻 32、輸出門檻 16、MCP 改成 playwright,figma → auto-check：測試關、時間上限 600 → mod 開關不變
+drive "$H2" "$WORK/opts.out" xterm "" '\n' j j ' ' '\n' '\n' j ' ' j j j ' ' j j j j j j ' ' '\n' 'playwright,figma\n' j ' ' j j j j ' ' '\n' '\n' || true
 check "secret-guard 讀到目前的值，只寫入改過的 gitleaks" grep -qxF 'secret-guard@agentmanners {"useGitleaks": "true"}' "$WORK/configure.log"
 check "context-guard 只寫入改過的項目" has "$WORK/configure.log" 'context-guard@agentmanners {"readGuard": "false", "readLimitKb": "32", "trimKb": "16", "mcpServers": "playwright,figma"}'
+check "auto-check 只寫入改過的項目" has "$WORK/configure.log" 'auto-check@agentmanners {"runTests": "false", "timeoutSec": "600"}'
 check "沒裝的 blast-radius 不顯示設定區" lacks "$WORK/opts.out" "blast-radius 設定"
 
 echo "非互動執行"

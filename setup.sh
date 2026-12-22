@@ -23,7 +23,7 @@ REQUIRED_SKILLS="init-project diff-review handoff"
 OPTIONAL_SKILLS="clarify quick-fix idea mvp-spec commit learn"
 
 # 選用 mod：只支援 Claude Code。每個 mod 的檔案都是 MOD_FILES 這幾個，再加上 mod_files 列的額外檔案
-OPTIONAL_MODS="turn-cards status-bar diff-view code-frame reply-style turn-notify secret-guard blast-radius context-guard am-report skill-args"
+OPTIONAL_MODS="turn-cards status-bar diff-view code-frame reply-style turn-notify secret-guard blast-radius context-guard auto-check am-report skill-args"
 MOD_FILES=".claude-plugin/plugin.json hooks/hooks.json hooks/register.tsx"
 # 有用到 $.state 的 mod，多一支型別檔（plugin.json 的 types 指向它）
 MODS_WITH_TYPES="diff-view blast-radius secret-guard"
@@ -37,9 +37,9 @@ REPLACED_MODS="env-guard@agentmanners:secret-guard secret-guard@claude-code-mods
 # 畫面類 mod，多一支共用配色檔（每支內容相同，深色 Mocha／淺色 Latte）
 MODS_WITH_THEME="turn-cards status-bar diff-view code-frame reply-style"
 # 會記帳給 am-report 的 mod，多一支共用記帳檔 hooks/stats.ts（每支內容相同）
-MODS_WITH_STATS="am-report secret-guard blast-radius context-guard"
+MODS_WITH_STATS="am-report secret-guard blast-radius context-guard auto-check"
 # 有自己設定（plugin.json 的 userConfig）的 mod，--config 會各給一區；值由 claude plugin configure 讀寫
-MODS_WITH_OPTIONS="blast-radius secret-guard context-guard"
+MODS_WITH_OPTIONS="blast-radius secret-guard context-guard auto-check"
 # am-report 的記帳資料與存過的報告，跟設定放在同一個資料夾；移除時會問要不要一起刪
 REPORT_DATA_DIR="$CONFIG_DIR/data"
 KEPT_REPORT_DATA=0  # 移除時選擇保留記帳資料：設定資料夾不整個刪掉
@@ -213,7 +213,7 @@ AgentManners 安裝程式 $VERSION
   --force           沒偵測到任何 AI 工具時仍繼續安裝
   --tools=a,b       指定工具：claude、antigravity、codex
   --skills=a,b      指定選用 Skills：clarify、quick-fix、idea、mvp-spec、commit、learn
-  --mods=a,b        指定選用 mod（只支援 Claude Code）：turn-cards、status-bar、diff-view、code-frame、reply-style、turn-notify、secret-guard、blast-radius、context-guard、am-report、skill-args；
+  --mods=a,b        指定選用 mod（只支援 Claude Code）：turn-cards、status-bar、diff-view、code-frame、reply-style、turn-notify、secret-guard、blast-radius、context-guard、auto-check、am-report、skill-args；
                     外部 mod（從 hamzafer/claude-code-mods 安裝）：md-preview、browser-lanes
   --rules=<範圍>     全域規則範圍：full（完整，預設）、core（不含「修改範圍」和「找程式碼」兩條）
                     --update 時加上這個參數可以改設定，不加就沿用上次的選擇
@@ -514,6 +514,7 @@ mod_desc() {
     secret-guard) echo "機密檔、環境變數、金鑰要給 AI 看或送出去前先問你，其他輸出自動遮掉（桌面版也生效）" ;;
     blast-radius) echo "執行後救不回來的指令先問你，救得回來的不問（桌面版也生效）" ;;
     context-guard) echo "大檔不整份讀、長輸出只留重點，省 Token（桌面版也生效）" ;;
+    auto-check) echo "改完程式自動在背景排版、跑 lint 和測試，修不掉才叫 AI，省 Token（桌面版也生效）" ;;
     am-report) echo "/am-report 報表：Token、花費、有沒有跑檢查、守門 mod 擋了什麼" ;;
     skill-args) echo "打完 /handoff、/stage、/am-report 加空格，列出子指令給你選" ;;
     md-preview) echo "[外部] 旁邊面板預覽 AI 改的 Markdown，前後對照（/md）" ;;
@@ -1419,6 +1420,7 @@ mod_files() {
     secret-guard) files="$files hooks/env.ts hooks/shell.ts hooks/card.tsx hooks/secrets.ts hooks/rules.ts hooks/snippet.ts LICENSE" ;;
     blast-radius) files="$files hooks/shell.ts hooks/danger.ts hooks/loss.ts hooks/card.tsx hooks/snippet.ts hooks/supply.ts hooks/install.ts LICENSE" ;;
     context-guard) files="$files hooks/shell.ts hooks/read.ts hooks/trim.ts hooks/ai-runs.ts" ;;
+    auto-check) files="$files hooks/plan.ts hooks/errors.ts hooks/commands.ts" ;;
     am-report) files="$files hooks/checks.ts hooks/commands.ts hooks/report.ts hooks/transcripts.ts" ;;
     turn-notify) files="$files hooks/icons.ts" ;;
   esac
@@ -3435,6 +3437,19 @@ config_options() {
       opt_set trimOutput "$c" "$(radio_value 2)"
       opt_set trimKb "$d" "$(radio_value 3)"
       opt_ask mcpServers "也要縮短輸出的 MCP" "$s" "這些 MCP 的輸出也縮短；只比對名稱，不會安裝 MCP" "playwright, figma"
+      ;;
+    auto-check)
+      config_section "auto-check 設定" "改完程式自動檢查"
+      a=$(opt_get runTests true)
+      b=$(opt_get timeoutSec 300)
+      RADIO_TITLES=("也自動跑測試" "每個指令的時間上限")
+      RADIO_HINTS=("關掉就只自動排版、跑 lint 和型別檢查，測試由 AI 自己跑"
+        "超過就停掉那個指令，只告訴你，不叫 AI 處理")
+      radio_add_switch 0 "$a" true
+      radio_add_numbers 1 "$b" "60:1 分鐘" "120:2 分鐘" "300:5 分鐘 ${C_DIM}預設${C_RESET}" "600:10 分鐘"
+      config_pick
+      opt_set runTests "$a" "$(radio_value 0)"
+      opt_set timeoutSec "$b" "$(radio_value 1)"
       ;;
   esac
   info ""
