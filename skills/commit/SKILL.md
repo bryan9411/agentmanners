@@ -16,9 +16,14 @@ Never read or print `.env*`, secret/credential files, or env vars.
 ## Step 1: Collect the change
 
 1. Run `git status --porcelain` and `git diff --staged --stat`.
-2. If something is staged, commit only the staged changes.
+2. If something is staged, commit only the staged changes as one commit: the user already chose the scope. If it clearly mixes unrelated purposes, say so in one line in the report.
 3. If nothing is staged, list the changed and untracked files and ask once which to include (default: all). Never stage `.env*`, keys, credentials, large binaries, or build output; if one appears, leave it out and say so.
 4. Read the diff of what will be committed (`git diff --staged` after staging). For large diffs, read `--stat` first, then only the hunks you need to understand the change.
+5. If nothing was staged at the start, decide whether to split the included files, by purpose and never by file count:
+   - Split only when they serve two or more unrelated purposes that could each be reverted alone (e.g. a new feature plus an unrelated bug fix).
+   - Keep together a change with its tests and docs, and anything that would leave a commit broken if separated.
+   - Never split within a file: put a file that mixes purposes in the commit it fits best, and say so.
+   - To split, show each commit's title and files in order and wait for the user's OK; if they decline, make one commit. With a single purpose, continue without asking.
 
 ## Step 2: Match the repo's style
 
@@ -54,6 +59,7 @@ fix: 訂單金額含折扣時顯示錯誤
 
 ## Step 4: Commit and report
 
-1. Commit with the message via a heredoc so line breaks are kept: `git commit -F - <<'EOF' … EOF`.
-2. If a pre-commit hook fails, report the error summary and stop. Do not bypass hooks (`--no-verify`) unless the user asks.
-3. Report briefly, covering only: the commit hash and title, the files included, and anything left out on purpose.
+1. When splitting, first unstage everything (`git restore --staged .`, or `git rm -r --cached -q .` if the repo has no commits yet), then for each commit in order stage only its files, write its message by Step 3, and commit it before staging the next.
+2. Commit with the message via a heredoc so line breaks are kept: `git commit -F - <<'EOF' … EOF`.
+3. If a pre-commit hook fails, report the error summary and stop; when splitting, also say which commits are done and which are not. Do not bypass hooks (`--no-verify`) unless the user asks.
+4. Report briefly, covering only: each commit's hash and title, the files included, and anything left out on purpose.

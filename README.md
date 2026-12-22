@@ -95,7 +95,7 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 | [`/quick-fix`](skills/quick-fix/README.md) | 貼上錯誤訊息，找出根因並用最小改動修好 | `/quick-fix TypeError: ...` |
 | [`/idea`](skills/idea/README.md) | 討論點子：每次問 1 到 2 題並附選項與建議，必談效能與資安，判斷可行性與台灣變現機率，產出給 `/mvp-spec` 用的簡報 | `/idea 團購記帳網站` |
 | [`/mvp-spec`](skills/mvp-spec/README.md) | 規劃新專案：50 行內的 `SPEC.md`，空資料夾會建好初始專案，可拆成任務卡，並可選擇先寫驗收測試 | `/mvp-spec 團購記帳網站，Next.js + Supabase` |
-| [`/commit`](skills/commit/README.md) | 照固定格式 commit，不加 AI 署名，只 commit 不 push | `/commit` |
+| [`/commit`](skills/commit/README.md) | 照固定格式 commit，混了不相關的改動時先提議拆成多筆，不加 AI 署名，只 commit 不 push | `/commit` |
 | [`/learn`](skills/learn/README.md) | 學任何主題：確認程度、上網查現況後規劃課程，建立家教式學習環境 | `/learn nodejs`、`/learn 如何買股` |
 
 - 前兩個必裝，其他選用。Codex 請把 `/` 換成 `$`，例如 `$init-project`。
