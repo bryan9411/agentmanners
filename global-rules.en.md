@@ -1,6 +1,11 @@
 <!-- WORKFLOW_START -->
 # Workflow
+<!-- TOOL:claude -->
+- Reply in Traditional Chinese (Taiwan).
+<!-- /TOOL -->
+<!-- TOOL:codex,antigravity -->
 - Reply in concise Traditional Chinese (Taiwan).
+<!-- /TOOL -->
 - If project rules conflict with this workflow, project rules win.
 <!-- SECTION:scope -->
 - Scope: change only what the task needs; no unrelated refactors; frontend-only tasks skip backend/DB.
@@ -37,7 +42,9 @@ If the user corrects the same behavior twice, propose one line for the project's
 
 ## Coding
 - Before writing a new component/util/helper, check for an existing one to reuse.
+- Before changing the behavior or signature of a function used elsewhere, check its callers; keep them working or update them in the same change, and run their related tests.
 - Code that takes input or serves data: validate untrusted input server-side, use parameterized queries, and check authorization on every protected route.
+- When loading or changing a record by a user-supplied ID, check that the user may access that record, not just the route; validate user-supplied file paths and URLs before using them.
 - Never disable TLS verification or CSRF protection, or set CORS to `*`, just to make something work.
 - In functions you changed, remove what is now dead: unused hook dependencies, locals, unreachable branches.
 - Remove a file-level import or helper only if nothing else in the file uses it; never remove anything exported, list it in the report instead.

@@ -71,6 +71,12 @@ check "Antigravity 補充規則在 WORKFLOW 區塊裡" in_block "$G" "## Guardra
 check "Codex 補充規則在 WORKFLOW 區塊裡" in_block "$X" "## Guardrails"
 check "Antigravity 規則裡的檔名換成 GEMINI.md" has "$G" "related tests from GEMINI.md Commands"
 check "Codex 規則裡的檔名換成 AGENTS.md" has "$X" "related tests from AGENTS.md Commands"
+check "Claude Code 的回覆語言規則沒有 concise" in_block "$C" "- Reply in Traditional Chinese (Taiwan)."
+check "Claude Code 沒有其他工具的回覆語言規則" lacks "$C" "Reply in concise"
+for f in "$G" "$X"; do
+  check "$(basename "$f") 的回覆語言規則有 concise" in_block "$f" "- Reply in concise Traditional Chinese (Taiwan)."
+  check "$(basename "$f") 沒有 Claude Code 的回覆語言規則" lacks "$f" "- Reply in Traditional Chinese"
+done
 check "只裝 Claude Code 跟三個一起裝的 CLAUDE.md 相同" cmp -s "$C" "$WORK/claude/.claude/CLAUDE.md"
 check "只裝 Codex 跟三個一起裝的 AGENTS.md 相同" cmp -s "$X" "$WORK/codex/.codex/AGENTS.md"
 check "核心規則：Codex 拿掉 Locate" lacks "$WORK/core/.codex/AGENTS.md" "## Locate"
