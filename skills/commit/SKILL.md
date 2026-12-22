@@ -17,13 +17,19 @@ Never read or print `.env*`, secret/credential files, or env vars.
 
 1. Run `git status --porcelain` and `git diff --staged --stat`.
 2. If something is staged, commit only the staged changes as one commit: the user already chose the scope. If it clearly mixes unrelated purposes, say so in one line in the report.
-3. If nothing is staged, list the changed and untracked files and ask once which to include (default: all). Never stage `.env*`, keys, credentials, large binaries, or build output; if one appears, leave it out and say so.
-4. Read the diff of what will be committed (`git diff --staged` after staging). For large diffs, read `--stat` first, then only the hunks you need to understand the change.
-5. If nothing was staged at the start, decide whether to split the included files, by purpose and never by file count:
+3. If nothing is staged, the candidates are all changed and untracked files (narrowed by the argument, if given). Never stage `.env*`, keys, credentials, large binaries, or build output; if one appears, leave it out without reading it and say so.
+4. Read the diff of what will be committed (`git diff --staged`, or `git diff` plus the untracked files when nothing is staged). For large diffs, read `--stat` first, then only the hunks you need to understand the change.
+5. If nothing was staged at the start, decide whether to split the candidates, by purpose and never by file count:
    - Split only when they serve two or more unrelated purposes that could each be reverted alone (e.g. a new feature plus an unrelated bug fix).
    - Keep together a change with its tests and docs, and anything that would leave a commit broken if separated.
    - Never split within a file: put a file that mixes purposes in the commit it fits best, and say so.
-   - To split, show each commit's title and files in order and wait for the user's OK; if they decline, make one commit. With a single purpose, continue without asking.
+6. If nothing was staged at the start, do Steps 2 and 3 first, then ask once, covering both the files and the split, and wait for the answer before staging:
+   - If a multiple-choice question tool is available (e.g. AskUserQuestion), you must use it, never a plain-text question. The user may see only the menu, so put each planned commit's title and files in the question itself (more than 8 files: count per folder), plus anything left out.
+   - One purpose: options `全部 commit (Recommended)` and `先不要 commit`.
+   - Split proposed: options `拆成 N 筆 (Recommended)`, `合成一筆` and `先不要 commit`.
+   - The user must be able to type their own answer (other files, a different title). If the tool adds that choice itself (AskUserQuestion adds "Other"), do not add one; otherwise add `自己輸入`. Apply what they type and commit without asking again, unless it is unclear.
+   - No such tool: ask the same as numbered text and tell the user to reply with a number or type their own.
+   - On `先不要 commit` or a dismissed menu, stop without staging anything.
 
 ## Step 2: Match the repo's style
 
