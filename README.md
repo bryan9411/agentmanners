@@ -78,7 +78,7 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 | 照規格做 | `實作 @SPEC.md Phase 1 的「Google 登入」，完成後把那一項勾起來`（AI 不會自己讀 `SPEC.md`，要用 `@` 指給它） |
 | 有任務卡 | 說「請繼續實作」，AI 會照 `docs/PLAN.md` 做下一張卡 |
 | 做一個會影響不只一處的功能 | `/feature` 加上功能描述，先看驗收條件再回 `OK` |
-| 測試失敗 | `/quick-fix` 加上錯誤訊息 |
+| 測試失敗、程式出錯或結果不對 | `/quick-fix` 加上錯誤訊息，或寫出看到什麼、應該要怎樣 |
 | 改完想多檢查一次 | 開新對話跑 `/diff-review` |
 | 要 commit | `/commit`（或自己 `git commit`） |
 | 做下一件事 | **開新對話**，最省 Token |
@@ -94,7 +94,7 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 | [`/handoff`](skills/handoff/README.md) | 上下文太長時存 session 摘要，`/clear` 後用 `resume` 接著做；記下決定與限制、檢查結果、未驗證項目與 git 狀態，`list` 看有哪些主題，每個專案最多留 5 份 | `/handoff`、`/handoff list`、`/handoff resume` |
 | [`/clarify`](skills/clarify/README.md) | 需求模糊時，只問缺的部分（最多 3 題），改寫成清楚的指令，回 `OK` 才執行 | `/clarify 幫我修登入閃退` |
 | [`/feature`](skills/feature/README.md) | 做功能並證明能用：找出影響範圍和框架已處理的部分、列驗收條件，回 `OK` 才實作，做完實際操作並逐條附證據 | `/feature 部落格文章加上草稿功能` |
-| [`/quick-fix`](skills/quick-fix/README.md) | 貼上錯誤訊息，找出根因並用最小改動修好 | `/quick-fix TypeError: ...` |
+| [`/quick-fix`](skills/quick-fix/README.md) | 修 bug：先重現，找到有證據的根因，查清楚會影響哪裡（別處行為會變就先問），用最小改動修好，再用同樣方式驗證；沒有錯誤訊息、只是結果不對也能用 | `/quick-fix TypeError: ...` |
 | [`/idea`](skills/idea/README.md) | 討論點子：每次問 1 到 2 題並附選項與建議，必談效能與資安，判斷可行性與台灣變現機率，產出給 `/mvp-spec` 用的簡報 | `/idea 團購記帳網站` |
 | [`/mvp-spec`](skills/mvp-spec/README.md) | 規劃新專案：50 行內的 `SPEC.md`，空資料夾會建好初始專案，可拆成任務卡，並可選擇先寫驗收測試 | `/mvp-spec 團購記帳網站，Next.js + Supabase` |
 | [`/commit`](skills/commit/README.md) | 照固定格式 commit，混了不相關的改動時先提議拆成多筆，不加 AI 署名，只 commit 不 push | `/commit` |

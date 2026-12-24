@@ -494,7 +494,7 @@ skill_desc() {
   case "$1" in
     clarify) echo "把模糊需求用選單問清楚、改寫成好的指令後執行" ;;
     feature) echo "做功能並證明能用：找影響範圍、列驗收條件、實際操作、逐條附證據" ;;
-    quick-fix) echo "貼報錯極速定位根因並最小修復" ;;
+    quick-fix) echo "修 bug：先重現、找有證據的根因、查影響範圍、最小改動、再驗證" ;;
     idea) echo "討論點子、判斷可行性與台灣變現機率，產出給 /mvp-spec 的簡報" ;;
     mvp-spec) echo "新專案 MVP 藍圖、初始專案，可拆任務卡" ;;
     commit) echo "照固定格式寫具體的 commit 訊息並 commit，不加 AI 署名" ;;
