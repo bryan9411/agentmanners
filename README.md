@@ -77,8 +77,8 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 | 知道要改哪個檔案 | 用 `@檔名` 指給 AI 看 |
 | 照規格做 | `實作 @SPEC.md Phase 1 的「Google 登入」，完成後把那一項勾起來`（AI 不會自己讀 `SPEC.md`，要用 `@` 指給它） |
 | 有任務卡 | 說「請繼續實作」，AI 會照 `docs/PLAN.md` 做下一張卡 |
-| 做一個會影響不只一處的功能 | `/feature` 加上功能描述，先看驗收條件再回 `OK` |
-| 測試失敗、程式出錯或結果不對 | `/quick-fix` 加上錯誤訊息，或寫出看到什麼、應該要怎樣 |
+| 新增功能或改變現有行為，會影響不只一處 | `/feature` 加上功能描述，先看驗收條件再回 `OK` |
+| 本來該正常的壞了：測試失敗、程式出錯、結果不對 | `/quick-fix` 加上錯誤訊息；沒有錯誤訊息就寫做了什麼、看到什麼、應該要怎樣 |
 | 改完想多檢查一次 | 開新對話跑 `/diff-review` |
 | 要 commit | `/commit`（或自己 `git commit`） |
 | 做下一件事 | **開新對話**，最省 Token |
@@ -93,14 +93,15 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 | [`/diff-review`](skills/diff-review/README.md) | commit 前檢查改動：資安、邊界情況、前後端對不對得上、效能（N+1、沒分頁、缺索引）與外部呼叫逾時 | `/diff-review` |
 | [`/handoff`](skills/handoff/README.md) | 上下文太長時存 session 摘要，`/clear` 後用 `resume` 接著做；記下決定與限制、檢查結果、未驗證項目與 git 狀態，`list` 看有哪些主題，每個專案最多留 5 份 | `/handoff`、`/handoff list`、`/handoff resume` |
 | [`/clarify`](skills/clarify/README.md) | 需求模糊時，只問缺的部分（最多 3 題），改寫成清楚的指令，回 `OK` 才執行 | `/clarify 幫我修登入閃退` |
-| [`/feature`](skills/feature/README.md) | 做功能並證明能用：找出影響範圍和框架已處理的部分、列驗收條件，回 `OK` 才實作，做完實際操作並逐條附證據 | `/feature 部落格文章加上草稿功能` |
-| [`/quick-fix`](skills/quick-fix/README.md) | 修 bug：先重現，找到有證據的根因，查清楚會影響哪裡（別處行為會變就先問），用最小改動修好，再用同樣方式驗證；沒有錯誤訊息、只是結果不對也能用 | `/quick-fix TypeError: ...` |
+| [`/feature`](skills/feature/README.md) | 新增功能或改變現有行為，並證明能用：找出影響範圍、列驗收條件，回 `OK` 才實作，做完實際操作並逐條附證據 | `/feature 部落格文章加上草稿功能` |
+| [`/quick-fix`](skills/quick-fix/README.md) | 修 bug：先重現、找到有證據的根因，再用最小改動修好並驗證；平常不用等你回 `OK`，重現不了或可能影響別處時才先問 | `/quick-fix TypeError: ...`、`/quick-fix 套用 9 折券後總額沒變` |
 | [`/idea`](skills/idea/README.md) | 討論點子：每次問 1 到 2 題並附選項與建議，必談效能與資安，判斷可行性與台灣變現機率，產出給 `/mvp-spec` 用的簡報 | `/idea 團購記帳網站` |
 | [`/mvp-spec`](skills/mvp-spec/README.md) | 規劃新專案：50 行內的 `SPEC.md`，空資料夾會建好初始專案，可拆成任務卡，並可選擇先寫驗收測試 | `/mvp-spec 團購記帳網站，Next.js + Supabase` |
 | [`/commit`](skills/commit/README.md) | 照固定格式 commit，混了不相關的改動時先提議拆成多筆，不加 AI 署名，只 commit 不 push | `/commit` |
 | [`/learn`](skills/learn/README.md) | 學任何主題：確認程度、上網查現況後規劃課程，建立家教式學習環境 | `/learn nodejs`、`/learn 如何買股` |
 
 - 前三個必裝，其他選用。Codex 請把 `/` 換成 `$`，例如 `$init-project`。
+- `/feature` 和 `/quick-fix` 怎麼選：本來就該正常、現在壞了，用 `/quick-fix`；現在沒有這個行為，或想改成別的，用 `/feature`。不確定就先用 `/quick-fix`，它會先找出原因，需要大改時會建議你換。[更多例子](skills/quick-fix/README.md#和-feature-怎麼選)
 - Claude Code 也有類似的內建指令（`/code-review`、`/init`、Plan mode、`/verify`），兩邊可以並用，差別寫在 `/diff-review`、`/init-project`、`/clarify`、`/feature` 的說明裡。`/simplify`（整理程式碼）沒有對應的 Skill，直接用內建的就好。
 
 ## AI 的工作規則
