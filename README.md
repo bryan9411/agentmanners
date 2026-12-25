@@ -79,7 +79,7 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 | 有任務卡 | 說「請繼續實作」，AI 會照 `docs/PLAN.md` 做下一張卡 |
 | 新增功能或改變現有行為，會影響不只一處 | `/feature` 加上功能描述，先看驗收條件再回 `OK` |
 | 本來該正常的壞了：測試失敗、程式出錯、結果不對 | `/quick-fix` 加上錯誤訊息；沒有錯誤訊息就寫做了什麼、看到什麼、應該要怎樣 |
-| 改完想多檢查一次 | 開新對話跑 `/diff-review` |
+| 改到 API、權限、金流這類重要的地方，想多檢查一次 | 開新對話跑 `/diff-review`；已經 commit 的，用 `/diff-review main` 檢查從 main 分岔後的全部改動 |
 | 要 commit | `/commit`（或自己 `git commit`） |
 | 做下一件事 | **開新對話**，最省 Token |
 
@@ -90,7 +90,7 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 | Skill | 用途 | 範例 |
 |---|---|---|
 | [`/init-project`](skills/init-project/README.md) | 找出專案的檢查指令並試跑，寫進規則檔 | `/init-project` |
-| [`/diff-review`](skills/diff-review/README.md) | commit 前檢查改動：資安、邊界情況、前後端對不對得上、效能（N+1、沒分頁、缺索引）與外部呼叫逾時 | `/diff-review` |
+| [`/diff-review`](skills/diff-review/README.md) | 檢查還沒 commit 的改動，或某個分支、commit 之後的全部改動：資安、邊界情況、所有呼叫端對不對得上、效能（N+1、沒分頁、缺索引）與外部呼叫逾時 | `/diff-review`、`/diff-review main` |
 | [`/handoff`](skills/handoff/README.md) | 上下文太長時存 session 摘要，`/clear` 後用 `resume` 接著做；記下決定與限制、檢查結果、未驗證項目與 git 狀態，`list` 看有哪些主題，每個專案最多留 5 份 | `/handoff`、`/handoff list`、`/handoff resume` |
 | [`/clarify`](skills/clarify/README.md) | 需求模糊時，只問缺的部分（最多 3 題），改寫成清楚的指令，回 `OK` 才執行 | `/clarify 幫我修登入閃退` |
 | [`/feature`](skills/feature/README.md) | 新增功能或改變現有行為，並證明能用：找出影響範圍、列驗收條件，回 `OK` 才實作，做完實際操作並逐條附證據 | `/feature 部落格文章加上草稿功能` |

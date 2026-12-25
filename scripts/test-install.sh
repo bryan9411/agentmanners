@@ -117,6 +117,9 @@ check "/learn Codex 版用 AGENTS.local.md" has "$H/.agents/skills/learn/SKILL.m
 check "/learn Codex 版沒有 Claude Code 的內容" lacks "$H/.agents/skills/learn/SKILL.md" "CLAUDE.local.md"
 check "/learn Antigravity 版用 .agents/rules/local.md" has "$H/.gemini/config/skills/learn/SKILL.md" ".agents/rules/local.md"
 check "/learn Antigravity 版沒有 Claude Code 的內容" lacks "$H/.gemini/config/skills/learn/SKILL.md" "CLAUDE.local.md"
+check "/diff-review Claude Code 版沒有額外檢查（由 mod 負責）" lacks "$H/.claude/skills/diff-review/SKILL.md" "Extra checks"
+check "/diff-review Codex 版有額外檢查" has "$H/.agents/skills/diff-review/SKILL.md" "from Commands in AGENTS.md"
+check "/diff-review Antigravity 版有額外檢查" has "$H/.gemini/config/skills/diff-review/SKILL.md" "from Commands in GEMINI.md"
 check "Codex 的 Skill 有禁止自行叫用的設定" test -s "$H/.agents/skills/learn/agents/openai.yaml"
 check "Claude Code 的 Skill 沒有 Codex 設定" test ! -e "$H/.claude/skills/learn/agents/openai.yaml"
 
