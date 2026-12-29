@@ -51,6 +51,7 @@ If the user corrects the same behavior twice, propose one line for the project's
 - In functions you changed, remove what is now dead: unused hook dependencies, locals, unreachable branches.
 - Remove a file-level import or helper only if nothing else in the file uses it; never remove anything exported, list it in the report instead.
 - Comments: write one only where a later maintainer might not understand the code (a non-obvious reason, workaround, or constraint); none for code that reads clearly on its own.
+- Blank lines: in code you write or change, group consecutive statements of the same kind (declarations, guard clauses, calls/assignments, the final return) with no blank line inside a group and exactly one between groups; e.g. `const`s, blank line, early-return `if`s, blank line, `return`. A body of 2 statements may stay together. The project's formatter or lint config wins; never reformat untouched code for this.
 {{RULE_ADDONS}}
 
 ## Verify
