@@ -147,7 +147,7 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 | 設定 | 選項 | 參數 |
 |---|---|---|
 | 規則範圍 | 完整（預設）：上面全部規則，包含「修改範圍」和「找程式碼」／核心：不含這兩條，其他都一樣 | `--rules=full`、`--rules=core` |
-| 可選規則：UI 邏輯與畫面分開 | 預設不加。return／template 只描述畫面：預設值、呼叫一次函式、一個簡單條件可以留在原地，多個條件組合或串好幾步的運算先存成有名字的變數；任一分支超過約 3 行或三元運算巢狀就抽出去，可能不顯示的命名 `maybeRenderX`，一定顯示的命名 `renderX`，框架習慣子元件就拆子元件；這條優先於專案程式碼裡的既有習慣，只有專案規則檔或 lint 設定明確要求不同寫法時才照專案的 | `--rule-addons=ui-render`、`--rule-addons=none` |
+| 可選規則：UI 邏輯與畫面分開 | 預設不加。return／template 只描述畫面：預設值、呼叫一次函式、一個簡單條件可以留在原地，多個條件組合或串好幾步的運算先存成有名字的變數；任一分支超過約 3 行或三元運算巢狀就抽出去，可能不顯示的命名 `maybeRenderX`，一定顯示的命名 `renderX`，框架習慣子元件就拆子元件；一般變數也不寫巢狀三元，情況多就改成小函式提早返回（例如 `getHref()`）或用物件對照表；這條優先於專案程式碼裡的既有習慣，只有專案規則檔或 lint 設定明確要求不同寫法時才照專案的 | `--rule-addons=ui-render`、`--rule-addons=none` |
 
 - 例如：`bash setup.sh --update --rules=core`、`bash setup.sh --update --rule-addons=ui-render`。
 

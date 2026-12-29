@@ -1179,6 +1179,7 @@ rule_scope_details() {
   info "    ${C_BOLD}可選規則${C_RESET}（預設不加，和規則範圍無關）"
   info "      UI 邏輯與畫面分開  ${C_DIM}return／template 只描述畫面，簡單運算可以留著；${C_RESET}"
   info "                         ${C_DIM}分支超過約 3 行或三元巢狀就抽出去，命名 maybeRenderX／renderX 或拆子元件；${C_RESET}"
+  info "                         ${C_DIM}變數也不寫巢狀三元，改成小函式提早返回或物件對照表；${C_RESET}"
   info "                         ${C_DIM}優先於專案既有習慣，專案規則或 lint 明確要求才照專案${C_RESET}"
   info ""
 }
