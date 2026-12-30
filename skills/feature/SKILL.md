@@ -57,6 +57,17 @@ Rules for the criteria:
 
 - There is no fixed number. Include one only if you can say who would hit what problem when it fails.
 - Consider each of these, and skip what does not apply instead of padding: main flow, failure and invalid input, permissions and data leaking out, the same action repeated or done by two people at once, existing data and existing behavior, every other affected place from Step 1.
+- For failure, invalid input, and repeated actions, go through these kinds on the front end and the back end separately. Each kind that can happen here becomes a criterion with the exact input or steps and what the user sees or the API returns:
+  - **Unknown is not none**: still loading, no match, failed, or timed out must not read as a definite result (`打錯字號時顯示「查無符合的紀錄，請確認輸入」，不是「沒有外流」`); a permission or payment check that itself fails must not count as passed
+  - **Valid format, wrong content**: well-formed but wrong input, extra spaces, full-width or rare characters, leading zeros
+  - **Business rules and order**: an action the current status or totals do not allow, sent straight to the API as well (`已出貨的訂單不能取消`, a refund above the amount paid)
+  - **Repeated or simultaneous**: sent twice, retried, two tabs, two people at once, Enter that only confirms an input-method choice, a job that overlaps or runs twice
+  - **Failure halfway**: some steps or batch items done and others not, a refresh or lost connection, an external call that timed out with its result unknown, a failure nobody would notice
+  - **Data size and state**: empty, one, very many, missing fields in old records, deleted in between
+  - **Time and numbers**: time zones, day and month ends, 0, negative numbers, rounding, money in floating point
+  - **Stale state**: expired login, an older response arriving after a newer one, permission or status changed since the page loaded, out-of-date cache or another user's cached data
+  - **Mismatched versions**: a value the front end does not know, an older client still in use, not sent vs. null vs. empty vs. 0
+  - **Messages**: says what to do next, neither misleads nor reveals whether a person or account exists, and repeated lookups are limited
 - Add a performance criterion only when this change touches a query or list over data that keeps growing, a database or external call inside a loop, or something loaded on every page or by many users at once.
   - Prefer a count that does not depend on the machine (`列出 10 篇或 100 篇，查詢次數都一樣`). Add a time limit only with the data size it applies to (`10 萬篇文章時，搜尋在 1 秒內完成`), based on how fast similar pages are now, and measure it with test data of that size; never estimate a time from reading code.
   - Once the target is met, stop: no caching, indexes, or other tuning that no criterion needs.

@@ -44,6 +44,7 @@ If the user corrects the same behavior twice, propose one line for the project's
 - Before writing a new component/util/helper, check for an existing one to reuse.
 - Before changing the behavior or signature of a function used elsewhere, check its callers; keep them working or update them in the same change, and run their related tests.
 - Code that takes input or serves data: validate untrusted input server-side, use parameterized queries, and check authorization on every protected route.
+- Never present an unknown as a definite answer, on screen or in an API: when a lookup matches nothing, or a call fails or times out, say that ("no matching record, check your input"), not a reassuring result ("you are not affected"). If the exact cause must stay hidden for security, say that wrong input gives the same result.
 - When loading or changing a record by a user-supplied ID, check that the user may access that record, not just the route; validate user-supplied file paths and URLs before using them.
 - Never disable TLS verification or CSRF protection, or set CORS to `*`, just to make something work.
 - Queries and external calls: batch instead of querying in a loop, paginate lists, select only needed fields, and set a timeout on outbound calls. If a new filter/sort column needs an index, propose it (schema change: ask first).

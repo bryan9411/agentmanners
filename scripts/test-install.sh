@@ -69,6 +69,12 @@ done
 check "Claude Code 沒有補充規則（有 mod 守門）" lacks "$C" "## Guardrails"
 check "Antigravity 補充規則在 WORKFLOW 區塊裡" in_block "$G" "## Guardrails"
 check "Codex 補充規則在 WORKFLOW 區塊裡" in_block "$X" "## Guardrails"
+for f in "$C" "$G" "$X"; do
+  check "$(basename "$f") 有「不確定不能說成肯定答案」的共用規則" in_block "$f" "Never present an unknown as a definite answer"
+done
+check "Claude Code 沒有邊界情況完整清單（由 edge-guard 提醒）" lacks "$C" "## Edge cases"
+check "Antigravity 有邊界情況完整清單" in_block "$G" "## Edge cases"
+check "Codex 有邊界情況完整清單" in_block "$X" "## Edge cases"
 check "Antigravity 規則裡的檔名換成 GEMINI.md" has "$G" "related tests from GEMINI.md Commands"
 check "Codex 規則裡的檔名換成 AGENTS.md" has "$X" "related tests from AGENTS.md Commands"
 check "Claude Code 的回覆語言規則沒有 concise" in_block "$C" "- Reply in Traditional Chinese (Taiwan)."

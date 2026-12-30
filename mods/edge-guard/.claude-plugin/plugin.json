@@ -1,0 +1,5 @@
+{
+  "name": "edge-guard",
+  "version": "0.1.0",
+  "description": "When Claude first edits front-end or back-end code in a conversation, attaches the matching edge-case checklist to that edit's result, so misleading results, repeated submits, half-done writes and stale state are handled while the code is being written."
+}

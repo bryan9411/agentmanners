@@ -86,8 +86,11 @@ When you stop to ask because the cause is in shared code, offer both choices wit
 1. Run exactly the same reproduction as Step 1 and confirm the correct result, not only that the error is gone. For a bug that comes and goes, run it about 3 ÷ failure rate times (failed 1 in 20: 60 runs); fewer passes can be luck.
 2. If the reproduction was narrower than what the user reported (e.g. a unit test for a problem seen on a page), also go through what the user did once, for real. If you cannot, mark that part `⚠️ 未驗證`.
 3. Run the related tests, and repeat the check on every affected place from Step 3 with the same input. Compare with the results recorded before the fix.
-4. Read only the error summary: for test runners the last 50 lines; for compilers, typecheck, or lint the first error.
-5. A new, different error is a new problem: report it, and fix it only if your change caused it.
+4. Try the edge cases that can reach the code you changed, on the side you changed and on the other side of the API if it depends on it. Skip this for a compile, type, or lint error. Consider: **Unknown is not none** (loading, no match, failed, or timed out must not read as a definite result); **Valid format, wrong content**; **Business rules and order** (an action the current status does not allow); **Repeated or simultaneous**; **Failure halfway**; **Data size and state** (empty, very many, old records with missing fields); **Time and numbers** (time zones, month ends, 0, negative, rounding); **Stale state** (expired login, changed permission, an older response arriving late, old cache); **Mismatched versions** (unknown value, not sent vs. null vs. 0); **Messages** (neither misleading nor revealing). Run the ones that apply, as tests where the test runner can express them.
+   - Broken by your fix, or by the same root cause: fix it now, then repeat this step's checks.
+   - Broken before and for another reason: list it in the report with `path:line` and the input that triggers it; do not fix it here.
+5. Read only the error summary: for test runners the last 50 lines; for compilers, typecheck, or lint the first error.
+6. A new, different error is a new problem: report it, and fix it only if your change caused it.
 
 If the symptom is still there, the diagnosis was probably wrong. Undo that attempt by reverting only your own edits (keep the regression test and the user's uncommitted changes), then return to Step 2 with what the failure taught you. Do not stack another patch on top.
 After 2 failed fix attempts for the same bug (new follow-on errors do not count), stop. Report both attempts (what you changed and the result) and the suspected cause.
@@ -102,6 +105,7 @@ Briefly, in Traditional Chinese (Taiwan):
 - `根因：` and `證據：`, one sentence each.
 - `重現：<how>`, then `修改前 <result>，修改後 <result>`.
 - `影響範圍：` each place checked in Step 3, with its result before and after. Mark the ones you did not run `⚠️ 未驗證`. If nothing else uses it, say so in one line.
+- `邊界情況：` each one tried in Step 5 with its input and result; mark the ones that apply but were not run `⚠️ 未驗證`. If none applies, say so in one line.
 - Changed files as `path:line`, including the regression test.
 - Checks run, each with its result.
 - Only if any: same cause in other places left unfixed, tests that already failed before, saved data that needs correcting, anything else not verified and why.

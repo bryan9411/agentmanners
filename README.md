@@ -93,8 +93,8 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 | [`/diff-review`](skills/diff-review/README.md) | 檢查還沒 commit 的改動，或某個分支、commit 之後的全部改動：資安、邊界情況、所有呼叫端對不對得上、效能（N+1、沒分頁、缺索引）與外部呼叫逾時 | `/diff-review`、`/diff-review main` |
 | [`/handoff`](skills/handoff/README.md) | 上下文太長時存 session 摘要，`/clear` 後用 `resume` 接著做；記下決定與限制、檢查結果、未驗證項目與 git 狀態，`list` 看有哪些主題，每個專案最多留 5 份 | `/handoff`、`/handoff list`、`/handoff resume` |
 | [`/clarify`](skills/clarify/README.md) | 需求模糊時，只問缺的部分（最多 3 題），改寫成清楚的指令，回 `OK` 才執行 | `/clarify 幫我修登入閃退` |
-| [`/feature`](skills/feature/README.md) | 新增功能或改變現有行為，並證明能用：找出影響範圍、列驗收條件，回 `OK` 才實作，做完實際操作並逐條附證據 | `/feature 部落格文章加上草稿功能` |
-| [`/quick-fix`](skills/quick-fix/README.md) | 修 bug：先重現、找到有證據的根因，再用最小改動修好並驗證；平常不用等你回 `OK`，重現不了或可能影響別處時才先問 | `/quick-fix TypeError: ...`、`/quick-fix 套用 9 折券後總額沒變` |
+| [`/feature`](skills/feature/README.md) | 新增功能或改變現有行為，並證明能用：找出影響範圍、列驗收條件（含前後端的邊界情況），回 `OK` 才實作，做完實際操作並逐條附證據 | `/feature 部落格文章加上草稿功能` |
+| [`/quick-fix`](skills/quick-fix/README.md) | 修 bug：先重現、找到有證據的根因，再用最小改動修好，驗證並試過邊界情況；平常不用等你回 `OK`，重現不了或可能影響別處時才先問 | `/quick-fix TypeError: ...`、`/quick-fix 套用 9 折券後總額沒變` |
 | [`/idea`](skills/idea/README.md) | 討論點子：每次問 1 到 2 題並附選項與建議，必談效能與資安，判斷可行性與台灣變現機率，產出給 `/mvp-spec` 用的簡報 | `/idea 團購記帳網站` |
 | [`/mvp-spec`](skills/mvp-spec/README.md) | 規劃新專案：50 行內的 `SPEC.md`，空資料夾會建好初始專案，可拆成任務卡，並可選擇先寫驗收測試 | `/mvp-spec 團購記帳網站，Next.js + Supabase` |
 | [`/commit`](skills/commit/README.md) | 照固定格式 commit，混了不相關的改動時先提議拆成多筆，不加 AI 署名，只 commit 不 push | `/commit` |
@@ -151,12 +151,13 @@ curl -fsSL https://raw.githubusercontent.com/bryan9411/agentmanners/main/setup.s
 
 - 例如：`bash setup.sh --update --rules=core`、`bash setup.sh --update --rule-addons=ui-render`。
 
-**各 AI 的差別**：三個 AI 共用同一份基礎規則；Antigravity、Codex 沒有 mod 可以守門，另外加一段補充規則，Claude Code 則交給守門類 mod 擋。
+**各 AI 的差別**：三個 AI 共用同一份基礎規則；Antigravity、Codex 沒有 mod 可以守門，另外加一段補充規則，Claude Code 則交給守門類 mod 擋下或提醒。
 
 | 補充規則 | 對應 Claude Code 的 mod |
 |---|---|
 | 把機密上傳、複製或打包到其他檔案，以及寫檔、commit、push 帶到機密前，先停下來問；輸出裡看到金鑰不重複印出 | [`secret-guard`](mods/secret-guard/README.md) |
 | 執行後救不回來的指令（刪 git 找不回來的檔案、丟掉未 commit 的修改、強推蓋掉遠端提交、清資料庫、刪雲端資源）執行前，先說會失去什麼，等你回 `OK`；救得回來的不問 | [`blast-radius`](mods/blast-radius/README.md) |
+| 改前端或後端程式時要檢查的 10 類邊界情況（Claude Code 的全域規則只有「不確定不能說成肯定答案」這一條，三個 AI 都有） | [`edge-guard`](mods/edge-guard/README.md) |
 
 Skill 也一樣：同一個 Skill 會依你選的 AI 各裝一份適合的版本（例如 `/learn` 給 Claude Code 用 `.claude/skills/`，給 Codex 用 `AGENTS.local.md`），不用另外選。
 
@@ -188,6 +189,7 @@ Skill 也一樣：同一個 Skill 會依你選的 AI 各裝一份適合的版本
 | [`blast-radius`](mods/blast-radius/README.md) | 執行後救不回來的操作先問你：刪掉 git 沒追蹤的檔案、丟掉未 commit 的修改、強推蓋掉遠端、清資料庫、刪雲端資源；`node_modules`、`dist`、git 找得回來的不問 |
 | [`context-guard`](mods/context-guard/README.md) | 省 Token：AI 整份讀大檔前先給大小和大綱，讓它只讀需要的段落；長 log 只留第一個錯誤、結尾和開頭，全文存檔可以補看；失敗的指令、刻意讀檔不縮；AI 要批次啟動其他 AI（例如跑測試）時先問你 |
 | [`auto-check`](mods/auto-check/README.md) | 省 Token：AI 改完程式、回答結束後，自動在背景排版、修 lint、跑專案的 lint 和測試；全過不打擾 AI，修不掉才把檔案、行號、原因交給它修 |
+| [`edge-guard`](mods/edge-guard/README.md) | AI 第一次改到前端或後端程式時，提醒它檢查邊界情況：查無資料卻顯示成沒事、違反業務規則、重複送出、做到一半失敗、狀態過期等；只提醒，不擋操作 |
 
 **報表類**：
 

@@ -27,4 +27,34 @@ same "共用的 Commands 讀取檔 commands.ts " mods/am-report/hooks/commands.t
 same "共用的指令解析檔 shell.ts " mods/blast-radius/hooks/shell.ts mods/context-guard/hooks/shell.ts
 same "沒有 mod 守門的工具補充規則 " rules/codex.en.md rules/antigravity.en.md
 
+# 邊界情況清單：規則檔每一條的前端、後端文字，都要能在 edge-guard 的 edges.ts 找到，條數也要一樣；
+# 三個 Skill 用自己的說法寫，只檢查每一類的名稱都有
+edges=mods/edge-guard/hooks/edges.ts
+bad=0
+rules=0
+while IFS= read -r line; do
+  rules=$((rules + 1))
+  name=${line#- }
+  name=${name%%. UI: *}
+  ui=${line#*. UI: }
+  ui=${ui%% Server: *}
+  for text in "name: '$name'" "ui: '$ui'" "server: '${line#* Server: }'"; do
+    if ! grep -qF -- "$text" "$edges"; then
+      printf '✗ 邊界情況清單：rules/codex.en.md 的這段在 %s 找不到：%s\n' "$edges" "$text"
+      bad=1
+    fi
+  done
+  for skill in feature quick-fix diff-review; do
+    if ! grep -qF -- "**$name**" "skills/$skill/SKILL.md"; then
+      printf '✗ 邊界情況清單：skills/%s/SKILL.md 少了「%s」這一類\n' "$skill" "$name"
+      bad=1
+    fi
+  done
+done < <(grep -E '^- .+\. UI: .+ Server: ' rules/codex.en.md)
+if [ "$rules" = 0 ] || [ "$rules" != "$(grep -c "^    name: '" "$edges")" ]; then
+  printf '✗ 邊界情況清單：rules/codex.en.md 有 %s 條，和 %s 的條數不同\n' "$rules" "$edges"
+  bad=1
+fi
+if [ "$bad" = 0 ]; then echo "✓ 邊界情況清單在規則檔和 edge-guard 相同，三個 Skill 都有每一類"; else FAILED=1; fi
+
 exit "$FAILED"
